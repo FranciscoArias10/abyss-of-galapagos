@@ -34,6 +34,21 @@ vec3 tri_perturb(vec3 p, vec3 n, float s) {
 	return vec3(0.0, tx.y, tx.x) * w.x + vec3(ty.x, 0.0, ty.y) * w.y + vec3(tz.x, tz.y, 0.0) * w.z;
 }
 
+// detail baked in Blender (tools/blender/make_seafloor.py): a photographed
+// patch of modelled sand grains (0.3 m tile) and a basalt material (1 m tile)
+global uniform sampler2D sand_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D sand_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D sand_height_tex : filter_linear_mipmap, repeat_enable;
+global uniform sampler2D rock_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D rock_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D rock_height_tex : filter_linear_mipmap, repeat_enable;
+const vec3 SAND_MEAN = vec3(0.754, 0.728, 0.693);
+const vec3 ROCK_MEAN = vec3(0.341, 0.302, 0.312);
+
+vec3 tn(sampler2D t, vec2 uv) {
+	return texture(t, uv).xyz * 2.0 - 1.0;
+}
+
 // caustics: the light network baked in Blender by refracting sunlight through
 // the ocean simulation; two copies drift across each other so it moves
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
@@ -73,27 +88,57 @@ void fragment() {
 	vec3 nw = wn;
 	nw.xz -= d * dh * ripple_slope * rip_amt;
 
-	// grains: fine albedo noise + dark volcanic specks settling in the troughs
-	float g = texture(grain, wp.xz * 1.7).r;
-	float g2 = texture(grain, wp.xz * 5.3 + vec2(0.37, 0.11)).r;
+	// grains (Blender sand): coral and shell sand with dark basalt specks; the
+	// biome keeps its hue, the grains add their own light / dark variation.
+	// Near: the real 0.3 m tile; further out a 1.3 m copy keeps some texture.
 	float trough = 1.0 - (h * 0.5 + 0.5);
-	float specks = smoothstep(0.66, 0.78, g2 + trough * 0.12 * rip_amt) * sandm;
-	base *= mix(0.88, 1.08, g);
-	base = mix(base, vec3(0.035, 0.033, 0.035), specks * 0.55);
-	base *= mix(1.0, mix(1.04, 0.9, trough), rip_amt);
+	vec2 suv = wp.xz / 0.3;
+	vec2 suv2 = (mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * wp.xz) / 1.3;
+	float near_k = 1.0 - smoothstep(6.0, 16.0, dist);
+	float mid_k = 1.0 - smoothstep(25.0, 60.0, dist);
+	vec3 sg = texture(sand_albedo_tex, suv).rgb / SAND_MEAN;
+	vec3 sg2 = texture(sand_albedo_tex, suv2).rgb / SAND_MEAN;
+	vec3 sand_var = mix(mix(vec3(1.0), sg2, 0.6 * mid_k), sg, near_k);
+	// dark grains collect in the ripple troughs
+	float cav = texture(sand_height_tex, suv).g;
+	base *= mix(vec3(1.0), sand_var, sandm);
+	base *= mix(1.0, mix(1.05, 0.86, trough), rip_amt);
+	// rock (slopes, basalt patches): the Blender basalt, triplanar
+	vec3 tw = pow(abs(wn), vec3(4.0));
+	tw /= tw.x + tw.y + tw.z;
+	// (tone only, without the baked coralline crust; two scales, fading with
+	// distance so the 2 m tile never shows as a pattern)
+	float rk = (1.0 - sandm) * (1.0 - smoothstep(15.0, 45.0, dist));
+	float rl = 1.0;
+	if (rk > 0.01) {
+		vec3 ra = texture(rock_albedo_tex, wp.zy * 0.5).rgb * tw.x + texture(rock_albedo_tex, wp.xz * 0.5).rgb * tw.y
+				+ texture(rock_albedo_tex, wp.xy * 0.5).rgb * tw.z;
+		float crust = texture(rock_height_tex, wp.xz * 0.5).b * tw.y;
+		vec2 big = mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * wp.xz * 0.13;
+		float ra2 = dot(texture(rock_albedo_tex, big).rgb, vec3(0.3, 0.59, 0.11)) / 0.31;
+		rl = mix(dot(ra, vec3(0.3, 0.59, 0.11)) / 0.31, 1.0, crust) * mix(1.0, ra2, 0.4);
+	}
+	base *= mix(1.0, clamp(rl, 0.3, 2.0), rk * 0.85);
+	float g = texture(grain, wp.xz * 1.7).r;
 
 	// rock relief (strong on basalt slopes) + fine grain bumps on sand
 	nw += tri_perturb(wp, wn, 0.3) * mix(1.0, 0.18, sandm);
 	nw += tri_perturb(wp, wn, 1.4) * mix(0.35, 0.0, sandm);
-	vec2 fg = texture(detail_nrm, wp.xz * 2.6).xy * 2.0 - 1.0;
-	nw += vec3(fg.x, 0.0, fg.y) * 0.1 * sandm * (1.0 - smoothstep(6.0, 20.0, dist));
+	// sand grains relief
+	vec3 sn = tn(sand_normal_tex, suv) * near_k + tn(sand_normal_tex, suv2) * 0.5 * mid_k * (1.0 - near_k);
+	nw += vec3(sn.x, 0.0, -sn.y) * 0.8 * sandm;
+	// basalt relief, triplanar
+	vec3 rx = tn(rock_normal_tex, wp.zy * 0.5);
+	vec3 ry = tn(rock_normal_tex, wp.xz * 0.5);
+	vec3 rz = tn(rock_normal_tex, wp.xy * 0.5);
+	nw += (vec3(0.0, rx.y, rx.x) * tw.x + vec3(ry.x, 0.0, -ry.y) * tw.y + vec3(rz.x, rz.y, 0.0) * tw.z) * 1.2 * (1.0 - sandm) * (1.0 - smoothstep(20.0, 50.0, dist));
 	nw = normalize(nw);
 
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ALBEDO = base;
 	ROUGHNESS = mix(0.7, 0.97, sandm);
 	SPECULAR = 0.35;
-	AO = mix(1.0, 0.75 + 0.25 * (h * 0.5 + 0.5), rip_amt);
+	AO = mix(1.0, 0.75 + 0.25 * (h * 0.5 + 0.5), rip_amt) * mix(1.0, mix(0.7, 1.0, cav), sandm * near_k);
 	AO_LIGHT_AFFECT = 0.4;
 	float ct = TIME * 0.7;
 	float c = caustic_at(wp.xz, TIME);

@@ -269,6 +269,20 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 	var fish := AssetFactory.get_mesh("fish", func(): return AssetFactory.fish_mesh())
 	var salema := AssetFactory.get_mesh("sl_salema", CreatureMeshes.salema)
 	var creole := AssetFactory.get_mesh("sl_creole", CreatureMeshes.creolefish)
+	var angel := AssetFactory.get_mesh("sl_angel", CreatureMeshes.king_angelfish)
+	var surgeon := AssetFactory.get_mesh("sl_surgeon", CreatureMeshes.yellowtail_surgeonfish)
+	var idol := AssetFactory.get_mesh("sl_idol", CreatureMeshes.moorish_idol)
+	var parrot := AssetFactory.get_mesh("sl_parrot", CreatureMeshes.bluechin_parrotfish)
+	# real Galápagos reef fish: surgeonfish rove in big schools, the others
+	# keep near the bottom in small groups
+	for i in 5:
+		_school(root, rng, surgeon, sea_point(rng, Vector2.ZERO, 160.0), 30, 60, Vector3(4, 1.2, 4), 0.6, -1.0)
+	for i in 8:
+		_school(root, rng, angel, sea_point(rng, Vector2.ZERO, 150.0), 2, 5, Vector3(2.5, 0.8, 2.5), 0.25, -1.0)
+	for i in 7:
+		_school(root, rng, idol, sea_point(rng, Vector2.ZERO, 150.0), 2, 6, Vector3(2, 0.7, 2), 0.25, -1.0)
+	for i in 6:
+		_school(root, rng, parrot, sea_point(rng, Vector2.ZERO, 160.0), 3, 8, Vector3(3, 0.8, 3), 0.3, -1.0)
 	# the dive site: rich and busy
 	for i in 9:
 		_school(root, rng, fish, sea_point(rng, Vector2.ZERO, 150.0), 18, 40, Vector3(3, 1.2, 3), 1.0, 0.45)
@@ -284,6 +298,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 		_creature(root, rng, "turtle", sea_point(rng, Vector2.ZERO, 120.0), 35.0)
 	# every island's coast has its own life
 	var kinds := [salema, creole, fish]
+	var reef := [surgeon, angel, idol, parrot]
 	for isl: Dictionary in Terrain.meta.get("islands", []):
 		var spots: Array = isl.get("spots", [])
 		for si in spots.size():
@@ -294,6 +309,9 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 			var k := (si + rng.randi()) % 3
 			_school(root, rng, kinds[k], sea_point(rng, c, 20.0), 30 if k == 0 else 20, 70 if k == 0 else 40,
 				Vector3(3.5, 1.4, 3.5) if k == 0 else Vector3(4, 1.4, 4), 0.6, 0.5 if k != 1 else -1.0)
+			var rk: Mesh = reef[(si + rng.randi()) % reef.size()]
+			_school(root, rng, rk, sea_point(rng, c, 18.0), 25 if rk == surgeon else 2, 50 if rk == surgeon else 6,
+				Vector3(3, 1.0, 3), 0.3, -1.0)
 			if si % 2 == 0:
 				_creature(root, rng, ["turtle", "ray", "turtle"][rng.randi() % 3], sea_point(rng, c, 20.0), 35.0)
 		if isl.get("kind", "") == "island" and spots.size() > 2:

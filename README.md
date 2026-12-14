@@ -119,6 +119,32 @@ follows the player. From above it refracts and absorbs the floor by depth
 shore; from below it shows Snell's window. Floor and rocks share the caustics
 texture through the `caustics_tex` global shader parameter.
 
+## The seafloor (Blender sand and basalt)
+
+`tools/blender/make_seafloor.py` bakes the floor's detail textures into
+`assets/textures/seafloor/`. The sand is a real 3D patch of ~170 000 modelled
+grains (coral and shell sand, beige grains, black basalt, green olivine, pink
+coralline bits, shell fragments, pebbles) photographed from above with an
+orthographic camera; grains crossing the border are repeated on the other side,
+so the 0.3 m tile is seamless. The rock is basalt with gas vesicles, flow texture,
+cooling cracks, rust and a pink coralline algae crust, from procedural noise on a
+4D torus so it tiles too. `seafloor.gdshader` uses the sand at two scales on top
+of the biome colours and the basalt triplanar on slopes; `rock.gdshader` uses the
+basalt on every boulder and the coralline crust only under water.
+
+```
+blender --background --factory-startup --python tools/blender/make_seafloor.py [-- --quick]
+```
+
+## Galápagos species
+
+`docs/galapagos_species.md` lists the real marine and coastal species of the
+islands (fish, sharks and rays, reptiles, birds, mammals, invertebrates, algae)
+with sizes, colours and habitat, marking those already in the game. New reef
+fish in `CreatureMeshes`: king angelfish, yellowtail surgeonfish, Moorish idol and
+bluechin parrotfish. Preview them with `--specimens` (side by side) or
+`--school=angel|surgeon|idol|parrot [--schooldist=M]`.
+
 ## The diver character and wardrobe (Blender)
 
 The diver is a skinned human built by `tools/blender/make_character.py` (Blender 5.3, headless) from a base body mesh (`assets/characters/base_male/source`, see `SOURCE.txt` for its origin). The script measures the joints from the mesh, builds a 51-bone armature (fingers included) with automatic weights, and creates each clothing item as a separate mesh on the same skeleton: shorts, a 5 mm wetsuit, gloves and boots, each with baked albedo / normal / roughness maps. Every vertex carries its body region (UV2), so `scripts/diver_character.gd` hides the skin under whatever is worn and, in first person, everything but the arms. `scripts/diver_arms.gd` drives that skeleton's arms with the swim / walk / watch IK, so the first-person view always shows the current outfit. New clothing = a new mesh in the script + an entry in `DiverCharacter.ITEMS`. Test with `--outfit=shorts,gloves`. Rebuild with:

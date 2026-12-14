@@ -270,7 +270,8 @@ static func turtle_flipper(length: float) -> ArrayMesh:
 
 
 ## Generic fusiform reef fish (length L, head at -L/2).
-static func _fish_body(mb: MB, L: float, depth: float, width: float, fork: float, col: Color) -> void:
+static func _fish_body(mb: MB, L: float, depth: float, width: float, fork: float, col: Color,
+		fin := Color(0.85, 0.85, 0.85), dorsal := 1.0, tail_col := Color(0, 0, 0, 0)) -> void:
 	var st := []
 	for u in [0.0, 0.03, 0.08, 0.15, 0.25, 0.37, 0.5, 0.62, 0.74, 0.84, 0.92, 1.0]:
 		var hh := depth * 0.5 * sin(PI * pow(u, 0.85)) * (1.0 - 0.55 * smoothstep(0.75, 1.0, u)) + 0.004 * L
@@ -278,13 +279,13 @@ static func _fish_body(mb: MB, L: float, depth: float, width: float, fork: float
 		st.append([-L * 0.5 + u * L * 0.86, hw, hh, 0.0])
 	loft(mb, st, 14, col, 0.0)
 	var zt := -L * 0.5 + L * 0.86
-	var fin := Color(0.85, 0.85, 0.85)
+	var tcol := fin if tail_col.a == 0.0 else tail_col
 	# forked tail
 	plate(mb, [Vector2(zt - L * 0.02, 0.02 * L), Vector2(zt + L * 0.16, depth * 0.55 * fork + 0.1 * L), Vector2(zt + L * 0.12, 0.02 * L),
 		Vector2(zt + L * 0.06, 0.0), Vector2(zt + L * 0.12, -0.02 * L), Vector2(zt + L * 0.16, -depth * 0.55 * fork - 0.1 * L), Vector2(zt - L * 0.02, -0.02 * L)],
-		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.006 * L, fin)
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.006 * L, tcol)
 	# dorsal + anal fins
-	plate(mb, [Vector2(-L * 0.12, depth * 0.45), Vector2(-L * 0.04, depth * 0.85), Vector2(L * 0.22, depth * 0.6), Vector2(L * 0.26, depth * 0.3)],
+	plate(mb, [Vector2(-L * 0.12, depth * 0.45), Vector2(-L * 0.04, depth * (0.45 + 0.4 * dorsal)), Vector2(L * 0.22, depth * (0.45 + 0.15 * dorsal)), Vector2(L * 0.26, depth * 0.3)],
 		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.006 * L, fin)
 	plate(mb, [Vector2(L * 0.08, -depth * 0.4), Vector2(L * 0.14, -depth * 0.7), Vector2(L * 0.26, -depth * 0.5), Vector2(L * 0.27, -depth * 0.25)],
 		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.006 * L, fin)
@@ -319,4 +320,85 @@ static func creolefish() -> ArrayMesh:
 		"spot_color": Color(0.95, 0.9, 0.85, 0.6), "spot_scale": 22.0, "spot_size": 0.14,
 		"scale_strength": 0.35, "scale_density": 60.0,
 		"z_head": -0.16, "body_length": 0.36, "wave_len": 0.4, "amp": 0.035, "time_freq": 12.0,
+	}))
+
+
+# Real reef fish of the Galápagos (see docs/galapagos_species.md). Colours
+# come from the vertex colour (fins, bars) times the skin shader.
+
+## King angelfish (Holacanthus passer), ~30 cm: deep body, dark blue-grey,
+## a white bar behind the gills, yellow tail, fins edged in blue.
+static func king_angelfish() -> ArrayMesh:
+	var mb := MB.new()
+	var L := 0.3
+	var depth := 0.17
+	_fish_body(mb, L, depth, 0.3, 0.25, Color(0.07, 0.075, 0.12), Color(0.06, 0.09, 0.3), 1.3, Color(1.0, 0.78, 0.2))
+	for sx in [-1.0, 1.0]:
+		plate(mb, [Vector2(-L * 0.19, -depth * 0.28), Vector2(-L * 0.19, depth * 0.32), Vector2(-L * 0.15, depth * 0.34), Vector2(-L * 0.15, -depth * 0.3)],
+			Vector3(sx * 0.0262, 0, 0), Vector3.BACK, Vector3.UP, 0.002, Color(0.97, 0.97, 0.95), false)
+	return mb.commit(material({
+		"albedo": Color(0.95, 0.95, 0.95), "belly_color": Color(1.0, 1.0, 1.0),
+		"belly_line": -0.02, "belly_soft": 0.05, "metallic": 0.0, "roughness": 0.7, "rim": 0.12, "countershade": 0.3,
+		"tail_color": Color(0.95, 0.72, 0.15, 1.0), "tail_start": 0.84,
+		"scale_strength": 0.35, "scale_density": 55.0,
+		"z_head": -0.15, "body_length": 0.32, "wave_len": 0.5, "amp": 0.02, "time_freq": 7.0,
+	}))
+
+
+## Yellowtail surgeonfish (Prionurus laticlavius), ~40 cm: slate grey, a bright
+## yellow tail, dark scalpel plates before it; grazes in big roving schools.
+static func yellowtail_surgeonfish() -> ArrayMesh:
+	var mb := MB.new()
+	var L := 0.36
+	_fish_body(mb, L, 0.16, 0.3, 0.55, Color(0.45, 0.46, 0.48), Color(0.16, 0.17, 0.19), 1.0, Color(1.0, 0.82, 0.1))
+	for sx in [-1.0, 1.0]:
+		for i in 3:
+			sphere(mb, Vector3(sx * 0.0075, 0.0, L * (0.2 + 0.04 * i)), 0.007, Color(0.05, 0.05, 0.06), 5, 4, Vector3(0.4, 1.0, 1.4))
+	return mb.commit(material({
+		"albedo": Color(0.36, 0.38, 0.4), "belly_color": Color(0.5, 0.52, 0.54),
+		"belly_line": -0.02, "belly_soft": 0.05, "metallic": 0.0, "roughness": 0.7, "rim": 0.12, "countershade": 0.5,
+		"stripe_color": Color(0.12, 0.12, 0.14, 0.45), "stripe_freq": 9.0, "stripe_axis": 1.0, "stripe_sharp": 0.3,
+		"tail_color": Color(1.0, 0.8, 0.08, 1.0), "tail_start": 0.86,
+		"scale_strength": 0.25, "scale_density": 60.0,
+		"z_head": -0.18, "body_length": 0.4, "wave_len": 0.5, "amp": 0.025, "time_freq": 8.0,
+	}))
+
+
+## Moorish idol (Zanclus cornutus), ~20 cm: a tall disc with broad black and
+## white-yellow bars, a long trailing white dorsal filament and a tube snout.
+static func moorish_idol() -> ArrayMesh:
+	var mb := MB.new()
+	var L := 0.2
+	var depth := 0.15
+	_fish_body(mb, L, depth, 0.28, 0.2, Color(1, 1, 1), Color(0.95, 0.93, 0.85), 1.6, Color(0.04, 0.04, 0.05))
+	# snout
+	loft(mb, [[-L * 0.62, 0.003, 0.004, -depth * 0.08], [-L * 0.5, 0.008, 0.012, -depth * 0.04]], 8, Color(0.95, 0.7, 0.3))
+	# the dorsal filament, sweeping back
+	plate(mb, [Vector2(-L * 0.1, depth * 1.0), Vector2(-L * 0.06, depth * 1.08), Vector2(L * 0.25, depth * 1.5),
+		Vector2(L * 0.55, depth * 1.6), Vector2(L * 0.54, depth * 1.55), Vector2(L * 0.2, depth * 1.38), Vector2(-L * 0.02, depth * 0.95)],
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.0015, Color(0.98, 0.97, 0.94))
+	return mb.commit(material({
+		"albedo": Color(0.95, 0.84, 0.4), "belly_color": Color(0.97, 0.94, 0.8),
+		"belly_line": -0.01, "belly_soft": 0.04, "metallic": 0.0, "roughness": 0.7, "rim": 0.12, "countershade": 0.3,
+		"stripe_color": Color(0.02, 0.02, 0.025, 1.0), "stripe_freq": 7.0, "stripe_axis": 1.0, "stripe_sharp": 0.12,
+		"spot_color": Color(0.98, 0.75, 0.2, 0.4), "spot_scale": 14.0, "spot_size": 0.3,
+		"scale_strength": 0.2, "scale_density": 80.0,
+		"z_head": -0.1, "body_length": 0.22, "wave_len": 0.5, "amp": 0.015, "time_freq": 7.0,
+	}))
+
+
+## Bluechin parrotfish (Scarus ghobban), ~50 cm. Females: yellow-orange with
+## five pale blue bars; they scrape algae off the basalt with their beak.
+static func bluechin_parrotfish() -> ArrayMesh:
+	var mb := MB.new()
+	var L := 0.48
+	_fish_body(mb, L, 0.15, 0.4, 0.35, Color(0.85, 0.48, 0.16), Color(0.7, 0.45, 0.2), 0.7, Color(0.6, 0.6, 0.45))
+	# blue-green beak (fused teeth)
+	sphere(mb, Vector3(0, -0.01, -L * 0.5), 0.016, Color(0.25, 0.6, 0.6), 6, 4, Vector3(0.9, 0.8, 1.0))
+	return mb.commit(material({
+		"albedo": Color(0.95, 0.95, 0.95), "belly_color": Color(1.0, 0.97, 0.88),
+		"belly_line": -0.02, "belly_soft": 0.05, "metallic": 0.0, "roughness": 0.7, "rim": 0.12,
+		"stripe_color": Color(0.3, 0.55, 0.75, 0.75), "stripe_freq": 12.0, "stripe_axis": 1.0, "stripe_sharp": 0.3,
+		"scale_strength": 0.55, "scale_density": 35.0,
+		"z_head": -0.24, "body_length": 0.52, "wave_len": 0.55, "amp": 0.03, "time_freq": 6.0,
 	}))

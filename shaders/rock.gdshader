@@ -13,6 +13,13 @@ uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D macro : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D grain : hint_default_white, filter_linear_mipmap, repeat_enable;
 
+uniform float coralline = 1.0;     // pink coralline algae crust under water
+// basalt baked in Blender (tools/blender/make_seafloor.py), 1 m tile
+global uniform sampler2D rock_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D rock_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D rock_height_tex : filter_linear_mipmap, repeat_enable;
+const vec3 ROCK_MEAN = vec3(0.341, 0.302, 0.312);
+
 varying vec3 wp;
 varying vec3 wn;
 varying float caus;
@@ -57,6 +64,18 @@ void fragment() {
 	// vesicles: small dark pits
 	float ves = smoothstep(0.74, 0.82, tri_tex(grain, wp + 7.0, w, 4.5));
 	col *= 1.0 - ves * 0.6;
+	// the Blender basalt: vesicles, cracks, flow texture, coralline crust
+	float bs = 0.75;   // 1.33 m per tile
+	vec3 ba = (texture(rock_albedo_tex, wp.zy * bs).rgb * w.x + texture(rock_albedo_tex, wp.xz * bs).rgb * w.y + texture(rock_albedo_tex, wp.xy * bs).rgb * w.z);
+	vec3 bh = (texture(rock_height_tex, wp.zy * bs).rgb * w.x + texture(rock_height_tex, wp.xz * bs).rgb * w.y + texture(rock_height_tex, wp.xy * bs).rgb * w.z);
+	vec3 bx = texture(rock_normal_tex, wp.zy * bs).xyz * 2.0 - 1.0;
+	vec3 by = texture(rock_normal_tex, wp.xz * bs).xyz * 2.0 - 1.0;
+	vec3 bz = texture(rock_normal_tex, wp.xy * bs).xyz * 2.0 - 1.0;
+	nw = normalize(nw + (vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, -by.y) * w.y + vec3(bz.x, bz.y, 0.0) * w.z) * relief * 1.3);
+	float crust = bh.b * coralline * (1.0 - smoothstep(-1.5, -0.3, wp.y));   // only under water
+	vec3 bas = ba / ROCK_MEAN;
+	col *= mix(vec3(1.0), clamp(bas, 0.0, 3.0), 0.8 * (1.0 - bh.b));
+	col = mix(col, vec3(0.42, 0.24, 0.29) * mix(0.8, 1.15, g), crust * 0.85);
 	// rusty / greenish alteration streaks
 	col = mix(col, col * vec3(1.5, 1.05, 0.75), smoothstep(0.6, 0.85, tri_tex(macro, wp + 3.0, w, 0.21)) * 0.6);
 	// turf algae on sunlit upper faces in shallow water (patchy, fuzzy)
@@ -72,7 +91,7 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = mix(mix(0.82, 0.96, d), 1.0, alg);
 	SPECULAR = 0.4;
-	AO = 1.0 - ves * 0.5;
+	AO = (1.0 - ves * 0.5) * mix(0.75, 1.0, bh.g);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(nw, wn, d * 0.6)), 0.0)).xyz);
 	float dist = length(wp - CAMERA_POSITION_WORLD);
 	float ct = TIME * 0.7;

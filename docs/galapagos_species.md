@@ -1,0 +1,207 @@
+# Especies de Galápagos — catálogo para el juego
+
+Referencia para añadir fauna y flora **real** de Galápagos a *Abyss of Galápagos*.
+Cada entrada tiene lo necesario para modelarla y darle comportamiento: nombre
+común (español / inglés), nombre científico, tamaño adulto, aspecto, dónde vive
+(profundidad / zona) y cómo se comporta.
+
+Estado en el juego: **✅ ya está** · *(vacío) pendiente*.
+**E** = endémica de Galápagos (no existe en ningún otro lugar).
+
+Fuentes principales:
+- Fundación Charles Darwin, *Galapagos Species Database* y checklists
+  (peces 2012, aves 2017, reptiles 2016, mamíferos 2016, cnidarios 2012, crustáceos 2012):
+  <https://datazone.darwinfoundation.org/en/checklist>
+- *List of Fishes of the Galapagos Archipelago, Ecuador (Version 2.0)*, 2024,
+  Journal of the Ocean Science Foundation: <https://repository.si.edu/handle/10088/122063>
+  (≈590+ taxones de peces, 67 endémicos).
+- IMMA Galápagos (mamíferos marinos): <https://www.marinemammalhabitat.org/factsheets/galapagos-archipelago-imma>
+- Listas de aves de Galápagos (185 especies registradas, ~31 endémicas).
+
+> Regla del proyecto: **solo especies que existen de verdad en Galápagos.**
+> Las criaturas inventadas del juego (los *Vent Wraiths*) son la única excepción
+> y están marcadas como ficción.
+
+---
+
+## 1. Peces óseos de arrecife y costa
+
+| Estado | Especie | Científico | Tamaño | Aspecto | Hábitat / comportamiento |
+|---|---|---|---|---|---|
+| ✅ | Salema de rayas negras · Black-striped salema | *Xenichthys agassizii* | 25 cm | plateado con rayas oscuras longitudinales | cardúmenes enormes y densos, 2–20 m (casi **E**, regional) |
+| ✅ | Cabrilla / gringuito · Pacific creolefish | *Paranthias colonus* | 30 cm | rojo salmón, puntos blancos en el lomo | grupos a media agua junto a paredes, 5–40 m |
+| ✅ | Cirujano cola amarilla / barbero · Yellowtail surgeonfish | *Prionurus laticlavius* | 40 cm | gris pizarra, cola amarillo intenso, bisturíes negros en el pedúnculo | grandes cardúmenes pastando algas en roca, 1–20 m |
+| ✅ | Pez ángel real · King angelfish | *Holacanthus passer* | 35 cm | azul marino oscuro, barra blanca vertical tras la aleta pectoral, cola amarilla (hembra con pélvicas amarillas) | solitario o en parejas sobre roca y arrecife, 3–30 m; el único pez ángel de las islas |
+| ✅ | Ídolo moro · Moorish idol | *Zanclus cornutus* | 20 cm | disco alto, franjas negras/blancas/amarillas, filamento dorsal largo | parejas o grupos pequeños, 3–40 m |
+| ✅ | Loro barba azul · Bluechin parrotfish | *Scarus ghobban* | 75 cm | macho verde‑azulado con bordes naranja; hembra amarilla con barras azules | raspa algas del coral y la roca (oye el "crunch"), 2–30 m; cambia de sexo hembra→macho |
+| | Pez mariposa barbero · Barberfish | *Johnrandallia nigrirostris* | 20 cm | amarillo, máscara negra | "limpiador" de otros peces y tiburones, 3–30 m |
+| | Damisela de Galápagos · Giant damselfish | *Microspathodon dorsalis* | 30 cm | gris oscuro azulado, adulto con cola en lira | territorial en roca somera, ataca a buzos |
+| | Sargento mayor del Pacífico · Panamic sergeant major | *Abudefduf troschelii* | 20 cm | amarillo verdoso con 5 barras negras | grupos sobre roca, 0–12 m |
+| | Pez halcón / doncella arcoíris · Rainbow wrasse | *Thalassoma lucasanum* | 15 cm | franjas amarillas y rojas, cabeza morada | enjambres activos en aguas someras |
+| | Vieja de Cortés · Cortez rainbow wrasse / Mexican hogfish | *Bodianus diplotaenia* | 75 cm | macho con joroba frontal, verde‑rojizo; hembra roja con franjas | sobre roca, 5–75 m |
+| | Pez trompeta · Pacific trumpetfish | *Aulostomus chinensis* | 80 cm | largo y fino, amarillo o marrón | caza escondido entre otros peces y algas |
+| | Pez globo / tamborín · Guineafowl puffer | *Arothron meleagris* | 45 cm | negro con lunares blancos, o fase amarilla | lento, solitario, 1–25 m |
+| | Pez erizo · Spot-fin porcupinefish | *Diodon hystrix* | 70 cm | marrón claro con puntos negros, espinas | se infla al amenazarlo, reposa bajo cornisas |
+| | Pez cofre / pez caja · Spotted boxfish | *Ostracion meleagris* | 20 cm | cuerpo cúbico, azul (macho) o marrón con puntos blancos | nada con aletas pequeñas, 2–30 m |
+| | Morena verde / cebra · Galápagos & zebra morays | *Gymnothorax* spp., *Gymnomuraena zebra* | 1–1.5 m | verde oliva / bandas blancas y negras | asoma la cabeza desde grietas |
+| | Morena pinta · Jewel moray | *Muraena lentiginosa* | 60 cm | marrón con lunares amarillos bordeados de negro | grietas someras |
+| | Cabrilla bacalao / mero · Sailfin grouper (bacalao) | *Mycteroperca olfax* (casi **E**) | 1.2 m | marrón‑gris o fase dorada, aleta dorsal alta | depredador de fondo rocoso, 5–60 m; pesquería tradicional |
+| | Mero gigante del Pacífico · Pacific goliath grouper | *Epinephelus quinquefasciatus* | 2.5 m | marrón moteado, enorme | cuevas y naufragios |
+| | Pargo negro · Dog snapper / Pacific dog snapper | *Lutjanus novemfasciatus* | 1 m | rojo‑oscuro, caninos visibles | cuevas y bajo cornisas |
+| | Pargo amarillo · Yellow snapper | *Lutjanus argentiventris* | 60 cm | cabeza rosada, cuerpo amarillo | grupos junto a roca |
+| | Burrito / roncador de Galápagos · Galápagos grunt | *Orthopristis forbesi* (**E**) | 30 cm | gris plateado | cardúmenes junto a arrecifes |
+| | Roncador blanco · White-salema / Burrito grunt | *Anisotremus interruptus* | 45 cm | plateado con lunares oscuros en cada escama | grupos grandes de día |
+| | Pez soldado · Panamic soldierfish | *Myripristis leiognathus* | 20 cm | rojo, ojos enormes | nocturno, en cuevas de día |
+| | Pez halcón de manchas · Coral hawkfish | *Cirrhitichthys oxycephalus* | 10 cm | blanco con manchas rojas | posado sobre coral y roca |
+| | Blenio de Galápagos · Panamic fanged blenny | *Ophioblennius steindachneri* | 15 cm | marrón oscuro, mancha roja | en la zona de olas |
+| | Pez sapo / pez murciélago de labios rojos · Red-lipped batfish | *Ogcocephalus darwini* (**E**) | 25 cm | cuerpo aplanado, "labios" rojo intenso, "camina" con aletas | fondo arenoso 3–76 m (icónico) |
+| | Pez escorpión · Stone scorpionfish | *Scorpaena plumieri mystes* | 40 cm | camuflaje de roca, aletas con bandas | inmóvil sobre roca, venenoso |
+| | Pez lagarto · Lizardfish | *Synodus lacertinus* | 30 cm | marrón moteado | enterrado en arena, emboscada |
+| | Pez cirujano navaja / pez unicornio | *Naso brevirostris* (vagante) | 50 cm | gris con "cuerno" frontal | ocasional |
+| | Lisa rayada · Striped mullet | *Mugil cephalus* | 50 cm | gris plateado | lagunas y orillas |
+| | Jureles · Bigeye trevally / Black jack | *Caranx sexfasciatus*, *C. lugubris* | 1 m | plateado / negro | cardúmenes en remolino en corrientes |
+| | Barracuda del Pacífico · Pelican barracuda | *Sphyraena idiastes* | 90 cm | plateada, alargada | cardúmenes en espiral |
+| | Atún aleta amarilla · Yellowfin tuna | *Thunnus albacares* | 2 m | azul oscuro, aletas amarillas | mar abierto, rápido |
+| | Wahoo · Wahoo | *Acanthocybium solandri* | 2 m | azul con barras verticales | mar abierto |
+| | Pez luna · Ocean sunfish (mola) | *Mola mola* | 2–3 m | disco gris enorme | limpieza en estaciones de Punta Vicente Roca, 20–50 m |
+| | Pez vela · Sailfish / Pez espada | *Istiophorus platypterus* / *Xiphias gladius* | 3 m | azul, vela dorsal | océano abierto |
+| | Anguila jardinera · Cortez garden eel | *Heteroconger digueti* | 50 cm | fina, sale de la arena | "jardines" en pendientes arenosas, 10–40 m |
+
+## 2. Tiburones y rayas (condrictios)
+
+| Estado | Especie | Científico | Tamaño | Notas |
+|---|---|---|---|---|
+| ✅ | Tiburón martillo festoneado · Scalloped hammerhead | *Sphyrna lewini* | 3–4 m | grandes cardúmenes en Darwin y Wolf; 10–60 m |
+| | Tiburón de Galápagos · Galápagos shark | *Carcharhinus galapagensis* | 3 m | gris‑bronce; aguas abiertas cerca de islas |
+| | Tiburón punta blanca de arrecife · Whitetip reef shark | *Triaenodon obesus* | 1.6 m | descansa en cuevas y canales de día (Las Grietas, Canal de Itabaca) |
+| | Tiburón punta negra · Blacktip shark | *Carcharhinus limbatus* | 1.5 m | aguas someras, crías en manglares |
+| | Tiburón ballena · Whale shark | *Rhincodon typus* | 12 m | Darwin y Wolf, junio–noviembre; casi todo hembras preñadas |
+| | Tiburón sedoso · Silky shark | *Carcharhinus falciformis* | 2.5 m | mar abierto |
+| | Tiburón tigre · Tiger shark | *Galeocerdo cuvier* | 4 m | ocasional |
+| | Tiburón cornudo de Galápagos · Galápagos bullhead shark | *Heterodontus quoyi* | 60 cm | pequeño, de fondo, con manchas |
+| ✅ | Raya águila moteada · Spotted eagle ray | *Aetobatus narinari* (*A. laticeps* en el Pacífico) | 2.5 m de envergadura | dorso negro con puntos blancos; nada en grupos |
+| | Mantarraya gigante · Giant oceanic manta | *Mobula birostris* | 6 m | estaciones de limpieza; Cabo Douglas |
+| | Mobula / diablo · Munk's & Chilean devil rays | *Mobula munkiana*, *M. tarapacana* | 1–3 m | grupos, saltan fuera del agua |
+| | Raya dorada · Golden cownose ray | *Rhinoptera steindachneri* | 1 m | dorada, grupos de decenas en bahías |
+| | Raya látigo / pastinaca · Diamond stingray | *Hypanus dipterurus* | 1.5 m | enterrada en arena |
+| | Raya marmórea · Marbled ray | *Taeniura meyeni* | 1.6 m | gris moteado, fondo |
+
+## 3. Reptiles
+
+| Estado | Especie | Científico | Notas para el juego |
+|---|---|---|---|
+| | Iguana marina **E** | *Amblyrhynchus cristatus* (11 subespecies) | 0.5–1.5 m; negra (rojo‑verde en Española en temporada); toma sol en la lava en grupos, **bucea y se alimenta de algas hasta ~20 m**, estornuda sal. Ideal bajo el agua cerca de costa. |
+| | Iguana terrestre de Galápagos **E** | *Conolophus subcristatus* | 1 m; amarillo‑naranja; come cactus Opuntia |
+| | Iguana terrestre de Santa Fe **E** | *Conolophus pallidus* | más pálida, solo en Santa Fe |
+| | Iguana rosada **E** | *Conolophus marthae* | rosada con bandas negras, solo volcán Wolf (Isabela); en peligro crítico |
+| | Tortugas gigantes **E** | *Chelonoidis* spp. (≈12 especies vivas: *porteri*, *donfaustoi*, *chathamensis*, *hoodensis*, *vandenburghi*, *becki*, etc.) | hasta 1.5 m y 250 kg; caparazón en cúpula (tierras altas húmedas) o en silla de montar (islas secas) |
+| ✅ | Tortuga verde del Pacífico (negra) | *Chelonia mydas* | 1–1.2 m; anida en playas; nada en bahías y comederos de algas |
+| | Tortuga carey · Hawksbill | *Eretmochelys imbricata* | rara |
+| | Tortuga laúd · Leatherback | *Dermochelys coriacea* | mar abierto |
+| | Lagartijas de lava **E** | *Microlophus* spp. (7–9 especies, una por isla) | 15–30 cm; machos con "flexiones"; hembras con garganta roja |
+| | Geckos de Galápagos **E** | *Phyllodactylus* spp. | nocturnos |
+| | Culebras corredoras de Galápagos **E** | *Pseudalsophis* spp. (biserialis, dorsalis, occidentalis…) | cazan crías de iguana marina en Fernandina |
+
+## 4. Aves
+
+**Aves marinas**
+
+| Estado | Especie | Científico | Notas |
+|---|---|---|---|
+| | Pingüino de Galápagos **E** | *Spheniscus mendiculus* | 50 cm; el único pingüino que llega al hemisferio norte; **bucea** y caza sardinas, Isabela y Fernandina |
+| | Cormorán no volador **E** | *Phalacrocorax (Nannopterum) harrisi* | alas atrofiadas; bucea por pulpos y anguilas; Fernandina/Isabela |
+| | Piquero de patas azules | *Sula nebouxii excisa* | patas azul turquesa, danza de cortejo; **se zambulle en picado** |
+| | Piquero de Nazca | *Sula granti* | blanco con máscara negra, pico naranja |
+| | Piquero de patas rojas | *Sula sula websteri* | pequeño, anida en árboles (Genovesa) |
+| | Fragata real / magnífica | *Fregata minor*, *F. magnificens* | macho con bolsa gular roja inflable; roba comida en vuelo |
+| | Albatros de Galápagos (de las olas) **E** (cría) | *Phoebastria irrorata* | 2.4 m envergadura; anida solo en Española |
+| | Gaviota de lava **E** | *Leucophaeus fuliginosus* | gris oscuro, la gaviota más rara del mundo |
+| | Gaviota de cola bifurcada **E** (cría) | *Creagrus furcatus* | única gaviota nocturna, anillo ocular rojo |
+| | Pelícano pardo de Galápagos | *Pelecanus occidentalis urinator* | se zambulle en picado |
+| | Rabijunco / ave del trópico de pico rojo | *Phaethon aethereus* | cola en dos plumas largas |
+| | Petrel de Galápagos **E** | *Pterodroma phaeopygia* | anida en tierras altas, en peligro crítico |
+| | Paíño de Galápagos / de Madeira | *Oceanites gracilis galapagoensis*, *Hydrobates* spp. | "corren" sobre el agua |
+| | Pardela de Galápagos **E** | *Puffinus subalaris* | bandadas sobre el agua |
+| | Nodi pardo | *Anous stolidus galapagensis* | se posa en pelícanos |
+
+**Aves terrestres y costeras**
+
+| Estado | Especie | Científico | Notas |
+|---|---|---|---|
+| | Pinzones de Darwin **E** (17–18 especies) | *Geospiza*, *Camarhynchus*, *Certhidea*, *Platyspiza*, *Pinaroloxias* (Cocos) | terrestre grande/mediano/pequeño, de cactus, vampiro (Wolf), carpintero (usa espinas como herramienta), cantor (warbler) |
+| | Sinsontes de Galápagos **E** (4 especies) | *Mimus parvulus*, *M. trifasciatus* (Floreana), *M. macdonaldi* (Española), *M. melanotis* (San Cristóbal) | curiosos, se acercan a la gente |
+| | Gavilán de Galápagos **E** | *Buteo galapagoensis* | depredador superior terrestre |
+| | Paloma de Galápagos **E** | *Zenaida galapagoensis* | anillo ocular azul |
+| | Búho de orejas cortas | *Asio flammeus galapagoensis* | caza de día en Genovesa |
+| | Lechuza de campanario | *Tyto alba punctatissima* | nocturna |
+| | Mosquero de Galápagos / pájaro brujo | *Myiarchus magnirostris* **E**, *Pyrocephalus nanus* **E** | brujo: macho rojo brillante |
+| | Reinita amarilla | *Setophaga petechia aureola* | amarilla, costas y manglares |
+| | Garza de lava **E** | *Butorides sundevalli* | gris, caza cangrejos en la lava |
+| | Garza azul / garceta grande / garza nocturna | *Ardea herodias*, *Ardea alba*, *Nyctanassa violacea* | lagunas y costa |
+| | Flamenco americano | *Phoenicopterus ruber* | lagunas salobres (Floreana, Isabela) |
+| | Ostrero americano | *Haematopus palliatus galapagensis* | playas rocosas |
+| | Pato gargantilla / de Bahamas | *Anas bahamensis galapagensis* | lagunas |
+| | Polluela / gallinuela de Galápagos **E** | *Laterallus spilonota* | tierras altas |
+| | Zarapito, vuelvepiedras, playeros (migratorios) | *Numenius phaeopus*, *Arenaria interpres*, *Calidris alba* | orillas |
+
+## 5. Mamíferos
+
+| Estado | Especie | Científico | Notas |
+|---|---|---|---|
+| | Lobo marino de Galápagos **E** | *Zalophus wollebaeki* | 1.5–2.5 m; colonias en playas; **juguetón con buzos bajo el agua**; los machos defienden territorio |
+| | Lobo peletero de Galápagos **E** | *Arctocephalus galapagoensis* | más pequeño, ojos grandes; grietas sombreadas de lava |
+| | Delfín nariz de botella | *Tursiops truncatus* | común cerca de la costa |
+| | Delfín tornillo / girador | *Stenella longirostris* | grandes grupos, saltos girando |
+| | Delfín común / manchado | *Delphinus delphis*, *Stenella attenuata* | mar abierto |
+| | Orca | *Orcinus orca* | cazan lobos marinos y mantas |
+| | Ballena jorobada | *Megaptera novaeangliae* | julio–octubre |
+| | Ballena de Bryde | *Balaenoptera edeni* | residente, frecuente |
+| | Cachalote | *Physeter macrocephalus* | aguas profundas al oeste |
+| | Ballena azul | *Balaenoptera musculus* | oeste de Isabela (afloramiento frío) |
+| | Zifio de Cuvier / ballenas picudas | *Ziphius cavirostris*, *Mesoplodon* spp. | buceadores profundos |
+| | Ratas de arroz de Galápagos **E** | *Aegialomys galapagoensis*, *Nesoryzomys* spp. | terrestres, nocturnas |
+| | Murciélagos | *Lasiurus brachyotis* **E**, *Aeorestes villosissimus* | nocturnos |
+
+## 6. Invertebrados marinos
+
+| Estado | Especie | Científico | Notas |
+|---|---|---|---|
+| | Zayapa / cangrejo rojo de las rocas | *Grapsus grapsus* | rojo‑naranja brillante sobre la lava negra de la orilla (icónico) |
+| | Cangrejo fantasma | *Ocypode* spp. | playas de arena |
+| | Langosta espinosa verde / roja | *Panulirus gracilis*, *P. penicillatus* | grietas de noche |
+| | Langosta china / chopa | *Scyllarides astori* | plana, en cuevas |
+| | Pulpo de Galápagos | *Octopus oculifer* (**E**) | cambia color, en roca |
+| | Calamar de Humboldt | *Dosidicus gigas* | aguas profundas, de noche |
+| | Pepino de mar de Galápagos | *Isostichopus fuscus* | fondo rocoso y arena |
+| | Erizo lápiz | *Eucidaris galapagensis* (**E**) | espinas gruesas como lápices |
+| | Erizo verde / de espinas largas | *Lytechinus semituberculatus*, *Diadema mexicanum* | rocas someras |
+| | Estrella de mar chocolate / panámica | *Nidorellia armata*, *Pentaceraster cumingi* | fondo rocoso |
+| | Estrella corona de espinas | *Acanthaster planci* | sobre coral |
+| | Babosas de mar / nudibranquios | *Tambja*, *Flabellina*, *Hypselodoris* spp. | colores vivos |
+| | Gorgonias / abanicos de mar ✅ | *Pacifigorgia*, *Muricea*, *Leptogorgia* spp. | abanicos naranja, rojo, púrpura en paredes |
+| | Corales negros | *Antipathes galapagensis* | ramas verdes/negras en paredes profundas |
+| | Coral cerebro / de piedra | *Pavona clavus*, *Porites lobata*, *Pocillopora* spp. | arrecifes pequeños (Darwin, Wolf, Floreana) |
+| | Coral copa naranja | *Tubastraea coccinea* | flores naranjas en techos de cuevas |
+| | Anémonas ✅ (ficción: brillo bioluminiscente) | *Antiparactis*, *Bunodactis* spp. | |
+| | Esponjas tubulares ✅ | varias | |
+| | Percebes y conchas | *Megabalanus*, *Spondylus* spp. | rocas expuestas |
+
+## 7. Algas y fondo
+
+| Estado | Elemento | Notas |
+|---|---|---|
+| ✅ (reinterpretado) | Bosques de macroalgas | En Galápagos no hay bosques de kelp gigante como en California; hay algas pardas de aguas frías al oeste (*Eisenia galapagensis* **E**, *Sargassum* spp., *Spatoglossum*). Reducir el "kelp" alto y usar algas pardas más bajas y *Ulva* verde en la orilla. |
+| | Algas verdes y rojas | *Ulva* (lechuga de mar), *Caulerpa*, algas coralinas rosadas incrustantes (recubren la roca) |
+| | Manglares | Rojo, negro, blanco y botoncillo (*Rhizophora*, *Avicennia*, *Laguncularia*, *Conocarpus*): bahías someras con crías de tiburón y rayas |
+| ✅ | Arena | Playas de arena blanca coralina (fragmentos de coral y conchas), arena verde de olivino (Punta Cormorant), arena negra basáltica y roja (Rábida) |
+| ✅ | Roca | Basalto (lava pahoehoe en cuerdas y aa rugosa), tobas volcánicas, columnas de basalto, vesículas (burbujas) en la roca |
+
+---
+
+### Próximos pasos sugeridos (por impacto en el juego)
+
+1. **Lobo marino** (juega alrededor del buzo) y **iguana marina** buceando junto a la costa: las dos imágenes más icónicas bajo el agua.
+2. **Pez murciélago de labios rojos** en fondos de arena y **anguilas jardineras**: dan vida a la arena.
+3. **Tiburón punta blanca** descansando en cuevas, **manta** y **pez luna** en zonas concretas (puntos de interés).
+4. **Pingüino** y **piquero de patas azules** zambulléndose desde la superficie.
+5. Orilla: **zayapas** rojas sobre la lava, iguanas tomando sol, lobos marinos en la playa.

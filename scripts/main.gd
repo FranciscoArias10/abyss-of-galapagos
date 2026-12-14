@@ -106,6 +106,7 @@ func _ready() -> void:
 		map.open.call_deferred()
 	if args.has("hover"):   # test: hold the camera still (e.g. above the water)
 		player.set_physics_process(false)
+		player.set_process_unhandled_input(false)   # and ignore the real mouse
 	if args.has("watch"):
 		player.arms.set_watch(true)
 	if args.has("outfit"):
@@ -589,12 +590,25 @@ func _apply_test_args() -> void:
 			player.global_position = fp + Vector3(0, 0.3, 3.5)
 			player.set_look(0.0, deg_to_rad(-4.0))
 	if args.has("school"):
-		var meshes := {"salema": CreatureMeshes.salema, "creole": CreatureMeshes.creolefish}
+		var meshes := {"salema": CreatureMeshes.salema, "creole": CreatureMeshes.creolefish,
+			"angel": CreatureMeshes.king_angelfish, "surgeon": CreatureMeshes.yellowtail_surgeonfish,
+			"idol": CreatureMeshes.moorish_idol, "parrot": CreatureMeshes.bluechin_parrotfish}
 		var fm: Mesh = AssetFactory.get_mesh("sl_" + args["school"], meshes[args["school"]])
 		var sc := FishSchool.new()
 		var fwd := -player.camera.global_transform.basis.z
-		sc.setup(fm, player.camera.global_position + fwd * 11.0, 70, 7, Vector3(2.5, 1.0, 2.5), 0.0)
+		var sd := float(args.get("schooldist", "11"))
+		sc.setup(fm, player.camera.global_position + fwd * sd, 70 if sd > 4.0 else 6, 7, Vector3(2.5, 1.0, 2.5) * minf(sd / 11.0, 1.0) + Vector3(0.3, 0.1, 0.3), 0.0)
 		add_child(sc)
+	if args.has("specimens"):   # test: the reef species side by side, side-on
+		var builders := [CreatureMeshes.king_angelfish, CreatureMeshes.yellowtail_surgeonfish,
+			CreatureMeshes.moorish_idol, CreatureMeshes.bluechin_parrotfish]
+		var cb := player.camera.global_transform.basis
+		for i in builders.size():
+			var mi := MeshInstance3D.new()
+			mi.mesh = builders[i].call()
+			add_child(mi)
+			mi.global_position = player.camera.global_position - cb.z * 2.2 + cb.x * (float(i % 2) - 0.5) * 0.55 + cb.y * (0.17 - 0.34 * float(i / 2))
+			mi.global_basis = Basis(cb.y, PI * 0.5) * cb   # head to the left
 	if args.has("sealife"):
 		var best: SeaCreature = null
 		for n in find_children("*", "Node3D", true, false):
