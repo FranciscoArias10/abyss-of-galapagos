@@ -14,12 +14,14 @@ static var quality := 2             # 0..3
 static var render_scale := 1.0      # 0.5..1.0
 static var brightness := 1.0        # exposure multiplier
 static var volume := 0.8            # 0..1
+static var music_volume := 0.7
+static var sfx_volume := 0.9
 static var show_fps := false
 static var _loaded := false
 
 static var DEFAULTS := {
 	"mouse_sens": 1.0, "invert_y": false, "fov": 78.0, "fullscreen": false, "vsync": true,
-	"quality": 2, "render_scale": 1.0, "brightness": 1.0, "volume": 0.8, "show_fps": false,
+	"quality": 2, "render_scale": 1.0, "brightness": 1.0, "volume": 0.8, "show_fps": false, "music_volume": 0.7, "sfx_volume": 0.9,
 }
 
 
@@ -53,6 +55,8 @@ static func get_value(k: String) -> Variant:
 		"brightness": return brightness
 		"volume": return volume
 		"show_fps": return show_fps
+		"music_volume": return music_volume
+		"sfx_volume": return sfx_volume
 	return null
 
 
@@ -68,6 +72,8 @@ static func set_value(k: String, v: Variant, apply_now := true) -> void:
 		"brightness": brightness = float(v)
 		"volume": volume = float(v)
 		"show_fps": show_fps = bool(v)
+		"music_volume": music_volume = float(v)
+		"sfx_volume": sfx_volume = float(v)
 	if apply_now:
 		apply()
 
@@ -115,5 +121,6 @@ static func apply() -> void:
 	var bus := AudioServer.get_bus_index("Master")
 	AudioServer.set_bus_volume_db(bus, linear_to_db(maxf(volume, 0.0001)))
 	AudioServer.set_bus_mute(bus, volume <= 0.001)
+	Audio.apply_volumes()
 	if g.hud:
 		g.hud.show_fps = show_fps

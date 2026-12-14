@@ -41,6 +41,8 @@ var swim_phase := 0.0
 var swim_effort := 0.0
 var water_vel := Vector3.ZERO
 var _roll := 0.0
+var _was_above := true
+var _alarm_t := 0.0
 
 
 func _ready() -> void:
@@ -187,12 +189,15 @@ func _swim_physics(input_v: Vector2, delta: float) -> void:
 	var effort := dir.length()
 	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and effort > 0.1
 	var max_spd := SPRINT_SPEED if sprinting else SWIM_SPEED
+	var prev_phase := swim_phase
 	if effort > 0.05:
 		swim_phase += delta * (7.8 if sprinting else 5.2)
 		swim_effort = lerpf(swim_effort, effort, 1.0 - exp(-6.0 * delta))
 	else:
 		swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-3.0 * delta))
 		swim_phase += delta * 1.2   # idle sculling
+	if effort > 0.05 and swim_effort > 0.3 and floor((prev_phase - 0.3) / TAU) != floor((swim_phase - 0.3) / TAU):
+		Audio.play("swim", lerpf(-16.0, -6.0, swim_effort) + (2.0 if sprinting else 0.0), 0.1)
 	# power phase of the stroke (arms sweeping back) gives most of the thrust
 	var pulse := 0.45 + 0.55 * maxf(0.0, sin(swim_phase))
 	var thrust := max_spd * (DRAG_LIN + DRAG_QUAD * max_spd) / 0.62
@@ -227,6 +232,7 @@ func _update_interact() -> void:
 func _interact() -> void:
 	if interact_target != null and is_instance_valid(interact_target):
 		interact_target.harvest(self)
+		Audio.play("harvest", -6.0, 0.08)
 
 
 func _process(delta: float) -> void:
@@ -257,10 +263,22 @@ func _process(delta: float) -> void:
 	else:
 		var use := (1.0 + (0.9 if sprinting else 0.0)) * (1.0 + depth / 300.0)
 		oxygen = maxf(0.0, oxygen - use * delta)
+		var prev_b := _breath_t
 		_breath_t -= delta
+		if prev_b > 1.5 and _breath_t <= 1.5:
+			Audio.play("inhale", -15.0, 0.05)
 		if _breath_t <= 0.0:
-			_breath_t = 3.5
+			_breath_t = 3.5 + randf_range(-0.3, 0.5)
 			_breath.restart()
+			Audio.play("bubbles", -9.0, 0.08)
+	if head_above != _was_above and not in_base:
+		Audio.play("splash", -6.0 if head_above else -9.0, 0.1)
+	_was_above = head_above
+	if oxygen < MAX_OXYGEN * 0.25 and not head_above and not base_air:
+		_alarm_t -= delta
+		if _alarm_t <= 0.0:
+			_alarm_t = 1.6 if oxygen > 0.0 else 0.9
+			Audio.play("alarm", -10.0, 0.0)
 	if oxygen <= 0.0:
 		hazards.append("NO OXYGEN")
 		take_damage(9.0 * delta, "Drowned", false)
@@ -298,12 +316,15 @@ func take_damage(amount: float, cause: String, flash := true) -> void:
 	_since_damage = 0.0
 	if flash:
 		shake = 1.0
+		if amount >= 4.0:
+			Audio.play("hurt", -4.0, 0.08)
 		if Game.instance.hud:
 			Game.instance.hud.flash_damage(clampf(amount / 30.0, 0.3, 1.0))
 	if health <= 0.0:
 		health = 0.0
 		dead = true
 		builder.set_active(false)
+		Audio.play("death", -2.0, 0.0)
 		died.emit(cause)
 
 

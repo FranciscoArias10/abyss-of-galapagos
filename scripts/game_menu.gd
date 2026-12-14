@@ -41,6 +41,7 @@ func open_start() -> void:
 	g.add_child(menu_cam)
 	menu_cam.make_current()
 	_update_cam(0.0)
+	Audio.music("music_menu", 1.5)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -51,6 +52,7 @@ func open_pause() -> void:
 	mode = Mode.PAUSE
 	_build()
 	get_tree().paused = true
+	Audio.set_duck(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
@@ -65,6 +67,8 @@ func close() -> void:
 			menu_cam.queue_free()
 			menu_cam = null
 		show_start = false
+		Audio.music("music_ambient", 4.0)
+	Audio.set_duck(false)
 	get_tree().paused = false
 	mode = Mode.NONE
 	if root:
@@ -194,7 +198,9 @@ func _button(parent: Control, text: String, cb: Callable) -> Button:
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(0, 48)
+	b.pressed.connect(func(): Audio.play("ui_click", -6.0, 0.0))
 	b.pressed.connect(cb)
+	b.mouse_entered.connect(func(): Audio.play("ui_hover", -14.0, 0.02))
 	parent.add_child(b)
 	return b
 
@@ -227,6 +233,8 @@ func _build_settings(vb: VBoxContainer) -> void:
 	_check(list, "show_fps", "Mostrar FPS")
 	_section(list, "Audio")
 	_slider(list, "volume", "Volumen general", 0.0, 1.0, 0.01, func(v): return "%d%%" % int(round(v * 100)))
+	_slider(list, "music_volume", "Música", 0.0, 1.0, 0.01, func(v): return "%d%%" % int(round(v * 100)))
+	_slider(list, "sfx_volume", "Efectos de sonido", 0.0, 1.0, 0.01, func(v): return "%d%%" % int(round(v * 100)))
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
@@ -333,4 +341,4 @@ func _to_main_menu() -> void:
 
 func _quit() -> void:
 	Settings.save()
-	get_tree().quit()
+	Audio.quit_game(get_tree())

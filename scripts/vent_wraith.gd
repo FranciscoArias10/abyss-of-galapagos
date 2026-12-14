@@ -41,6 +41,7 @@ var _los_timer := 0.0
 var _has_los := true
 var _jaw := 0.0       # 0 closed .. 1 fully open (drives the shader jaw hinge)
 var _snap := 0.0      # time left in the bite snap / head-thrash
+var _growl_t := 5.0
 
 
 func setup(home_pos: Vector3, seed_v: int, radius := 70.0) -> void:
@@ -74,6 +75,8 @@ func _set_state(s: State) -> void:
 		print("[Wraith %s] %s -> %s" % [name, STATE_NAMES[state], STATE_NAMES[s]])
 	state = s
 	state_time = 0.0
+	if s == State.ATTACK or s == State.RAM_BASE:
+		Audio.play_at("wraith_roar", snout_position(), 6.0, 120.0)
 	match s:
 		State.STALK:
 			stalk_duration = _rng.randf_range(5.0, 9.0)
@@ -117,6 +120,12 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	state_time += delta
+	# low growls carry through the water while it patrols / stalks nearby
+	_growl_t -= delta
+	if _growl_t <= 0.0:
+		_growl_t = _rng.randf_range(7.0, 13.0) if state != State.STALK else _rng.randf_range(4.0, 7.0)
+		if state != State.ATTACK and _dist_to_player() < 85.0:
+			Audio.play_at("wraith_growl", global_position, 2.0, 100.0, 0.12)
 	bite_cooldown -= delta
 	ram_cooldown -= delta
 	var pl := Game.instance.player
@@ -280,6 +289,7 @@ func snout_position() -> Vector3:
 func _bite(pl: Player, to_player: Vector3) -> void:
 	bite_cooldown = 2.5
 	_snap = 0.7
+	Audio.play("bite", 0.0, 0.05)
 	pl.shake = maxf(pl.shake, 0.9)
 	pl.take_damage(28.0, "Devoured by a Vent Wraith")
 	pl.velocity += to_player.normalized() * 10.0

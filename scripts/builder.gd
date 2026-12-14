@@ -281,6 +281,7 @@ func try_place() -> bool:
 		"solar", "thermal":
 			base.add_generator(piece["id"], placement["position"])
 	hud.message("Built: %s" % piece["name"], HUD.GOOD)
+	Audio.play("build", -4.0, 0.08)
 	return true
 
 
@@ -296,6 +297,7 @@ func _try_deconstruct() -> void:
 		player.refund(_cost_of(col.kind))
 		base.remove_generator(col)
 		hud.message("Deconstructed generator (refunded)", HUD.INFO)
+		Audio.play("build", -6.0, 0.0)
 	elif col is BaseModule:
 		var m: BaseModule = col
 		if m.contains(player.global_position):
@@ -308,6 +310,7 @@ func _try_deconstruct() -> void:
 			player.refund(_cost_of("reinforce"))
 		base.remove_module(m)
 		hud.message("Deconstructed module (refunded)", HUD.INFO)
+		Audio.play("build", -6.0, 0.0)
 
 
 func _cost_of(id: String) -> Dictionary:

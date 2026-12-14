@@ -62,6 +62,9 @@ func _ready() -> void:
 	add_child(hud)
 	print("[Game] world built in %d ms" % (Time.get_ticks_msec() - t0))
 	hud.message("Emergency beacon active. Find Titanium on the reef shelf.", HUD.INFO)
+	var audio := Audio.new()
+	audio.name = "Audio"
+	add_child(audio)
 	menu = GameMenu.new()
 	menu.name = "Menu"
 	add_child(menu)
@@ -74,6 +77,10 @@ func _ready() -> void:
 		want = ""
 	if want == "start" and GameMenu.show_start:
 		menu.open_start()
+	else:
+		Audio.music("music_ambient", 3.0)
+	if want == "start" and GameMenu.show_start:
+		pass
 	elif want == "pause":
 		menu.open_pause.call_deferred()
 	elif want == "settings":
@@ -442,10 +449,10 @@ func _check_test_exit() -> void:
 		img.save_png(args["shot"])
 		print("[Test] screenshot saved: ", args["shot"])
 		_print_status()
-		get_tree().quit()
+		Audio.quit_game(get_tree())
 	if args.has("quit") and _frame == int(args["quit"]):
 		_print_status()
-		get_tree().quit()
+		Audio.quit_game(get_tree())
 
 
 func _print_status() -> void:
@@ -457,4 +464,7 @@ func _print_status() -> void:
 		player.oxygen, player.stamina, player.in_base, player.inventory])
 	print("[Status] base modules=%d power=%.1f integrity=%.2f hull=%.0f state=%d" % [base.modules.size(), base.power, base.integrity, base.hull, base.state])
 	print("[Status] wraiths ", states)
+	if Audio.instance:
+		var a := Audio.instance
+		print("[Status] audio music=%s playing=%s db=%.1f danger=%.2f sfx_busy=%d" % [a._current, a._music[a._deck].playing, a._music[a._deck].volume_db, a._danger, a._pool.filter(func(p): return p.playing).size()])
 	print("[Status] vents=%d resources=%d" % [vents.size(), _resource_root.get_child_count()])

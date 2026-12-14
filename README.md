@@ -67,3 +67,8 @@ Other flags: `--fish` (next to a fish school), `--gallery`, `--give` (50 of ever
 - Kelp and fans lean with the current and part around the diver (global shader uniforms `player_pos` / `water_current`).
 - Test flags: `--menu=start|pause|settings`, `--nomenu`, `--swim`, `--esc=N`, `--play=N`, `--reload=N`.
 
+
+## Audio
+
+All music and sound effects are synthesised by `tools/gen_audio.py` (pure Python, no packages) into `assets/audio`: menu theme, deep-sea ambience, a danger layer that fades in while a Vent Wraith stalks or attacks, swim strokes, regulator breathing and bubbles, splash, low-oxygen alarm, bite, growl and roar (positional), hurt, death, harvest, build and UI clicks. `scripts/audio.gd` handles the Music/SFX buses (underwater low-pass + reverb on SFX), crossfades and ducking in the pause menu. Volumes are in the settings panel.
+
