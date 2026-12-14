@@ -169,8 +169,8 @@ func _physics_process(delta: float) -> void:
 		_swim_physics(input_v, delta)
 	move_and_slide()
 	var p := global_position
-	p.x = clampf(p.x, -4000.0, 4000.0)   # no wall: open ocean beyond the shelf
-	p.z = clampf(p.z, -4000.0, 4000.0)
+	p.x = clampf(p.x, -6000.0, 6000.0)   # no wall: open ocean beyond the shelf
+	p.z = clampf(p.z, -6000.0, 6000.0)
 	if p != global_position:
 		global_position = p
 	_update_interact()
@@ -299,13 +299,13 @@ func _process(delta: float) -> void:
 
 	# open ocean past the shelf: nothing to hold on to, the cold and the
 	# currents slowly wear the diver down (faster the farther out)
-	var out := maxf(absf(global_position.x), absf(global_position.z)) - BOUND
+	var out := Terrain.outside_amount(global_position.x, global_position.z)
 	if out > 0.0:
 		hazards.append("MAR ABIERTO — REGRESA")
 		take_damage((0.8 + out * 0.015) * delta, "Lost in the open ocean", false)
 		if not _warned_open:
 			_warned_open = true
-			Game.instance.hud.message("Has salido de la plataforma: en mar abierto pierdes salud. Regresa.", HUD.DANGER)
+			Game.instance.hud.message("Te alejaste del archipiélago: en mar abierto pierdes salud. Regresa hacia las islas.", HUD.DANGER)
 	elif out < -10.0:
 		_warned_open = false
 	if depth > CRUSH_DEPTH and not in_base:

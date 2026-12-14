@@ -16,6 +16,8 @@ varying vec3 wn;
 varying float caus;
 uniform float caustic_strength = 1.7;
 uniform float caustic_fade_depth = 22.0;
+uniform float hole_radius = 0.0;    // far mesh: cut out where detailed chunks are
+global uniform vec3 player_pos;
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -42,6 +44,10 @@ float caustic(vec2 p, float t) {
 }
 
 void fragment() {
+	if (hole_radius > 0.0) {
+		vec2 dd = abs(wp.xz - player_pos.xz);
+		if (max(dd.x, dd.y) < hole_radius) { discard; }
+	}
 	float sandm = COLOR.a;
 	vec3 base = COLOR.rgb * brightness;
 	float dist = length(wp - CAMERA_POSITION_WORLD);
@@ -91,7 +97,7 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.4;
 	float ct = TIME * 0.7;
 	float c = caustic(wp.xz * 1.1, ct) * 0.7 + caustic(wp.xz * 0.6 + 13.0, ct * 0.8) * 0.5;
-	caus = c * exp(-max(-wp.y, 0.0) / caustic_fade_depth) * (1.0 - smoothstep(30.0, 70.0, dist));
+	caus = c * exp(-max(-wp.y, 0.0) / caustic_fade_depth) * (1.0 - smoothstep(30.0, 70.0, dist)) * (1.0 - smoothstep(-0.6, 0.2, wp.y));
 }
 
 // Lambert + sunlight caustics that respect shadows (ATTENUATION).

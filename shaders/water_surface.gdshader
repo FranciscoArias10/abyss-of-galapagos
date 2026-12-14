@@ -6,6 +6,8 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 uniform vec4 deep_color : source_color = vec4(0.05, 0.32, 0.4, 1.0);
 uniform vec4 sky_color : source_color = vec4(0.7, 0.9, 1.0, 1.0);
 uniform float wave_time = 0.0;   // driven from scripts (matches Water.time())
+uniform bool far_plane = false;  // flat horizon sea around the moving wave patch
+global uniform vec3 player_pos;
 
 varying vec3 wp;
 
@@ -25,17 +27,24 @@ void vertex() {
 	vec2 p = w.xz;
 	float h = wave(p, vec2(0.8, 0.6), 22.0, 0.22, 5.2) + wave(p, vec2(-0.3, 0.95), 11.0, 0.11, 3.6)
 		+ wave(p, vec2(0.95, -0.3), 6.5, 0.05, 2.8);
+	// the patch follows the diver: waves die out at its rim to meet the flat far sea
+	float rim = far_plane ? 0.0 : 1.0 - smoothstep(250.0, 330.0, max(abs(VERTEX.x), abs(VERTEX.z)));
+	h *= rim;
 	VERTEX.y += h;
 	vec2 g1; vec2 g2; vec2 g3;
 	dwave(p, vec2(0.8, 0.6), 22.0, 0.22, 5.2, g1);
 	dwave(p, vec2(-0.3, 0.95), 11.0, 0.11, 3.6, g2);
 	dwave(p, vec2(0.95, -0.3), 6.5, 0.05, 2.8, g3);
-	vec2 g = g1 + g2 + g3;
+	vec2 g = (g1 + g2 + g3) * rim;
 	NORMAL = normalize(vec3(-g.x, 1.0, -g.y));
 	wp = w + vec3(0.0, h, 0.0);
 }
 
 void fragment() {
+	if (far_plane) {
+		vec2 dd = abs(wp.xz - player_pos.xz);
+		if (max(dd.x, dd.y) < 348.0) { discard; }
+	}
 	// small ripples
 	// non-axis-aligned ripple directions (no visible grid), fading with distance
 	vec2 p = wp.xz;

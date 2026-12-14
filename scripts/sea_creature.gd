@@ -68,13 +68,19 @@ func _ready() -> void:
 
 
 func _pick_target() -> void:
-	var a := _rng.randf() * TAU
-	var r := sqrt(_rng.randf()) * radius
-	var p := home + Vector3(cos(a) * r, 0, sin(a) * r)
-	p.x = clampf(p.x, -215.0, 215.0)
-	p.z = clampf(p.z, -215.0, 215.0)
-	var alt: Vector2 = _cfg[3]
+	var p := home
 	var g := Terrain.height_at(p.x, p.z)
+	for i in 10:   # stay in the water: no targets on the islands or in the shallows
+		var a := _rng.randf() * TAU
+		var r := sqrt(_rng.randf()) * radius
+		p = home + Vector3(cos(a) * r, 0, sin(a) * r)
+		g = Terrain.height_at(p.x, p.z)
+		if g < -5.0:
+			break
+	if g >= -5.0:
+		p = home
+		g = Terrain.height_at(p.x, p.z)
+	var alt: Vector2 = _cfg[3]
 	p.y = minf(g + _rng.randf_range(alt.x, alt.y), -3.0)
 	target = p
 	_retarget = _rng.randf_range(12.0, 25.0)
@@ -102,6 +108,11 @@ func _process(delta: float) -> void:
 	var p := global_position + vel * delta
 	var alt: Vector2 = _cfg[3]
 	var g := Terrain.height_at(p.x, p.z)
+	if g > -3.0:   # about to run aground: turn back toward home
+		vel = vel.lerp((home - global_position).normalized() * speed, 1.0 - exp(-4.0 * delta))
+		p = global_position + vel * delta
+		g = Terrain.height_at(p.x, p.z)
+		_retarget = 0.0
 	if p.y < g + alt.x:
 		p.y = lerpf(p.y, g + alt.x, 1.0 - exp(-3.0 * delta))
 		vel.y = maxf(vel.y, 0.0)

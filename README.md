@@ -80,3 +80,8 @@ All music and sound effects are synthesised by `tools/gen_audio.py` (pure Python
 - Arms use a wet-neoprene shader (`shaders/neoprene.gdshader`) and gloves with articulated fingers that close on the power stroke.
 - There is no wall at the edge of the map: past the shelf the seafloor drops away into open ocean, where the diver slowly loses health.
 
+
+## The archipelago (1:100)
+
+The whole Galápagos archipelago is playable at 1:100 scale (about 4 × 4 km; Isabela is ~1.3 km long, Isabela→Santa Cruz is ~500 m of swimming). `tools/gen_world.py` turns the real coastlines into a signed distance field to the coast (`assets/data/world_sdf.bin`), a nearest-island grid, landmark positions and the map chart. `scripts/terrain.gd` builds beaches, reef shelves, drop-offs and volcanic islands from it, streaming 64 m chunks (mesh, collision, rocks and flora) around the diver, with a coarse mesh of the whole archipelago for the horizon. Every island's coast has fish schools, turtles, rays, sharks and resource deposits. Open ocean (health drain) starts ~120 m past the outermost islands.
+

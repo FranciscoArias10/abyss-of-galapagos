@@ -20,6 +20,9 @@ var env: Environment
 var sun: DirectionalLight3D
 var water_mat: ShaderMaterial
 var water_node: MeshInstance3D
+var terrain: Terrain
+var far_sea_mat: ShaderMaterial
+var _max_dt := 0.0
 var vents: Array[Vector3] = []
 var vent_lights: Array[OmniLight3D] = []
 var wraiths: Array[VentWraith] = []
@@ -42,7 +45,7 @@ func _ready() -> void:
 	setup_input()
 	var t0 := Time.get_ticks_msec()
 	_build_environment()
-	var terrain := Terrain.new()
+	terrain = Terrain.new()
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain.build()
@@ -92,6 +95,8 @@ func _ready() -> void:
 		menu._show_settings(true)
 	if args.has("map"):
 		map.open.call_deferred()
+	if args.has("hover"):   # test: hold the camera still (e.g. above the water)
+		player.set_physics_process(false)
 	if args.has("watch"):
 		player.arms.set_watch(true)
 
@@ -174,6 +179,7 @@ func _build_environment() -> void:
 func _build_surface() -> void:
 	var water := MeshInstance3D.new()
 	water_node = water
+	call_deferred("_build_far_sea")
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(700, 700)
 	pm.subdivide_width = 260
@@ -199,6 +205,24 @@ func _build_surface() -> void:
 	beacon_light = bl
 
 
+## Flat sea out to the horizon around the moving wave patch (which fades its
+## waves to zero at its rim); the shader cuts a hole where the near patch is.
+func _build_far_sea() -> void:
+	var far := MeshInstance3D.new()
+	far.name = "FarSea"
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(16000, 16000)
+	pm.subdivide_width = 8
+	pm.subdivide_depth = 8
+	far.mesh = pm
+	var m := water_mat.duplicate() as ShaderMaterial
+	m.set_shader_parameter("far_plane", true)
+	far.material_override = m
+	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(far)
+	far_sea_mat = m
+
+
 func _spawn_resources() -> void:
 	_resource_root = Node3D.new()
 	_resource_root.name = "Resources"
@@ -216,6 +240,13 @@ func _spawn_resources() -> void:
 		_spawn_resource("copper", "vents")
 	for i in 25:
 		_spawn_resource("quartz", "deep")
+	# every island has deposits along its coast
+	for i in 45:
+		_spawn_resource("titanium", "island")
+	for i in 25:
+		_spawn_resource("copper", "island")
+	for i in 18:
+		_spawn_resource("quartz", "island")
 
 
 func _spawn_resource(kind: String, region: String) -> void:
@@ -225,16 +256,29 @@ func _spawn_resource(kind: String, region: String) -> void:
 			"near":
 				var a := rng.randf() * TAU
 				p = Vector2(cos(a), sin(a)) * rng.randf_range(8.0, 45.0)
+				if Terrain.height_at(p.x, p.y) > -3.0:
+					continue
+			"island":
+				var isl: Array = Terrain.meta["islands"]
+				var spots: Array = isl[rng.randi() % isl.size()]["spots"]
+				if spots.is_empty():
+					continue
+				var s: Array = spots[rng.randi() % spots.size()]
+				p = Vector2(s[0], s[1]) + Vector2(rng.randf_range(-30, 30), rng.randf_range(-30, 30))
+				var hh := Terrain.height_at(p.x, p.y)
+				if hh > -3.0 or hh < -60.0:
+					continue
 			"vents":
 				var a := rng.randf() * TAU
 				p = Terrain.VENT_CENTER + Vector2(cos(a), sin(a)) * rng.randf_range(6.0, 60.0)
 			"deep":
-				p = Vector2(rng.randf_range(-215, 215), rng.randf_range(-215, 215))
+				p = Vector2(rng.randf_range(-450, 450), rng.randf_range(-450, 450))
 				if Terrain.height_at(p.x, p.y) > -55.0:
 					continue
 			_:
-				p = Vector2(rng.randf_range(-200, 200), rng.randf_range(-200, 200))
-				if Terrain.height_at(p.x, p.y) < -120.0:
+				p = Vector2(rng.randf_range(-250, 250), rng.randf_range(-250, 250))
+				var ha := Terrain.height_at(p.x, p.y)
+				if ha < -120.0 or ha > -3.0:
 					continue
 		if Terrain.normal_at(p.x, p.y).y > 0.55:
 			break
@@ -254,10 +298,21 @@ func on_resource_harvested(node: ResourceNode) -> void:
 
 
 func _spawn_wraiths() -> void:
+	# deep water near the dive site, the vent field and the trench
+	# never right on top of the dive start: a ring 170-320 m out, in deep water
+	var deep := Vector2(200, 0)
+	for i in 60:
+		var a := rng.randf() * TAU
+		var q := Vector2(cos(a), sin(a)) * rng.randf_range(170.0, 320.0)
+		if Terrain.height_at(q.x, q.y) < -45.0:
+			deep = q
+			break
+	var v := Terrain.VENT_CENTER
+	var tr := Terrain.TRENCH
 	var homes := [
-		[Vector3(55, -40, -95), 70.0],    # basalt slopes south of the shelf
-		[Vector3(130, -55, 70), 55.0],    # vent field
-		[Vector3(-70, -110, -160), 60.0], # trench
+		[Vector3(deep.x, maxf(-40.0, Terrain.height_at(deep.x, deep.y) + 12.0), deep.y), 70.0],
+		[Vector3(v.x, Terrain.height_at(v.x, v.y) + 15.0, v.y), 55.0],
+		[Vector3(tr.x, Terrain.height_at(tr.x, tr.y) + 40.0, tr.y), 60.0],
 	]
 	for i in homes.size():
 		var w := VentWraith.new()
@@ -272,9 +327,18 @@ func _spawn_wraiths() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	_max_dt = maxf(_max_dt, delta)
+	if _frame == 150:
+		_max_dt = 0.0
+		terrain.worst_chunk_ms = 0.0   # ignore start-up (shader compilation)
+	if args.has("tour") and _frame > 150 and _frame % 20 == 0 and player:
+		# stress test: cross the archipelago at ~ 2 chunks per second
+		player.global_position = Vector3(player.global_position.x + 7.0, -6.0, player.global_position.z + 4.0)
 	_frame += 1
 	if water_mat:
 		water_mat.set_shader_parameter("wave_time", Water.time())
+	if far_sea_mat:
+		far_sea_mat.set_shader_parameter("wave_time", Water.time())
 	if water_node and player:
 		# the surface follows the diver (snapped to its vertex grid so the waves don't swim)
 		var cell := 700.0 / 261.0
@@ -299,9 +363,11 @@ func _update_atmosphere(delta: float) -> void:
 	var deep := Color(0.0, 0.012, 0.025)
 	var c := shallow.lerp(mid, k / 0.35) if k < 0.35 else mid.lerp(deep, (k - 0.35) / 0.65)
 	var density := lerpf(0.024, 0.05, k)
+	# above water the whole archipelago is visible; below, fog hides everything past ~400 m
+	player.camera.far = 6000.0 if cam_y > 0.0 else 450.0
 	if cam_y > 0.0:
 		c = Color(0.55, 0.75, 0.9)
-		density = 0.0015
+		density = 0.0004
 	elif player.in_base:
 		density *= 0.6
 	env.background_color = c
@@ -478,6 +544,8 @@ func _print_status() -> void:
 		player.oxygen, player.stamina, player.in_base, player.inventory])
 	print("[Status] base modules=%d power=%.1f integrity=%.2f hull=%.0f state=%d" % [base.modules.size(), base.power, base.integrity, base.hull, base.state])
 	print("[Status] wraiths ", states)
+	print("[Status] chunks=%d worst_frame=%.1fms worst_chunk=%.1fms biome=%s" % [terrain.loaded_chunk_count(), _max_dt * 1000.0, terrain.worst_chunk_ms, Terrain.biome_at(player.global_position)])
+	_max_dt = 0.0
 	if Audio.instance:
 		var a := Audio.instance
 		print("[Status] audio music=%s playing=%s db=%.1f danger=%.2f sfx_busy=%d" % [a._current, a._music[a._deck].playing, a._music[a._deck].volume_db, a._danger, a._pool.filter(func(p): return p.playing).size()])

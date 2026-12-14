@@ -12,14 +12,14 @@ const DATA := "res://assets/data/galapagos.json"
 const SITE := Vector2(-91.40, -0.26)
 const LON_RANGE := Vector2(-92.12, -89.12)
 const LAT_RANGE := Vector2(-1.48, 1.74)
-const LOCAL_HALF := 300.0   # metres shown each side of the spawn
+const LOCAL_HALF := 350.0   # metres shown each side of the diver
 
 var is_open := false
 var islands: Array = []
 var root: Control
 var _arch: Control
 var _local: Control
-var _depth_tex: ImageTexture
+var _depth_tex: Texture2D
 var _t := 0.0
 
 
@@ -123,24 +123,15 @@ func _process(delta: float) -> void:
 	_local.queue_redraw()
 
 
-## Seafloor depth chart of the dive zone (rendered once).
-func _render_depth() -> ImageTexture:
-	var n := 200
-	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-	for j in n:
-		for i in n:
-			var x := -LOCAL_HALF + (i + 0.5) / n * LOCAL_HALF * 2.0
-			var z := -LOCAL_HALF + (j + 0.5) / n * LOCAL_HALF * 2.0
-			var h := Terrain.height_at(x, z)
-			var u := clampf((-h - 4.0) / 190.0, 0.0, 1.0)
-			var c := Color(0.36, 0.78, 0.82).lerp(Color(0.07, 0.33, 0.55), sqrt(u)).lerp(Color(0.02, 0.06, 0.16), u * u)
-			# contour lines every 20 m
-			var hx := Terrain.height_at(x + 3.0, z)
-			if floor(h / 20.0) != floor(hx / 20.0):
-				c = c.lerp(Color(0.75, 0.92, 1.0), 0.35)
-			img.set_pixel(i, j, c)
-	return ImageTexture.create_from_image(img)
+## Depth / relief chart of the whole archipelago (made by tools/gen_world.py).
+func _render_depth() -> Texture2D:
+	return load("res://assets/data/world_chart.png") as Texture2D
 
+
+## World position -> (lon, lat). 1 m in the game = 100 m real.
+static func world_to_geo(p: Vector3) -> Vector2:
+	var m := Terrain.meta
+	return Vector2(float(m["origin_lon"]) + p.x / float(m["mx"]), float(m["origin_lat"]) - p.z / float(m["mz"]))
 
 func geo_to_px(lon: float, lat: float, rect: Rect2) -> Vector2:
 	var u := (lon - LON_RANGE.x) / (LON_RANGE.y - LON_RANGE.x)
@@ -148,9 +139,11 @@ func geo_to_px(lon: float, lat: float, rect: Rect2) -> Vector2:
 	return rect.position + Vector2(u * rect.size.x, v * rect.size.y)
 
 
+var local_center := Vector2.ZERO
+
 func world_to_local(p: Vector3, rect: Rect2) -> Vector2:
-	var u := (p.x + LOCAL_HALF) / (LOCAL_HALF * 2.0)
-	var v := (p.z + LOCAL_HALF) / (LOCAL_HALF * 2.0)
+	var u := (p.x - local_center.x + LOCAL_HALF) / (LOCAL_HALF * 2.0)
+	var v := (p.z - local_center.y + LOCAL_HALF) / (LOCAL_HALF * 2.0)
 	return rect.position + Vector2(u, v) * rect.size
 
 
@@ -217,24 +210,29 @@ class _Arch extends Control:
 				draw_string_outline(font, cp + off, name_s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0.02, 0.08, 0.14, 0.8))
 				draw_string(font, cp + off, name_s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 0.97, 0.88))
 		# dive site marker
-		var sp := view.geo_to_px(MapView.SITE.x, MapView.SITE.y, r)
+		var g := Game.instance
+		var me := MapView.world_to_geo(g.player.global_position) if g and g.player else MapView.SITE
+		var sp := view.geo_to_px(me.x, me.y, r)
+		# dive start (Canal Bolívar)
+		var bp := view.geo_to_px(MapView.world_to_geo(Vector3.ZERO).x, MapView.world_to_geo(Vector3.ZERO).y, r)
+		draw_circle(bp, 3.0, Color(1.0, 0.85, 0.3))
 		var pulse := fmod(view._t, 1.6) / 1.6
 		draw_arc(sp, 6.0 + pulse * 22.0, 0, TAU, 40, Color(1.0, 0.45, 0.3, 0.8 * (1.0 - pulse)), 2.0, true)
 		draw_circle(sp, 5.0, Color(1.0, 0.45, 0.3))
 		draw_circle(sp, 2.0, Color.WHITE)
-		var tag := "TÚ ESTÁS AQUÍ — Canal Bolívar"
+		var tag := "TÚ ESTÁS AQUÍ"
 		var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 		var tpos := sp + Vector2(-tw - 12, -16)
 		draw_line(sp + Vector2(-4, -4), tpos + Vector2(tw, 4), Color(1.0, 0.6, 0.45, 0.7), 1.0)
 		draw_string_outline(font, tpos, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0.02, 0.08, 0.14, 0.85))
 		draw_string(font, tpos, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.7, 0.55))
-		# scale bar: 50 km
+		# scale bar: 50 km real = 500 m in the game
 		var km50 := 50.0 / 111.32 * r.size.x / (MapView.LON_RANGE.y - MapView.LON_RANGE.x)
 		var sb := r.position + Vector2(20, r.size.y - 24)
 		draw_line(sb, sb + Vector2(km50, 0), Color(0.9, 0.95, 1.0), 2.0)
 		draw_line(sb + Vector2(0, -5), sb + Vector2(0, 5), Color(0.9, 0.95, 1.0), 2.0)
 		draw_line(sb + Vector2(km50, -5), sb + Vector2(km50, 5), Color(0.9, 0.95, 1.0), 2.0)
-		draw_string(font, sb + Vector2(0, -9), "50 km", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.9, 0.95, 1.0))
+		draw_string(font, sb + Vector2(0, -9), "50 km  (500 m nadando)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.9, 0.95, 1.0))
 		# north arrow
 		var na := r.position + Vector2(r.size.x - 34, 46)
 		draw_colored_polygon(PackedVector2Array([na + Vector2(0, -20), na + Vector2(9, 8), na + Vector2(0, 2), na + Vector2(-9, 8)]), Color(0.9, 0.95, 1.0, 0.9))
@@ -247,64 +245,73 @@ class _Local extends Control:
 	func _draw() -> void:
 		var font := ThemeDB.fallback_font
 		var w := size.x
-		draw_string(font, Vector2(0, 18), "ZONA DE BUCEO", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.85, 0.95, 1.0))
-		draw_string(font, Vector2(0, 40), "Canal Bolívar · %d × %d m" % [int(MapView.LOCAL_HALF * 2), int(MapView.LOCAL_HALF * 2)], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.6, 0.75, 0.85))
+		var g := Game.instance
+		if g == null or g.player == null:
+			return
+		var pl := g.player.global_position
+		view.local_center = Vector2(pl.x, pl.z)
+		var biome := Terrain.biome_at(pl)
+		draw_string(font, Vector2(0, 18), "ALREDEDOR TUYO", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.85, 0.95, 1.0))
+		draw_string(font, Vector2(0, 40), "%s · %d × %d m" % [biome, int(MapView.LOCAL_HALF * 2), int(MapView.LOCAL_HALF * 2)], HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.6, 0.75, 0.85))
 		var r := Rect2(Vector2(0, 54), Vector2(w, w))
 		if view._depth_tex:
-			draw_texture_rect(view._depth_tex, r, false)
-		# safe shelf limit (beyond it, open ocean drains health)
-		var b := Player.BOUND
-		var a := view.world_to_local(Vector3(-b, 0, -b), r)
-		var c := view.world_to_local(Vector3(b, 0, b), r)
-		_dashed_rect(Rect2(a, c - a), Color(1.0, 0.55, 0.4, 0.85))
-		draw_string(font, a + Vector2(4, -5), "Límite de la plataforma", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.7, 0.55))
+			var m := Terrain.meta
+			var ww := float(m["w"]) * float(m["cell"])
+			var tex_scale := view._depth_tex.get_width() / ww
+			var x0 := (pl.x - MapView.LOCAL_HALF - float(m["x0"])) * tex_scale
+			var z0 := (pl.z - MapView.LOCAL_HALF - float(m["z0"])) * tex_scale
+			draw_rect(r, Color(0.02, 0.07, 0.17))
+			draw_texture_rect_region(view._depth_tex, r, Rect2(x0, z0, MapView.LOCAL_HALF * 2.0 * tex_scale, MapView.LOCAL_HALF * 2.0 * tex_scale))
 		draw_rect(r, Color(0.45, 0.7, 0.85, 0.6), false, 1.5)
-		var g := Game.instance
-		if g == null:
-			return
 		var small := 12
-		# vents
+		var inside := func(q: Vector2) -> bool: return r.grow(-6).has_point(q)
+		# island names
+		for isl: Dictionary in Terrain.meta.get("islands", []):
+			var c: Array = isl["center"]
+			var q := view.world_to_local(Vector3(c[0], 0, c[1]), r)
+			if inside.call(q):
+				var nm: String = isl["name"]
+				var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+				draw_string_outline(font, q - Vector2(tw * 0.5, 0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Color(0.05, 0.08, 0.1, 0.8))
+				draw_string(font, q - Vector2(tw * 0.5, 0), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.97, 0.88))
+		# vents and trench
 		var vp := view.world_to_local(Vector3(Terrain.VENT_CENTER.x, 0, Terrain.VENT_CENTER.y), r)
-		draw_circle(vp, 9.0, Color(1.0, 0.4, 0.15, 0.35))
-		draw_circle(vp, 4.0, Color(1.0, 0.5, 0.2))
-		draw_string(font, vp + Vector2(10, 4), "Fumarolas", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(1.0, 0.75, 0.55))
-		# trench label
-		var tp := view.world_to_local(Vector3(Terrain.trench_center_x(-180.0), 0, -180.0), r)
-		draw_string(font, tp + Vector2(-30, 0), "Fosa Wolf", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.7, 0.85, 1.0))
-		# beacon
+		if inside.call(vp):
+			draw_circle(vp, 9.0, Color(1.0, 0.4, 0.15, 0.35))
+			draw_circle(vp, 4.0, Color(1.0, 0.5, 0.2))
+			draw_string(font, vp + Vector2(10, 4), "Fumarolas", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(1.0, 0.75, 0.55))
+		var tp := view.world_to_local(Vector3(Terrain.TRENCH.x, 0, Terrain.TRENCH.y), r)
+		if inside.call(tp):
+			draw_string(font, tp + Vector2(-30, 0), "Fosa", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.7, 0.85, 1.0))
+		# beacon (dive start)
 		var bp := view.world_to_local(Vector3.ZERO, r)
-		draw_circle(bp, 5.0, Color(1.0, 0.85, 0.3))
-		draw_string(font, bp + Vector2(8, -6), "Baliza", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(1.0, 0.9, 0.6))
+		if inside.call(bp):
+			draw_circle(bp, 5.0, Color(1.0, 0.85, 0.3))
+			draw_string(font, bp + Vector2(8, -6), "Baliza", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(1.0, 0.9, 0.6))
 		# habitat
 		if g.base and g.base.modules.size() > 0:
 			var sum := Vector3.ZERO
-			for m in g.base.modules.values():
-				sum += (m as Node3D).global_position
+			for mo in g.base.modules.values():
+				sum += (mo as Node3D).global_position
 			var hp := view.world_to_local(sum / g.base.modules.size(), r)
-			draw_rect(Rect2(hp - Vector2(5, 5), Vector2(10, 10)), Color(0.4, 1.0, 0.7))
-			draw_string(font, hp + Vector2(9, 14), "Hábitat", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.6, 1.0, 0.8))
-		# diver arrow
-		if g.player:
-			var pp := view.world_to_local(g.player.global_position, r)
-			pp = pp.clamp(r.position, r.end)
-			var fwd := -g.player.global_transform.basis.z
-			var dir := Vector2(fwd.x, fwd.z).normalized()
-			if dir == Vector2.ZERO:
-				dir = Vector2.UP
-			var side := Vector2(-dir.y, dir.x)
-			draw_circle(pp, 12.0 + 4.0 * sin(view._t * 4.0), Color(1, 1, 1, 0.12))
-			draw_colored_polygon(PackedVector2Array([pp + dir * 12.0, pp - dir * 7.0 + side * 7.0, pp - dir * 3.0, pp - dir * 7.0 - side * 7.0]), Color(1, 1, 1))
-			var info := "Tú · %d m de profundidad" % int(maxf(0.0, -g.player.global_position.y))
-			draw_string(font, Vector2(0, r.end.y + 26), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.9, 0.97, 1.0))
+			if inside.call(hp):
+				draw_rect(Rect2(hp - Vector2(5, 5), Vector2(10, 10)), Color(0.4, 1.0, 0.7))
+				draw_string(font, hp + Vector2(9, 14), "Hábitat", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.6, 1.0, 0.8))
+		# diver arrow (always at the centre)
+		var pp := r.get_center()
+		var fwd := -g.player.global_transform.basis.z
+		var dir := Vector2(fwd.x, fwd.z).normalized()
+		if dir == Vector2.ZERO:
+			dir = Vector2.UP
+		var side := Vector2(-dir.y, dir.x)
+		draw_circle(pp, 12.0 + 4.0 * sin(view._t * 4.0), Color(1, 1, 1, 0.12))
+		draw_colored_polygon(PackedVector2Array([pp + dir * 12.0, pp - dir * 7.0 + side * 7.0, pp - dir * 3.0, pp - dir * 7.0 - side * 7.0]), Color(1, 1, 1))
+		var info := "Tú · %d m de profundidad · baliza a %d m" % [int(maxf(0.0, -pl.y)), int(Vector2(pl.x, pl.z).length())]
+		draw_string(font, Vector2(0, r.end.y + 26), info, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.9, 0.97, 1.0))
 		# depth legend
 		var ly := r.end.y + 46
 		for i in 5:
 			var u := i / 4.0
 			var col := Color(0.36, 0.78, 0.82).lerp(Color(0.07, 0.33, 0.55), sqrt(u)).lerp(Color(0.02, 0.06, 0.16), u * u)
 			draw_rect(Rect2(Vector2(i * 70.0, ly), Vector2(70, 10)), col)
-			draw_string(font, Vector2(i * 70.0, ly + 26), "%d m" % int(4 + u * 190), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.65, 0.8, 0.9))
-
-	func _dashed_rect(rc: Rect2, col: Color) -> void:
-		var corners := [rc.position, Vector2(rc.end.x, rc.position.y), rc.end, Vector2(rc.position.x, rc.end.y)]
-		for i in 4:
-			draw_dashed_line(corners[i], corners[(i + 1) % 4], col, 1.5, 8.0)
+			draw_string(font, Vector2(i * 70.0, ly + 26), "%d m" % int(u * 190), HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.65, 0.8, 0.9))

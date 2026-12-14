@@ -1,23 +1,64 @@
 class_name Terrain
-extends StaticBody3D
-## Procedural Galápagos seafloor: a shallow reef shelf around the spawn,
-## volcanic basalt slopes, a hydrothermal vent basin to the east and a deep
-## trench to the south-west. height_at() is deterministic so every system
-## (flora, creatures, base legs) can query the ground without raycasts.
+extends Node3D
+## The Galápagos archipelago at 1:100 scale (4 × 4 km). Coastlines come from
+## the real island outlines (tools/gen_world.py → assets/data/world_*.bin):
+## a signed distance to the coast drives beaches, reef shelves, drop-offs into
+## the deep and the volcanic islands themselves. Detailed terrain (mesh,
+## collision, rocks and flora) is streamed in 64 m chunks around the diver;
+## a coarse mesh of the whole archipelago fills the horizon.
+## height_at() is deterministic so every system can query the ground.
 
-const SIZE := 480.0
+const CHUNK := 64.0
 const STEP := 2.0
-const HALF := SIZE * 0.5
-const VENT_CENTER := Vector2(130.0, 70.0)
+const RADIUS := 3                 # chunks loaded on each side of the diver
+const FAR_STEP := 24.0
+const OCEAN_MARGIN := 120.0       # open ocean (health drain) starts this far inside the grid edge
 
+static var meta := {}
+static var _sdf := PackedFloat32Array()
+static var _ids := PackedByteArray()
+static var _w := 0
+static var _h := 0
+static var _cell := 4.0
+static var _x0 := 0.0
+static var _z0 := 0.0
+static var VENT_CENTER := Vector2(130.0, 70.0)
+static var TRENCH := Vector2(-300.0, 200.0)
 static var _n1: FastNoiseLite
 static var _n2: FastNoiseLite
 static var _n3: FastNoiseLite
+
+var _chunks := {}          # Vector2i -> StaticBody3D
+var _mat: ShaderMaterial
+var _far: MeshInstance3D
+var _center := Vector2i(999999, 999999)
+var worst_chunk_ms := 0.0
+
+
+static func load_data() -> void:
+	if not _sdf.is_empty():
+		return
+	var f := FileAccess.open("res://assets/data/world.json", FileAccess.READ)
+	meta = JSON.parse_string(f.get_as_text())
+	_w = int(meta["w"])
+	_h = int(meta["h"])
+	_cell = float(meta["cell"])
+	_x0 = float(meta["x0"])
+	_z0 = float(meta["z0"])
+	var raw := FileAccess.get_file_as_bytes("res://assets/data/world_sdf.bin")
+	_sdf = raw.decompress(_w * _h * 4, FileAccess.COMPRESSION_DEFLATE).to_float32_array()
+	var rid := FileAccess.get_file_as_bytes("res://assets/data/world_ids.bin")
+	_ids = rid.decompress(int(meta["id_w"]) * int(meta["id_h"]), FileAccess.COMPRESSION_DEFLATE)
+	if meta.get("vent") is Array:
+		VENT_CENTER = Vector2(meta["vent"][0], meta["vent"][1])
+	if meta.get("trench") is Array:
+		TRENCH = Vector2(meta["trench"][0], meta["trench"][1])
 
 
 static func _init_noise() -> void:
 	if _n1 != null:
 		return
+	load_data()
 	_n1 = FastNoiseLite.new()
 	_n1.seed = 1835
 	_n1.frequency = 0.006
@@ -38,13 +79,51 @@ static func sstep(a: float, b: float, x: float) -> float:
 	return t * t * (3.0 - 2.0 * t)
 
 
-static func trench_center_x(z: float) -> float:
-	return -70.0 + 28.0 * sin(z * 0.018)
+## Signed distance to the nearest coast in metres (+ sea, - land).
+static func coast_distance(x: float, z: float) -> float:
+	_init_noise()
+	var gx := (x - _x0) / _cell - 0.5
+	var gz := (z - _z0) / _cell - 0.5
+	var out := 0.0
+	if gx < 0.0 or gz < 0.0 or gx > _w - 1.0 or gz > _h - 1.0:
+		out = maxf(maxf(-gx, gx - (_w - 1.0)), maxf(-gz, gz - (_h - 1.0))) * _cell
+		gx = clampf(gx, 0.0, _w - 1.0)
+		gz = clampf(gz, 0.0, _h - 1.0)
+	var i := mini(int(gx), _w - 2)
+	var j := mini(int(gz), _h - 2)
+	var fx := gx - i
+	var fz := gz - j
+	var k := j * _w + i
+	var a := lerpf(_sdf[k], _sdf[k + 1], fx)
+	var b := lerpf(_sdf[k + _w], _sdf[k + _w + 1], fx)
+	return lerpf(a, b, fz) + out
+
+
+## Name of the nearest island.
+static func island_name(x: float, z: float) -> String:
+	_init_noise()
+	var ic := float(meta["id_cell"])
+	var iw := int(meta["id_w"])
+	var i := clampi(int((x - _x0) / ic), 0, iw - 1)
+	var j := clampi(int((z - _z0) / ic), 0, int(meta["id_h"]) - 1)
+	var id := _ids[j * iw + i]
+	if id == 0:
+		return ""
+	return meta["islands"][id - 1]["name"]
+
+
+## How far (m) a point is past the edge of the archipelago (0 = inside).
+static func outside_amount(x: float, z: float) -> float:
+	_init_noise()
+	var ex := maxf(_x0 + OCEAN_MARGIN - x, x - (_x0 + _w * _cell - OCEAN_MARGIN))
+	var ez := maxf(_z0 + OCEAN_MARGIN - z, z - (_z0 + _h * _cell - OCEAN_MARGIN))
+	return maxf(maxf(ex, ez), 0.0)
 
 
 static func trench_factor(x: float, z: float) -> float:
-	var tx := (x - trench_center_x(z)) / 34.0
-	return exp(-tx * tx) * sstep(-10.0, -110.0, z)
+	var r := Vector2(x, z) - TRENCH
+	var u := r.rotated(-0.6)
+	return exp(-(u.x * u.x) / (38.0 * 38.0) - (u.y * u.y) / (170.0 * 170.0))
 
 
 static func vent_factor(x: float, z: float) -> float:
@@ -52,19 +131,31 @@ static func vent_factor(x: float, z: float) -> float:
 	return exp(-(vd * vd) / (55.0 * 55.0))
 
 
+## Ground height without noise (used for charts).
+static func base_height(d: float) -> float:
+	if d >= 0.0:
+		return -0.4 - 24.0 * (1.0 - exp(-d / 45.0)) - 70.0 * sstep(110.0, 260.0, d) - 90.0 * sstep(300.0, 650.0, d)
+	var l := -d
+	return -0.4 + 1.3 * sstep(0.0, 10.0, l) + 16.0 * (1.0 - exp(-l / 110.0)) + 8.0 * sstep(150.0, 350.0, l)
+
+
 static func height_at(x: float, z: float) -> float:
 	_init_noise()
-	var h := -24.0 + _n1.get_noise_2d(x, z) * 11.0 + _n2.get_noise_2d(x, z) * 2.2
-	# pillow-lava lumps
-	h += (1.0 - clampf(_n3.get_noise_2d(x, z) + 0.5, 0.0, 1.0)) * 1.6
-	var d := Vector2(x, z).length()
-	h += (1.0 - sstep(20.0, 60.0, d)) * 6.0          # spawn shelf
-	h -= sstep(100.0, 230.0, d) * 48.0               # outer drop-off
-	h -= trench_factor(x, z) * 165.0                 # Wolf Trench
-	h -= vent_factor(x, z) * 30.0                    # Fernandina vent basin
-	var edge := maxf(absf(x), absf(z))
-	h -= sstep(HALF - 70.0, HALF, edge) * 110.0      # shelf edge: drops into the open ocean
-	return minf(h, -4.0)
+	var d := coast_distance(x, z)
+	var h := base_height(d)
+	var n1 := _n1.get_noise_2d(x, z)
+	var n2 := _n2.get_noise_2d(x, z)
+	var lumps := 1.0 - clampf(_n3.get_noise_2d(x, z) + 0.5, 0.0, 1.0)
+	if d >= 0.0:
+		var amp := sstep(6.0, 70.0, d)
+		h += (n1 * 11.0 + n2 * 2.2 + lumps * 1.6) * amp + n2 * 0.6 * (1.0 - amp)
+		var sea := sstep(25.0, 90.0, d)
+		h -= trench_factor(x, z) * 165.0 * sea
+		h -= vent_factor(x, z) * 30.0 * sea
+	else:
+		var inland := sstep(4.0, 40.0, -d)
+		h += (n1 * 4.0 + n2 * 1.2 + lumps * 0.8) * inland
+	return h
 
 
 static func normal_at(x: float, z: float) -> Vector3:
@@ -77,26 +168,90 @@ static func normal_at(x: float, z: float) -> Vector3:
 
 
 static func biome_at(p: Vector3) -> String:
+	var d := coast_distance(p.x, p.z)
+	var isl := island_name(p.x, p.z)
+	if d < 0.0:
+		return "Isla %s" % isl
 	if trench_factor(p.x, p.z) > 0.35 and p.y < -60.0:
-		return "Wolf Trench"
+		return "Fosa de %s" % isl
 	if vent_factor(p.x, p.z) > 0.3:
-		return "Fernandina Vent Field"
-	if Vector2(p.x, p.z).length() < 95.0:
-		return "Bolívar Reef Shelf"
-	return "Basalt Slopes"
+		return "Fumarolas de %s" % isl
+	if Vector2(p.x, p.z).length() < 160.0:
+		return "Canal Bolívar"
+	if outside_amount(p.x, p.z) > 0.0:
+		return "Mar abierto"
+	if d < 80.0:
+		return "Costa de %s" % isl
+	if d < 320.0:
+		return "Aguas de %s" % isl
+	return "Océano · cerca de %s" % isl
 
+
+# ------------------------------------------------------------------ streaming
 
 func build() -> void:
-	collision_layer = 1
-	collision_mask = 0
-	var n := int(SIZE / STEP) + 1
-	var heights := PackedFloat32Array()
-	heights.resize(n * n)
-	for j in n:
-		var z := -HALF + j * STEP
-		for i in n:
-			heights[j * n + i] = height_at(-HALF + i * STEP, z)
+	_init_noise()
+	_mat = ShaderMaterial.new()
+	_mat.shader = load("res://shaders/seafloor.gdshader")
+	_mat.set_shader_parameter("detail_nrm", _noise_tex(0.04, 5, true, 10.0, 512))
+	_mat.set_shader_parameter("macro", _noise_tex(0.02, 4, false, 0.0, 256))
+	_mat.set_shader_parameter("grain", _noise_tex(0.35, 2, false, 0.0, 512))
+	_build_far()
+	update_around(Vector3.ZERO, true)
 
+
+## Loads the chunks around a point (all at once when sync, else a few per call)
+## and frees the ones that are far away.
+func update_around(p: Vector3, sync := false) -> void:
+	var c := Vector2i(floori(p.x / CHUNK), floori(p.z / CHUNK))
+	var need: Array[Vector2i] = []
+	for dz in range(-RADIUS, RADIUS + 1):
+		for dx in range(-RADIUS, RADIUS + 1):
+			var k := c + Vector2i(dx, dz)
+			if not _chunks.has(k):
+				need.append(k)
+	if need.is_empty() and c == _center:
+		return
+	_center = c
+	need.sort_custom(func(a, b): return (a - c).length_squared() < (b - c).length_squared())
+	# the chunk under the diver is never allowed to be missing
+	var t0 := Time.get_ticks_usec()
+	for k in need:
+		# streaming: one chunk per frame, except the ones right around the diver
+		if not sync and (k - c).length_squared() > 2 and Time.get_ticks_usec() > t0:
+			break
+		var tb := Time.get_ticks_usec()
+		_chunks[k] = _build_chunk(k)
+		worst_chunk_ms = maxf(worst_chunk_ms, (Time.get_ticks_usec() - tb) / 1000.0)
+	for k in _chunks.keys():
+		if absi(k.x - c.x) > RADIUS + 1 or absi(k.y - c.y) > RADIUS + 1:
+			_chunks[k].queue_free()
+			_chunks.erase(k)
+
+
+func _process(_delta: float) -> void:
+	var g := Game.instance
+	if g and g.player:
+		var p := g.player.global_position
+		var far_jump := Vector2i(floori(p.x / CHUNK), floori(p.z / CHUNK)) - _center
+		update_around(p, far_jump.length_squared() > 8)
+
+
+func loaded_chunk_count() -> int:
+	return _chunks.size()
+
+
+func _build_chunk(key: Vector2i) -> StaticBody3D:
+	var n := int(CHUNK / STEP) + 1
+	var ox := key.x * CHUNK
+	var oz := key.y * CHUNK
+	# heights with a 1-sample border for normals
+	var m := n + 2
+	var hs := PackedFloat32Array()
+	hs.resize(m * m)
+	for j in m:
+		for i in m:
+			hs[j * m + i] = height_at(ox + (i - 1) * STEP, oz + (j - 1) * STEP)
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
@@ -108,27 +263,40 @@ func build() -> void:
 	for j in n:
 		for i in n:
 			var idx := j * n + i
-			var x := -HALF + i * STEP
-			var z := -HALF + j * STEP
-			var h := heights[idx]
-			var hl := heights[j * n + maxi(i - 1, 0)]
-			var hr := heights[j * n + mini(i + 1, n - 1)]
-			var hd := heights[maxi(j - 1, 0) * n + i]
-			var hu := heights[mini(j + 1, n - 1) * n + i]
-			var nrm := Vector3(hl - hr, 2.0 * STEP, hd - hu).normalized()
+			var b := (j + 1) * m + i + 1
+			var x := ox + i * STEP
+			var z := oz + j * STEP
+			var h := hs[b]
+			var nrm := Vector3(hs[b - 1] - hs[b + 1], 2.0 * STEP, hs[b - m] - hs[b + m]).normalized()
 			verts[idx] = Vector3(x, h, z)
 			normals[idx] = nrm
 			uvs[idx] = Vector2(x, z) * 0.05
-			colors[idx] = _color_for(x, z, h, nrm.y)
+			colors[idx] = color_for(x, z, h, nrm.y)
+	var mesh := _grid_mesh(verts, normals, colors, uvs, n, n)
+	var body := StaticBody3D.new()
+	body.name = "Chunk_%d_%d" % [key.x, key.y]
+	body.collision_layer = 1
+	body.collision_mask = 0
+	add_child(body)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	body.add_child(mi)
+	var cs := CollisionShape3D.new()
+	cs.shape = mesh.create_trimesh_shape()
+	body.add_child(cs)
+	WorldDecor.populate_chunk(body, key, CHUNK)
+	return body
 
+
+func _grid_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, nx: int, nz: int) -> ArrayMesh:
 	var indices := PackedInt32Array()
-	indices.resize((n - 1) * (n - 1) * 6)
+	indices.resize((nx - 1) * (nz - 1) * 6)
 	var k := 0
-	for j in n - 1:
-		for i in n - 1:
-			var a := j * n + i
+	for j in nz - 1:
+		for i in nx - 1:
+			var a := j * nx + i
 			var b := a + 1
-			var c := a + n
+			var c := a + nx
 			var d := c + 1
 			indices[k] = a
 			indices[k + 1] = b
@@ -137,7 +305,6 @@ func build() -> void:
 			indices[k + 4] = d
 			indices[k + 5] = c
 			k += 6
-
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -147,36 +314,85 @@ func build() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/seafloor.gdshader")
-	mat.set_shader_parameter("detail_nrm", _noise_tex(0.04, 5, true, 10.0, 512))
-	mat.set_shader_parameter("macro", _noise_tex(0.02, 4, false, 0.0, 256))
-	mat.set_shader_parameter("grain", _noise_tex(0.35, 2, false, 0.0, 512))
-	mesh.surface_set_material(0, mat)
-
-	var mi := MeshInstance3D.new()
-	mi.name = "Mesh"
-	mi.mesh = mesh
-	add_child(mi)
-	var cs := CollisionShape3D.new()
-	cs.shape = mesh.create_trimesh_shape()
-	add_child(cs)
+	mesh.surface_set_material(0, _mat)
+	return mesh
 
 
-func _color_for(x: float, z: float, h: float, up: float) -> Color:
+## Coarse mesh of the whole archipelago (no collision). The shader cuts a hole
+## around the diver where the detailed chunks are.
+func _build_far() -> void:
+	var x0 := _x0 - 200.0
+	var z0 := _z0 - 200.0
+	var nx := int((_w * _cell + 400.0) / FAR_STEP) + 1
+	var nz := int((_h * _cell + 400.0) / FAR_STEP) + 1
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	verts.resize(nx * nz)
+	normals.resize(nx * nz)
+	colors.resize(nx * nz)
+	uvs.resize(nx * nz)
+	var hs := PackedFloat32Array()
+	hs.resize(nx * nz)
+	for j in nz:
+		for i in nx:
+			hs[j * nx + i] = height_at(x0 + i * FAR_STEP, z0 + j * FAR_STEP) - 0.4
+	for j in nz:
+		for i in nx:
+			var idx := j * nx + i
+			var x := x0 + i * FAR_STEP
+			var z := z0 + j * FAR_STEP
+			var hl := hs[j * nx + maxi(i - 1, 0)]
+			var hr := hs[j * nx + mini(i + 1, nx - 1)]
+			var hd := hs[maxi(j - 1, 0) * nx + i]
+			var hu := hs[mini(j + 1, nz - 1) * nx + i]
+			var nrm := Vector3(hl - hr, 2.0 * FAR_STEP, hd - hu).normalized()
+			verts[idx] = Vector3(x, hs[idx], z)
+			normals[idx] = nrm
+			uvs[idx] = Vector2(x, z) * 0.05
+			colors[idx] = color_for(x, z, hs[idx], nrm.y)
+	var mesh := _grid_mesh(verts, normals, colors, uvs, nx, nz)
+	var fm := _mat.duplicate() as ShaderMaterial
+	fm.set_shader_parameter("hole_radius", RADIUS * CHUNK - 10.0)
+	mesh.surface_set_material(0, fm)
+	_far = MeshInstance3D.new()
+	_far.name = "FarTerrain"
+	_far.mesh = mesh
+	_far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_far)
+
+
+static func color_for(x: float, z: float, h: float, up: float) -> Color:
 	var sand := Color(0.52, 0.43, 0.3)
 	var basalt := Color(0.09, 0.085, 0.09)
 	var ash := Color(0.3, 0.28, 0.27)
 	var ochre := Color(0.45, 0.2, 0.07)
 	var steep := 1.0 - sstep(0.65, 0.9, up)
-	var depthk := sstep(-30.0, -90.0, h)
-	var c := sand.lerp(ash, depthk)
-	c = c.lerp(basalt, maxf(steep, trench_factor(x, z) * 0.9))
-	c = c.lerp(ochre, vent_factor(x, z) * 0.7 * (1.0 - steep * 0.5))
+	var tf := trench_factor(x, z)
+	var vf := vent_factor(x, z)
 	var nn := _n2.get_noise_2d(x * 3.0, z * 3.0) * 0.06
-	var sandy := (1.0 - steep) * (1.0 - trench_factor(x, z) * 0.9) * (1.0 - vent_factor(x, z) * 0.6) * (1.0 - depthk * 0.4)
-	return Color(c.r + nn, c.g + nn, c.b + nn, clampf(sandy, 0.0, 1.0))
+	if h > -0.2:
+		# islands: pale beach, then black lava rock with dry scrub (palo santo) patches
+		# young black lava near the coast, older reddish-brown flows inland, dry
+		# yellowed scrub patches, and green humid highlands on the big islands
+		var lava := Color(0.075, 0.07, 0.068)
+		var old_lava := Color(0.24, 0.16, 0.12)
+		var scrub := Color(0.42, 0.38, 0.24)
+		var green := Color(0.16, 0.26, 0.09)
+		var flows := sstep(-0.3, 0.3, _n2.get_noise_2d(x * 0.5, z * 0.5))
+		var veg := sstep(0.0, 0.45, _n1.get_noise_2d(x * 4.0, z * 4.0)) * sstep(2.5, 6.0, h) * (1.0 - steep)
+		var c := sand.lightened(0.25).lerp(lava.lerp(old_lava, flows * 0.7), sstep(0.6, 2.2, h))
+		c = c.lerp(scrub, veg * 0.55)
+		c = c.lerp(green, sstep(11.0, 17.0, h) * (0.6 + 0.4 * veg))
+		var beach := (1.0 - sstep(0.6, 2.0, h)) * (1.0 - steep)
+		return Color(c.r + nn, c.g + nn, c.b + nn, beach)
+	var depthk := sstep(-30.0, -90.0, h)
+	var c2 := sand.lerp(ash, depthk)
+	c2 = c2.lerp(basalt, maxf(steep, tf * 0.9))
+	c2 = c2.lerp(ochre, vf * 0.7 * (1.0 - steep * 0.5))
+	var sandy := (1.0 - steep) * (1.0 - tf * 0.9) * (1.0 - vf * 0.6) * (1.0 - depthk * 0.4)
+	return Color(c2.r + nn, c2.g + nn, c2.b + nn, clampf(sandy, 0.0, 1.0))
 
 
 static func _noise_tex(freq: float, octaves: int, normal: bool, bump: float, size: int) -> NoiseTexture2D:
