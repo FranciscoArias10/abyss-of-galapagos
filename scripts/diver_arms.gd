@@ -28,6 +28,7 @@ const LOOK_DIR := Vector3(1.0, 0.28, -0.45)
 var player: Player
 var watch_open := false
 var watch := 0.0               # 0 = arm in the stroke, 1 = watch raised to the face
+var _land := 0.0               # 0 swimming, 1 walking
 var _arms := []                # per side: dictionary of nodes
 var _face: Control
 var _vp: SubViewport
@@ -301,7 +302,8 @@ func _process(delta: float) -> void:
 		return
 	if _face:
 		_face.queue_redraw()
-	var eff := clampf(player.swim_effort * 1.2, 0.0, 1.0) * (1.0 - w * 0.7)
+	_land = move_toward(_land, 1.0 if player.on_land else 0.0, delta * 3.0)
+	var eff := clampf(player.swim_effort * 1.2, 0.0, 1.0) * (1.0 - w * 0.7) * (1.0 - _land)
 	var t := player.swim_phase / TAU
 	for arm in _arms:
 		var side: float = arm["side"]
@@ -309,6 +311,10 @@ func _process(delta: float) -> void:
 		var stroke: Vector3 = smp[0]
 		var idle := IDLE + Vector3(0.03 * sin(player.swim_phase * 0.9), 0.02 * sin(player.swim_phase * 1.3 + side), 0)
 		var target := idle.lerp(stroke, eff)
+		if _land > 0.001:
+			# walking: arms hang low and swing opposite to the legs
+			var sw := sin(player.walk_phase + (0.0 if side > 0.0 else PI)) * player.walk_amt
+			target = target.lerp(Vector3(0.27, -0.6 + 0.03 * absf(sw), -0.3 - 0.1 * sw), _land)
 		# hands never cross the midline: keep a gap between the gloves
 		target.x = maxf(target.x, 0.14) * side
 		var roll: float = lerpf(0.3, float(smp[1]), eff) * side

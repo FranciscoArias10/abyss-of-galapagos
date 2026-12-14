@@ -8,7 +8,7 @@ extends Node
 static var instance: Audio
 
 const DIR := "res://assets/audio/"
-const VARIANTS := {"swim": 3, "bubbles": 2}
+const VARIANTS := {"swim": 3, "bubbles": 2, "step": 4}
 
 var _streams := {}
 var _music: Array[AudioStreamPlayer] = []   # two decks for crossfades

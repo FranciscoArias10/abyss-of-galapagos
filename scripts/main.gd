@@ -375,6 +375,9 @@ func _update_atmosphere(delta: float) -> void:
 	env.fog_density = lerpf(env.fog_density, density, 1.0 - exp(-4.0 * delta))
 	env.ambient_light_color = c.lightened(0.35)
 	env.ambient_light_energy = lerpf(0.6, 0.04, clampf(d / 140.0, 0.0, 1.0))
+	if cam_y > 0.0:   # open air: neutral daylight instead of the sea's blue
+		env.ambient_light_color = Color(0.82, 0.83, 0.82)
+		env.ambient_light_energy = 0.75
 	sun.light_energy = lerpf(1.3, 0.0, clampf(d / 110.0, 0.0, 1.0))
 
 
@@ -544,7 +547,7 @@ func _print_status() -> void:
 		player.oxygen, player.stamina, player.in_base, player.inventory])
 	print("[Status] base modules=%d power=%.1f integrity=%.2f hull=%.0f state=%d" % [base.modules.size(), base.power, base.integrity, base.hull, base.state])
 	print("[Status] wraiths ", states)
-	print("[Status] chunks=%d worst_frame=%.1fms worst_chunk=%.1fms biome=%s" % [terrain.loaded_chunk_count(), _max_dt * 1000.0, terrain.worst_chunk_ms, Terrain.biome_at(player.global_position)])
+	print("[Status] on_land=%s chunks=%d worst_frame=%.1fms worst_chunk=%.1fms biome=%s" % [player.on_land, terrain.loaded_chunk_count(), _max_dt * 1000.0, terrain.worst_chunk_ms, Terrain.biome_at(player.global_position)])
 	_max_dt = 0.0
 	if Audio.instance:
 		var a := Audio.instance

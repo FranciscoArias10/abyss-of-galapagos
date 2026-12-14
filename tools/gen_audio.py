@@ -532,11 +532,30 @@ def sfx_death():
     save("death", normalize(reverb(lowpass(y, 1200), 0.5, 1.5), 0.8))
 
 
+def sfx_step(v):
+    # footstep on lava gravel / sand: soft heel thump + short gritty crunch
+    dur = 0.32
+    n = int(dur * SR)
+    y = [0.0] * n
+    ph = 0.0
+    for i in range(n):
+        t = i / SR
+        ph += (70 + 30 * v - 40 * t) / SR
+        y[i] = math.sin(TAU * ph) * math.exp(-t * 28) * 0.9
+    r = random.Random(300 + v)
+    for k in range(10 + 3 * v):
+        g = int(r.uniform(0.003, 0.012) * SR)
+        grain = bandpass(noise(g, 310 + k + 20 * v), 900, 5000)
+        grain = [s * math.sin(math.pi * i / g) for i, s in enumerate(grain)]
+        mix_into(y, grain, int(r.uniform(0.005, 0.09) * SR), r.uniform(0.25, 0.6))
+    save("step_%d" % v, normalize(lowpass(y, 4500), 0.6))
+
+
 JOBS = {
     "music_menu": music_menu, "music_ambient": music_ambient, "music_danger": music_danger,
     "swim": lambda: [sfx_swim(v) for v in range(3)], "bubbles": lambda: [sfx_bubbles(v) for v in range(2)],
     "inhale": sfx_inhale, "bite": sfx_bite, "growl": sfx_growl, "hurt": sfx_hurt, "harvest": sfx_harvest,
-    "ui": sfx_ui, "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death,
+    "ui": sfx_ui, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death,
 }
 
 if __name__ == "__main__":

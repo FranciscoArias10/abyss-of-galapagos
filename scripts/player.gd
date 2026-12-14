@@ -1,6 +1,7 @@
 class_name Player
 extends CharacterBody3D
-## First-person diver: 6-DOF swimming, walking inside habitats, survival
+## First-person diver: 6-DOF swimming, walking on the islands and inside
+## habitats (wading out of the sea onto the beach), survival
 ## stats (health / oxygen / stamina) and environmental hazards.
 
 signal died(cause: String)
@@ -8,6 +9,10 @@ signal died(cause: String)
 const SWIM_SPEED := 5.5
 const SPRINT_SPEED := 9.0
 const WALK_SPEED := 4.0
+const RUN_SPEED := 7.0
+const GRAVITY := 16.0
+const STAND_DEPTH := 1.0     # water shallower than this: feet on the bottom, walking
+const SWIM_DEPTH := 1.45     # deeper than this: back to swimming
 const MOUSE_SENS := 0.0022
 const MAX_OXYGEN := 75.0
 const CRUSH_DEPTH := 160.0
@@ -44,6 +49,10 @@ var _roll := 0.0
 var _was_above := true
 var _alarm_t := 0.0
 var _warned_open := false
+var on_land := false        # walking on an island / in the shallows
+var walk_phase := 0.0
+var walk_amt := 0.0
+var _step_side := 0
 
 
 func _ready() -> void:
@@ -148,22 +157,11 @@ func _physics_process(delta: float) -> void:
 		return
 	var base := Game.instance.base
 	in_base = base.is_point_inside(global_position)
-	_snow.visible = not in_base
+	_snow.visible = not in_base and not on_land
 	var input_v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if in_base:
-		motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
-		var dir := transform.basis * Vector3(input_v.x, 0, input_v.y)
-		dir.y = 0.0
-		sprinting = false
-		var spd := WALK_SPEED * (1.4 if Input.is_action_pressed("sprint") else 1.0)
-		var target := dir.normalized() * minf(1.0, input_v.length()) * spd
-		velocity.x = lerpf(velocity.x, target.x, 1.0 - exp(-10.0 * delta))
-		velocity.z = lerpf(velocity.z, target.z, 1.0 - exp(-10.0 * delta))
-		if is_on_floor():
-			if Input.is_action_just_pressed("swim_up"):
-				velocity.y = 5.0
-		else:
-			velocity.y -= 14.0 * delta
+	_update_land_state()
+	if in_base or on_land:
+		_walk_physics(input_v, delta)
 	else:
 		motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 		_swim_physics(input_v, delta)
@@ -176,6 +174,61 @@ func _physics_process(delta: float) -> void:
 	_update_interact()
 	RenderingServer.global_shader_parameter_set("player_pos", global_position)
 	RenderingServer.global_shader_parameter_set("water_current", water_vel)
+
+
+## Standing water depth at the diver (surface minus ground), with hysteresis
+## between walking (shallows, beaches, islands) and swimming.
+func _update_land_state() -> void:
+	if in_base:
+		on_land = false
+		return
+	var p := global_position
+	var ground := Terrain.height_at(p.x, p.z)
+	var water := Water.wave_height(p.x, p.z) * 0.5 - ground
+	var feet := p.y - 0.8
+	if on_land:
+		if water > SWIM_DEPTH or feet > ground + 3.0 and water > STAND_DEPTH:
+			on_land = false
+	elif water < STAND_DEPTH and feet < ground + 0.6:
+		on_land = true
+		velocity.y = minf(velocity.y, 0.0)
+
+
+## Walking like a person: gravity, run (uses stamina), jump; slower while
+## wading through water. Also used inside the habitat.
+func _walk_physics(input_v: Vector2, delta: float) -> void:
+	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
+	floor_snap_length = 0.4
+	floor_max_angle = deg_to_rad(50.0)
+	var dir := transform.basis * Vector3(input_v.x, 0, input_v.y)
+	dir.y = 0.0
+	var moving := input_v.length() > 0.1
+	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and moving and not in_base
+	var spd := (RUN_SPEED if sprinting else WALK_SPEED) * (1.3 if in_base and Input.is_action_pressed("sprint") else 1.0)
+	# wading: water around the legs slows you down
+	var p := global_position
+	var wade := clampf((Water.wave_height(p.x, p.z) - (p.y - 0.8)) / 1.0, 0.0, 1.0) if not in_base else 0.0
+	spd *= 1.0 - 0.45 * wade
+	var target := dir.normalized() * minf(1.0, input_v.length()) * spd
+	var accel := 10.0 if is_on_floor() else 2.5
+	velocity.x = lerpf(velocity.x, target.x, 1.0 - exp(-accel * delta))
+	velocity.z = lerpf(velocity.z, target.z, 1.0 - exp(-accel * delta))
+	if is_on_floor():
+		if Input.is_action_just_pressed("swim_up"):
+			velocity.y = 5.2
+		var hs := Vector2(velocity.x, velocity.z).length()
+		walk_amt = lerpf(walk_amt, clampf(hs / RUN_SPEED * 1.4, 0.0, 1.0), 1.0 - exp(-8.0 * delta))
+		var prev := walk_phase
+		walk_phase += delta * hs * 1.9
+		# a footstep on every half cycle
+		if hs > 0.6 and floori(prev / PI) != floori(walk_phase / PI):
+			_step_side = 1 - _step_side
+			Audio.play("splash" if wade > 0.25 else "step", (-20.0 if wade > 0.25 else -9.0) + (3.0 if sprinting else 0.0), 0.12)
+	else:
+		velocity.y -= GRAVITY * delta
+		walk_amt = lerpf(walk_amt, 0.0, 1.0 - exp(-4.0 * delta))
+	swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-6.0 * delta))
+	water_vel = Vector3.ZERO
 
 
 ## Swimming as a body in water: each arm stroke gives a pulse of thrust,
@@ -215,6 +268,15 @@ func _swim_physics(input_v: Vector2, delta: float) -> void:
 		velocity.y += 4.0 * delta
 	else:
 		velocity.y += 0.15 * delta   # almost neutral buoyancy
+	# at the surface, swimming into a low shore: haul yourself out
+	if global_position.y > surf - 1.0 and effort > 0.3:
+		var fwd := -global_transform.basis.z
+		var ahead := global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 0.9
+		var g := Terrain.height_at(ahead.x, ahead.z)
+		if g > surf - 0.6 and g < surf + 1.4:
+			velocity.y = maxf(velocity.y, 4.0)
+			velocity += Vector3(fwd.x, 0, fwd.z).normalized() * 2.0 * delta
+	walk_amt = lerpf(walk_amt, 0.0, 1.0 - exp(-6.0 * delta))
 
 
 func _update_interact() -> void:
@@ -250,11 +312,14 @@ func _process(delta: float) -> void:
 		shake = maxf(0.0, shake - delta * 2.5)
 		sx = randf_range(-1, 1) * shake * 0.15
 		sy = randf_range(-1, 1) * shake * 0.15
-	var swim := not in_base and not dead
+	var swim := not in_base and not dead and not on_land
 	var local_v := global_transform.basis.inverse() * velocity
 	_roll = lerpf(_roll, clampf(-local_v.x * 0.025, -0.12, 0.12) if swim else 0.0, 1.0 - exp(-3.0 * delta))
 	head.rotation.z = _roll + (sin(Water.time() * 0.7) * 0.01 if swim else 0.0)
 	var bob := sin(swim_phase * 2.0) * 0.025 * swim_effort if swim else 0.0
+	if on_land or in_base:
+		bob = -absf(sin(walk_phase)) * 0.055 * walk_amt
+		sx += sin(walk_phase) * 0.025 * walk_amt
 	camera.h_offset = sx
 	camera.v_offset = sy + bob
 	if dead:
