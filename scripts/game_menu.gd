@@ -80,6 +80,10 @@ func close() -> void:
 func _input(event: InputEvent) -> void:
 	if not event.is_action_pressed("release_mouse"):
 		return
+	if MapView.instance and MapView.instance.is_open:
+		MapView.instance.close()
+		get_viewport().set_input_as_handled()
+		return
 	if mode == Mode.PAUSE:
 		close()
 		get_viewport().set_input_as_handled()

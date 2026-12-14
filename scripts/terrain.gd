@@ -63,7 +63,7 @@ static func height_at(x: float, z: float) -> float:
 	h -= trench_factor(x, z) * 165.0                 # Wolf Trench
 	h -= vent_factor(x, z) * 30.0                    # Fernandina vent basin
 	var edge := maxf(absf(x), absf(z))
-	h += sstep(HALF - 35.0, HALF, edge) * 70.0       # caldera rim bounds the map
+	h -= sstep(HALF - 70.0, HALF, edge) * 110.0      # shelf edge: drops into the open ocean
 	return minf(h, -4.0)
 
 

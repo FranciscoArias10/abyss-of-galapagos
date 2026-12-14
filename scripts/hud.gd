@@ -25,7 +25,7 @@ const HELP_TEXT := """[b]ABYSS OF GALÁPAGOS — CONTROLS[/b]
 WASD  swim   ·   Mouse  look   ·   Space / Ctrl  up / down   ·   Shift  sprint
 E  harvest   ·   F  flashlight   ·   R  repair hull (inside habitat, 1 Titanium)
 B  build mode  →  1-6 / wheel select piece, Left-click place, X deconstruct
-H  toggle this help   ·   Esc  pausa / configuración
+Tab  reloj / inventario   ·   M  mapa   ·   H  toggle this help   ·   Esc  pausa
 
 [b]SURVIVE[/b]  Oxygen refills at the surface or inside a powered habitat.
 Below 160 m your suit is crushed. Vents scald. Your flashlight attracts the [color=#ff6a4a]Vent Wraiths[/color].
@@ -236,6 +236,7 @@ func _build() -> void:
 	invp.offset_bottom = -24
 	invp.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	invp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	invp.visible = false   # the inventory now lives on the dive watch (Tab)
 	add_child(invp)
 	var ivb := VBoxContainer.new()
 	ivb.add_theme_constant_override("separation", 5)

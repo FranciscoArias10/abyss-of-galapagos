@@ -19,6 +19,7 @@ var menu: GameMenu
 var env: Environment
 var sun: DirectionalLight3D
 var water_mat: ShaderMaterial
+var water_node: MeshInstance3D
 var vents: Array[Vector3] = []
 var vent_lights: Array[OmniLight3D] = []
 var wraiths: Array[VentWraith] = []
@@ -65,6 +66,9 @@ func _ready() -> void:
 	var audio := Audio.new()
 	audio.name = "Audio"
 	add_child(audio)
+	var map := MapView.new()
+	map.name = "Map"
+	add_child(map)
 	menu = GameMenu.new()
 	menu.name = "Menu"
 	add_child(menu)
@@ -86,6 +90,10 @@ func _ready() -> void:
 	elif want == "settings":
 		menu.open_start()
 		menu._show_settings(true)
+	if args.has("map"):
+		map.open.call_deferred()
+	if args.has("watch"):
+		player.arms.set_watch(true)
 
 # ------------------------------------------------------------------ input
 
@@ -165,6 +173,7 @@ func _build_environment() -> void:
 
 func _build_surface() -> void:
 	var water := MeshInstance3D.new()
+	water_node = water
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(700, 700)
 	pm.subdivide_width = 260
@@ -266,6 +275,11 @@ func _process(delta: float) -> void:
 	_frame += 1
 	if water_mat:
 		water_mat.set_shader_parameter("wave_time", Water.time())
+	if water_node and player:
+		# the surface follows the diver (snapped to its vertex grid so the waves don't swim)
+		var cell := 700.0 / 261.0
+		water_node.global_position.x = snappedf(player.global_position.x, cell)
+		water_node.global_position.z = snappedf(player.global_position.z, cell)
 	_update_atmosphere(delta)
 	for i in vent_lights.size():
 		vent_lights[i].light_energy = 2.2 + sin(_t * 7.0 + i * 1.7) * 0.4 + sin(_t * 13.0 + i) * 0.25

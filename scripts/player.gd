@@ -43,6 +43,7 @@ var water_vel := Vector3.ZERO
 var _roll := 0.0
 var _was_above := true
 var _alarm_t := 0.0
+var _warned_open := false
 
 
 func _ready() -> void:
@@ -168,8 +169,8 @@ func _physics_process(delta: float) -> void:
 		_swim_physics(input_v, delta)
 	move_and_slide()
 	var p := global_position
-	p.x = clampf(p.x, -BOUND, BOUND)
-	p.z = clampf(p.z, -BOUND, BOUND)
+	p.x = clampf(p.x, -4000.0, 4000.0)   # no wall: open ocean beyond the shelf
+	p.z = clampf(p.z, -4000.0, 4000.0)
 	if p != global_position:
 		global_position = p
 	_update_interact()
@@ -231,8 +232,14 @@ func _update_interact() -> void:
 
 func _interact() -> void:
 	if interact_target != null and is_instance_valid(interact_target):
+		var before := inventory.duplicate()
 		interact_target.harvest(self)
 		Audio.play("harvest", -6.0, 0.08)
+		var names := {"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo"}
+		for k in inventory:
+			var got := int(inventory[k]) - int(before.get(k, 0))
+			if got > 0:
+				Game.instance.hud.message("+%d %s  (total %d · Tab para ver el reloj)" % [got, names.get(k, k), int(inventory[k])], HUD.GOOD)
 
 
 func _process(delta: float) -> void:
@@ -290,6 +297,17 @@ func _process(delta: float) -> void:
 	else:
 		stamina = minf(100.0, stamina + 12.0 * delta)
 
+	# open ocean past the shelf: nothing to hold on to, the cold and the
+	# currents slowly wear the diver down (faster the farther out)
+	var out := maxf(absf(global_position.x), absf(global_position.z)) - BOUND
+	if out > 0.0:
+		hazards.append("MAR ABIERTO — REGRESA")
+		take_damage((0.8 + out * 0.015) * delta, "Lost in the open ocean", false)
+		if not _warned_open:
+			_warned_open = true
+			Game.instance.hud.message("Has salido de la plataforma: en mar abierto pierdes salud. Regresa.", HUD.DANGER)
+	elif out < -10.0:
+		_warned_open = false
 	if depth > CRUSH_DEPTH and not in_base:
 		hazards.append("CRUSH DEPTH")
 		take_damage((3.0 + (depth - CRUSH_DEPTH) * 0.2) * delta, "Crushed by the pressure of the deep", false)
