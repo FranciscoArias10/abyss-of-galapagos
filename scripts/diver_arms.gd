@@ -5,7 +5,8 @@ extends Node3D
 ## dive computer while the rest of the body keeps swimming or walking, the
 ## right hand wipes the water off the mask when you surface (the drops clear
 ## where the palm passes, HUD.wipe_mask) and reaches out to take what you
-## harvest. Each gesture is a two-bone IK pose worked out in camera space and
+## harvest; swimming at the surface the arms stroke over the water (front
+## crawl, reversed when you swim backward). Each gesture is a two-bone IK pose worked out in camera space and
 ## blended over the animated arm by a SkeletonModifier3D, so it always lands
 ## after the clip. The dive computer sits on the left forearm; Tab / I raises
 ## it and it shows the inventory. (Child of the camera.)
@@ -19,6 +20,23 @@ const LOOK_DIR := Vector3(1.0, 0.06, -0.32)   # forearm nearly level across the 
 # turn up and in at the shoulder by these angles so it plays in front of you
 const SWIM_LIFT := 0.5
 const SWIM_IN := 0.42
+# front crawl at the surface, RIGHT hand, camera space: [t, position, palm
+# roll, elbow high]. The hand enters the water ahead, pulls under the body,
+# leaves the water at the hip and swings forward over the water with the elbow
+# up; the left arm runs half a cycle behind. Swimming backward the cycle runs
+# in reverse. Positions are for a shoulder at CRAWL_SHOULDER.
+const CRAWL := [
+	[0.00, Vector3(0.1, -0.1, -0.62), 0.15, 0.5],
+	[0.14, Vector3(0.13, -0.3, -0.6), 0.0, 0.0],
+	[0.32, Vector3(0.17, -0.52, -0.4), 0.1, 0.0],
+	[0.48, Vector3(0.28, -0.64, -0.12), 0.5, 0.0],
+	[0.60, Vector3(0.4, -0.5, -0.02), 1.2, 0.8],
+	[0.80, Vector3(0.32, -0.02, -0.34), 1.0, 1.0],
+	[1.00, Vector3(0.1, -0.1, -0.62), 0.15, 0.5],
+]
+const CRAWL_REF := Vector3(0.22, -0.46, 0.2)      # shoulder the keys were designed for
+const CRAWL_SHOULDER := Vector3(0.18, -0.26, 0.16) # where that shoulder sits in view
+const CRAWL_SCALE := 0.8
 
 var player: Player
 var body: DiverBody
@@ -38,6 +56,8 @@ var _wipe := 0.0
 var _wipe_y := 0.0
 var _gw := 0.0
 var _drown := 0.0              # 0 .. 1: out of air, clawing for the surface
+var _crawl := 0.0              # 0 .. 1: swimming at the surface (front crawl)
+var _crawl_dir := 1.0          # 1 forward, -1 swimming backward
 var _curl := [0.45, 0.45]
 static var _mats := {}
 
@@ -274,6 +294,19 @@ func set_watch(on: bool) -> void:
 	Audio.play("ui_hover" if on else "ui_click", -12.0, 0.05)
 
 
+## Samples a key-pose cycle at t (0..1, wraps): [position, palm roll, elbow high].
+static func _sample(t: float, keys: Array) -> Array:
+	t = fposmod(t, 1.0)
+	for i in keys.size() - 1:
+		var a: Array = keys[i]
+		var b: Array = keys[i + 1]
+		if t <= float(b[0]):
+			var u := (t - float(a[0])) / (float(b[0]) - float(a[0]))
+			u = u * u * (3.0 - 2.0 * u)
+			return [(a[1] as Vector3).lerp(b[1], u), lerpf(a[2], b[2], u), lerpf(a[3], b[3], u)]
+	return [keys[0][1], keys[0][2], keys[0][3]]
+
+
 ## 0 before a, eases up to 1 by b, holds until c, eases back to 0 by d.
 static func _env(x: float, a: float, b: float, c: float, d: float) -> float:
 	return smoothstep(a, b, x) * (1.0 - smoothstep(c, d, x))
@@ -301,6 +334,13 @@ func _process(delta: float) -> void:
 	_gw = _env(_grab, 0.0, 0.16, 0.28, 0.6) if not player.dead else 0.0
 	var no_air := player.oxygen <= 0.0 and not player.on_land and not player.in_base and not player.at_surface and not player.dead
 	_drown = move_toward(_drown, 1.0 if no_air else 0.0, delta * 2.5)
+	# at the surface, moving: the arms stroke over the water (front crawl),
+	# reversed when swimming backward
+	var lv := player.global_transform.basis.inverse() * player.velocity
+	var surf_swim := player.at_surface and not player.on_land and not player.in_base and not player.dead 			and player.swim_effort > 0.25 and Vector2(lv.x, lv.z).length() > 0.4
+	_crawl = move_toward(_crawl, 1.0 if surf_swim else 0.0, delta * 3.0)
+	if surf_swim:
+		_crawl_dir = move_toward(_crawl_dir, -1.0 if lv.z > 0.3 else 1.0, delta * 4.0)
 
 
 ## Called by the skeleton modifier once the clip has posed the body.
@@ -373,6 +413,22 @@ func _apply(delta: float) -> void:
 			E = res[0]
 			hinge = res[1]
 			H = E + (tgt - E).normalized() * fo_c
+		if _crawl > 0.001 and wt < 0.001:
+			wt = _crawl
+			var ph := player.swim_phase / TAU * (1.0 if _crawl_dir >= 0.0 else -1.0) + (0.0 if side > 0.0 else 0.5)
+			var smp := _sample(ph, CRAWL)
+			var key: Vector3 = smp[0]
+			var tgt := Vector3(CRAWL_SHOULDER.x * side, CRAWL_SHOULDER.y, CRAWL_SHOULDER.z) 					+ (Vector3(key.x * side, key.y, key.z) - Vector3(CRAWL_REF.x * side, CRAWL_REF.y, CRAWL_REF.z)) * CRAWL_SCALE
+			tgt.x = maxf(tgt.x * side, 0.12) * side   # hands never cross the midline
+			var res := _solve_elbow(S, tgt, side, up_c, fo_c, float(smp[2]))
+			E = res[0]
+			hinge = res[1]
+			H = E + (tgt - E).normalized() * fo_c
+			hand_fwd = (H - E).normalized().lerp(Vector3(side * 0.12, -0.05, -1.0).normalized(), 0.45).normalized()
+			hand_up = Vector3.UP.rotated(hand_fwd, -float(smp[1]) * side)
+			# flat, fingers together on the pull; relaxed on the recovery
+			var cp := fposmod(ph, 1.0)
+			curl = lerpf(0.42, 0.14, clampf(1.0 - absf(cp - 0.3) / 0.25, 0.0, 1.0))
 		if _drown > 0.001 and wt < 0.001:
 			# out of air: the hands claw upward toward the surface, out of time
 			wt = _drown
@@ -452,13 +508,14 @@ func _pose_fingers(arm: Dictionary, curl: float, wt: float, side: float) -> void
 
 ## Elbow position for a shoulder S and wrist target H (camera space), plus the
 ## elbow's hinge axis (the elbow points down / out, the forearm folds forward).
-func _solve_elbow(S: Vector3, H: Vector3, side: float, up: float, fo: float) -> Array:
+func _solve_elbow(S: Vector3, H: Vector3, side: float, up: float, fo: float, high := 0.0) -> Array:
 	var to := H - S
 	var d := clampf(to.length(), 0.05, up + fo - 0.002)
 	var dir := to.normalized()
 	var x := (up * up - fo * fo + d * d) / (2.0 * d)
 	var h := sqrt(maxf(up * up - x * x, 0.0))
-	var pole := Vector3(side, -0.6, 0.15)
+	# elbow out and down; out and UP for the crawl's recovery over the water
+	var pole := Vector3(side, -0.6, 0.15).lerp(Vector3(side * 0.7, 0.8, 0.25), high)
 	pole = (pole - dir * pole.dot(dir)).normalized()
 	return [S + dir * x + pole * h, pole.cross(dir).normalized() * side]
 

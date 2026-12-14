@@ -417,6 +417,8 @@ func _process(delta: float) -> void:
 		water_node.global_position.z = snappedf(player.global_position.z, 0.5)
 	if args.has("swim") and not Input.is_action_pressed("move_forward"):
 		Input.action_press("move_forward")   # test: keep swimming even without window focus
+	if args.has("swimback") and not Input.is_action_pressed("move_back"):
+		Input.action_press("move_back")      # test: swim backward
 	if args.has("surft") and player:
 		# test: hold the surfacing animation at T seconds (--wet=0..1 water on the mask)
 		player.surfacing_t = float(args["surft"])
