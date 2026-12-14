@@ -136,6 +136,32 @@ basalt on every boulder and the coralline crust only under water.
 blender --background --factory-startup --python tools/blender/make_seafloor.py [-- --quick]
 ```
 
+## Motion-captured animations (Mixamo)
+
+Full-body clips (idle, walk, run, run backward, swim, tread water, drowning
+struggle, collapse, pick up, stand up, climb...) come from Mixamo. Download them
+as **FBX Binary, Without Skin, 30 fps** into `animation/` (ignored by Git: the
+licence allows using them in the game, not redistributing the raw files) and run
+
+```
+blender --background --factory-startup --python tools/blender/make_animations.py
+```
+
+It rebuilds the diver's skeleton exactly as `make_character.py` does
+(`build_rig` in `character_common.py`), retargets each clip in world space
+(bone directions from the capture, the diver's own proportions; T-pose vs
+A-pose handled by aligning the rest poses first), makes the loops play in place
+and writes `assets/characters/diver/anims.glb`. New clips: add them to `CLIPS`
+there (and to `DiverCharacter.LOOPS` if they loop).
+
+In the game `DiverBody` (`scripts/diver_body.gd`) plays them on the whole diver:
+**V** switches to the third-person view; in first person the body is not drawn but
+still casts the diver's shadow. The first-person arms stay procedural (IK in
+`diver_arms.gd`): stroke, crawl, surfacing, a grab when harvesting, the struggle
+when out of air, limp arms when drowning, and the dive computer, whose display
+turns upright when the wrist is raised. Test flags: `--tp`, `--oxygen=0`,
+`--health=N`, `--anim=CLIP --animt=SECONDS --animpause`.
+
 ## Galápagos species
 
 `docs/galapagos_species.md` lists the real marine and coastal species of the

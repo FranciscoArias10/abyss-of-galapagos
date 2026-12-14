@@ -109,6 +109,12 @@ func _ready() -> void:
 		player.set_process_unhandled_input(false)   # and ignore the real mouse
 	if args.has("watch"):
 		player.arms.set_watch(true)
+	if args.has("tp"):      # test: start in the third-person view
+		player.third_person = true
+	if args.has("oxygen"):  # test: --oxygen=0 starts out of air
+		player.oxygen = float(args["oxygen"])
+	if args.has("health"):
+		player.health = float(args["health"])
 	if args.has("outfit"):
 		# --outfit=shorts,gloves : wear exactly these items (wardrobe test)
 		var ch := player.arms.character
@@ -124,7 +130,7 @@ static func setup_input() -> void:
 		"move_forward": [KEY_W, KEY_UP], "move_back": [KEY_S, KEY_DOWN],
 		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
 		"swim_up": [KEY_SPACE], "swim_down": [KEY_CTRL, KEY_C], "sprint": [KEY_SHIFT],
-		"interact": [KEY_E], "flashlight": [KEY_F], "build_mode": [KEY_B],
+		"interact": [KEY_E], "flashlight": [KEY_F], "build_mode": [KEY_B], "toggle_view": [KEY_V],
 		"deconstruct": [KEY_X], "repair": [KEY_R], "help": [KEY_H], "release_mouse": [KEY_ESCAPE],
 		"piece_1": [KEY_1], "piece_2": [KEY_2], "piece_3": [KEY_3],
 		"piece_4": [KEY_4], "piece_5": [KEY_5], "piece_6": [KEY_6],
@@ -599,6 +605,17 @@ func _apply_test_args() -> void:
 		var sd := float(args.get("schooldist", "11"))
 		sc.setup(fm, player.camera.global_position + fwd * sd, 70 if sd > 4.0 else 6, 7, Vector3(2.5, 1.0, 2.5) * minf(sd / 11.0, 1.0) + Vector3(0.3, 0.1, 0.3), 0.0)
 		add_child(sc)
+	if args.has("anim"):   # test: the diver playing a clip, in front of the camera
+		var dc := DiverCharacter.new()
+		add_child(dc)
+		var cb := player.camera.global_transform.basis
+		var fwd := Vector3(-cb.z.x, 0, -cb.z.z).normalized()
+		dc.global_position = player.camera.global_position + fwd * float(args.get("animd", "3.2")) + Vector3(0, -1.0, 0)
+		dc.look_at(dc.global_position + fwd.rotated(Vector3.UP, deg_to_rad(float(args.get("animyaw", "200")))), Vector3.UP)
+		dc.play(args["anim"], 0.0)
+		dc.anim.seek(float(args.get("animt", "0")), true)
+		if args.has("animpause"):
+			dc.anim.pause()
 	if args.has("specimens"):   # test: the reef species side by side, side-on
 		var builders := [CreatureMeshes.king_angelfish, CreatureMeshes.yellowtail_surgeonfish,
 			CreatureMeshes.moorish_idol, CreatureMeshes.bluechin_parrotfish]

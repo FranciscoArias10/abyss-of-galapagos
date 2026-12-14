@@ -34,6 +34,9 @@ var camera: Camera3D
 var flashlight: SpotLight3D
 var builder: Builder
 var arms: DiverArms
+var body: DiverBody            # the whole diver (third-person view, and its shadow)
+var third_person := false
+var view_t := 0.0              # 0 first person .. 1 third person (camera behind)
 var shake := 0.0
 var hazards: Array[String] = []
 
@@ -92,13 +95,13 @@ func _ready() -> void:
 	flashlight.shadow_enabled = true
 	flashlight.position = Vector3(0.12, 0.08, 0)
 	flashlight.light_cull_mask = 0xFFFFF & ~2   # does not light the diver's own arms
-	camera.add_child(flashlight)
+	head.add_child(flashlight)   # on the head: in third person it still lights ahead of the diver
 
 	var glow := OmniLight3D.new()
 	glow.omni_range = 5.0
 	glow.light_energy = 0.25
 	glow.light_color = Color(0.5, 0.8, 1.0)
-	camera.add_child(glow)
+	head.add_child(glow)
 
 	# marine snow drifting through the water column around the diver
 	_snow = AssetFactory.make_particles(700, 9.0, 0.05, Color(0.85, 0.92, 1.0, 0.45),
@@ -109,12 +112,16 @@ func _ready() -> void:
 	_breath.one_shot = true
 	_breath.explosiveness = 0.6
 	_breath.position = Vector3(0, -0.45, -0.7)
-	camera.add_child(_breath)
+	head.add_child(_breath)
 
 	arms = DiverArms.new()
 	arms.name = "Arms"
 	camera.add_child(arms)
 	arms.setup(self)
+	body = DiverBody.new()
+	body.name = "Body"
+	add_child(body)
+	body.setup(self)
 
 	builder = Builder.new()
 	builder.name = "Builder"
@@ -135,7 +142,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if dead:
 		return
-	if event.is_action_pressed("flashlight"):
+	if event.is_action_pressed("toggle_view"):
+		third_person = not third_person
+	elif event.is_action_pressed("flashlight"):
 		flashlight_on = not flashlight_on
 		flashlight.visible = flashlight_on
 	elif event.is_action_pressed("interact"):
@@ -154,7 +163,7 @@ func set_look(yaw: float, pitch: float) -> void:
 
 
 func get_depth() -> float:
-	return maxf(0.0, -camera.global_position.y)
+	return maxf(0.0, -head.global_position.y)
 
 
 func _physics_process(delta: float) -> void:
@@ -313,7 +322,7 @@ func _swim_physics(input_v: Vector2, delta: float) -> void:
 
 func _update_interact() -> void:
 	interact_target = null
-	var from := camera.global_position
+	var from := head.global_position
 	var to := from - camera.global_transform.basis.z * 3.8
 	var q := PhysicsRayQueryParameters3D.create(from, to, 4)
 	q.exclude = [get_rid()]
@@ -329,6 +338,9 @@ func _interact() -> void:
 		var before := inventory.duplicate()
 		interact_target.harvest(self)
 		Audio.play("harvest", -6.0, 0.08)
+		arms.grab()
+		if on_land or in_base:
+			body.one_shot("pick_up", 0.7, 4.2, 1.7)
 		var names := {"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo"}
 		for k in inventory:
 			var got := int(inventory[k]) - int(before.get(k, 0))
@@ -367,14 +379,18 @@ func _process(delta: float) -> void:
 	if on_land or in_base:
 		bob = -absf(sin(walk_phase)) * 0.055 * walk_amt
 		sx += sin(walk_phase) * 0.025 * walk_amt
-	camera.h_offset = sx
-	camera.v_offset = sy + bob
+	# reading the watch: the view steadies so the dial can be read
+	var steady := 1.0 - 0.75 * arms.watch
+	camera.h_offset = sx * steady
+	camera.v_offset = (sy + bob) * steady
+	head.rotation.z *= lerpf(1.0, 0.4, arms.watch)
+	_update_view(delta)
 	if dead:
 		return
 	_since_damage += delta
 	hazards.clear()
 	var depth := get_depth()
-	var head_above := camera.global_position.y > Water.wave_height(camera.global_position.x, camera.global_position.z) - 0.1
+	var head_above := head.global_position.y > Water.wave_height(head.global_position.x, head.global_position.z) - 0.1
 	var base := Game.instance.base
 	var base_air := in_base and base.has_air()
 	if head_above or base_air:
@@ -446,6 +462,25 @@ func _process(delta: float) -> void:
 
 	if oxygen > 15.0 and health < 100.0 and _since_damage > 5.0:
 		health = minf(100.0, health + 1.2 * delta)
+
+
+## Third-person view: the camera backs off behind and above the head (pulled
+## in when something is in the way); reading the watch returns to first person.
+func _update_view(delta: float) -> void:
+	var want := 1.0 if third_person and not arms.watch_open and not builder.active else 0.0
+	view_t = move_toward(view_t, want, delta * 3.0)
+	var w := view_t * view_t * (3.0 - 2.0 * view_t)
+	var off := Vector3(0.42, -0.02, 3.2) * w
+	if w > 0.001:
+		var from := head.global_position
+		var to := head.global_transform * off
+		var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 4)
+		q.exclude = [get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			off *= maxf(0.0, from.distance_to(hit["position"]) - 0.25) / maxf(off.length(), 0.01)
+	camera.position = off
+	body.third_person = view_t > 0.35
 
 
 ## The head just broke the surface after a dive: a breath (a desperate gasp

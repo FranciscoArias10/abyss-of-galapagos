@@ -42,8 +42,8 @@ const CRAWL := [
 	[1.00, Vector3(0.1, -0.1, -0.62), 0.15, 0.5],
 ]
 # where the watch face sits (camera space) when you look at it
-const LOOK_WATCH := Vector3(-0.05, -0.085, -0.31)
-const LOOK_DIR := Vector3(1.0, 0.28, -0.45)
+const LOOK_WATCH := Vector3(-0.04, -0.075, -0.29)
+const LOOK_DIR := Vector3(1.0, 0.06, -0.32)   # forearm nearly level across the view: the dial reads upright
 
 var player: Player
 var watch_open := false
@@ -53,11 +53,16 @@ var _surf := 0.0               # 0 under water, 1 swimming at the surface
 var _arms := []                # per side: dictionary of nodes
 var _face: Control
 var _vp: SubViewport
+var _screen: MeshInstance3D    # the dial's display (turns upright when the wrist is raised)
+var _screen_base := Transform3D.IDENTITY
 var character: DiverCharacter
 var _to_skel := Transform3D.IDENTITY   # this node's space -> skeleton space
 var _upper := 0.3
 var _fore := 0.24
 var _time := 0.0
+var _grab := 99.0              # seconds since the right hand reached out to take something
+var _drown := 0.0              # 0 .. 1: out of air, fighting for the surface
+var _dead_t := 0.0
 static var _mats := {}
 
 
@@ -292,6 +297,8 @@ func _build_watch(fore: Node3D) -> void:
 	# texture right -> toward the hand (-z), texture up -> -x, facing +y
 	scr.transform = Transform3D(Basis(Vector3(0, 0, -1), Vector3(-1, 0, 0), Vector3(0, 1, 0)), Vector3(0, ry + 0.0128, 0))
 	w.add_child(scr)
+	_screen = scr
+	_screen_base = scr.transform
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -303,6 +310,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	set_watch(not watch_open)
 	get_viewport().set_input_as_handled()
+
+
+## The right hand reaches out and closes on what you harvest.
+func grab() -> void:
+	_grab = 0.0
 
 
 func set_watch(on: bool) -> void:
@@ -335,12 +347,19 @@ func _process(delta: float) -> void:
 		return
 	if player.dead:
 		watch_open = false
+	_dead_t = _dead_t + delta if player.dead else 0.0
+	var swimming := not player.on_land and not player.in_base
+	_grab += delta
+	var no_air := player.oxygen <= 0.0 and swimming and not player.at_surface and not player.dead
+	_drown = move_toward(_drown, 1.0 if no_air else 0.0, delta * 2.5)
+	# dying in the water: the arms go limp and float up in front of the face
+	var limp := smoothstep(0.0, 2.5, _dead_t) if player.dead and swimming else 0.0
 	watch = move_toward(watch, 1.0 if watch_open else 0.0, delta * 3.2)
 	var w := watch * watch * (3.0 - 2.0 * watch)
 	var cam := get_parent() as Camera3D
 	if cam:
 		cam.fov = Settings.fov - 12.0 * w   # focus on the wrist
-	visible = (not player.in_base or w > 0.01) and not player.dead
+	visible = (not player.in_base or w > 0.01) and (not player.dead or (swimming and _dead_t < 7.0)) and player.view_t < 0.5
 	if not visible:
 		return
 	if _face:
@@ -388,6 +407,21 @@ func _process(delta: float) -> void:
 		target = target.lerp(Vector3(0.3, -0.6, -0.12), push)
 		roll_r = lerpf(roll_r, 0.7, push)
 		high *= 1.0 - push
+		if _drown > 0.001:
+			# out of air: the hands claw upward toward the surface, out of time
+			var ph := _time * (5.2 + side * 0.9) + side * 1.7
+			var reach := Vector3(0.2 + 0.07 * sin(ph * 0.7), -0.02 + 0.2 * sin(ph), -0.42 + 0.1 * cos(ph * 0.8))
+			target = target.lerp(reach, _drown)
+			roll_r = lerpf(roll_r, 0.9 + 0.6 * sin(ph * 1.3), _drown)
+		if limp > 0.001:
+			var dr := _time * 0.6 + side
+			target = target.lerp(Vector3(0.3 + 0.03 * sin(dr), -0.2 + 0.04 * sin(dr * 0.7), -0.4), limp)
+			roll_r = lerpf(roll_r, 0.5, limp)
+		var gw := _env(_grab, 0.0, 0.16, 0.28, 0.6) if side > 0.0 else 0.0
+		if gw > 0.001:
+			# a quick reach forward and down, then back with the catch
+			target = target.lerp(Vector3(0.1, -0.24, -0.6), gw)
+			roll_r = lerpf(roll_r, 0.25, gw)
 		if _land > 0.001:
 			# walking: arms hang low and swing opposite to the legs
 			var sw := sin(player.walk_phase + (0.0 if side > 0.0 else PI)) * player.walk_amt
@@ -463,6 +497,10 @@ func _process(delta: float) -> void:
 		curl = lerpf(curl, 0.15, push)
 		curl = lerpf(curl, 0.22, ww)
 		curl = lerpf(curl, 0.45, lw)
+		curl = lerpf(curl, 0.78 + 0.18 * sin(_time * (9.0 + side)), _drown)
+		curl = lerpf(curl, 0.55, limp)
+		if side > 0.0:
+			curl = lerpf(curl, 0.95, _env(_grab, 0.12, 0.24, 0.4, 0.7))
 		arm["curl"] = lerpf(float(arm["curl"]), curl, 1.0 - exp(-10.0 * delta))
 		# per-finger motion: a slight trailing wave through the stroke, and
 		# idle fidgeting (a ripple across the fingers, thumb rubbing the index)
@@ -476,6 +514,15 @@ func _process(delta: float) -> void:
 				want += lw * (0.3 + 0.25 * sin(_time * 2.3))
 			fo[fi] = lerpf(float(fo[fi]), want, 1.0 - exp(-8.0 * delta))
 		_curl(arm)
+	# the display turns to read upright while the wrist is raised (a digital
+	# screen, like a smartwatch): no more reading it sideways
+	if _screen and cam:
+		var g := (_screen.get_parent() as Node3D).global_transform * _screen_base
+		var n := g.basis.z.normalized()
+		var cu := cam.global_transform.basis.y
+		var want := (cu - n * cu.dot(n)).normalized()
+		var ang := g.basis.y.normalized().signed_angle_to(want, n)
+		_screen.transform = _screen_base * Transform3D(Basis(Vector3(0, 0, 1), ang * w), Vector3.ZERO)
 
 
 func _curl(arm: Dictionary) -> void:

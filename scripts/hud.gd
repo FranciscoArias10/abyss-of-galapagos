@@ -98,7 +98,7 @@ const HELP_TEXT := """[b]ABYSS OF GALÁPAGOS — CONTROLS[/b]
 WASD  swim   ·   Mouse  look   ·   Space / Ctrl  up / down   ·   Shift  sprint
 E  harvest   ·   F  flashlight   ·   R  repair hull (inside habitat, 1 Titanium)
 B  build mode  →  1-6 / wheel select piece, Left-click place, X deconstruct
-Tab  reloj / inventario   ·   M  mapa   ·   H  toggle this help   ·   Esc  pausa
+Tab  reloj / inventario   ·   M  mapa   ·   V  primera / tercera persona   ·   H  toggle this help   ·   Esc  pausa
 
 [b]SURVIVE[/b]  Oxygen refills at the surface or inside a powered habitat.
 Below 160 m your suit is crushed. Vents scald. Your flashlight attracts the [color=#ff6a4a]Vent Wraiths[/color].
@@ -283,7 +283,7 @@ func _build() -> void:
 	add_child(msg_box)
 
 	# control hints (bottom centre)
-	hints = _label("Reloj (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)", 14, Color(0.85, 0.95, 1.0, 0.85))
+	hints = _label("Reloj (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)    ·    Vista (V)", 14, Color(0.85, 0.95, 1.0, 0.85))
 	hints.anchor_left = 0.0
 	hints.anchor_right = 1.0
 	hints.anchor_top = 1.0

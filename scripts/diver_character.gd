@@ -12,6 +12,9 @@ extends Node3D
 enum Region { HEAD, TORSO, UPPER_ARM, FOREARM, HAND, THIGH, SHIN, FOOT }
 
 const SCENE := preload("res://assets/characters/diver/diver.glb")
+## motion-captured clips (Mixamo), retargeted by tools/blender/make_animations.py
+const ANIMS := preload("res://assets/characters/diver/anims.glb")
+const LOOPS := ["idle", "idle_sad", "walk", "run", "run_alt", "run_back", "swim", "tread", "struggle"]
 const TEX_DIR := "res://assets/characters/diver/"
 ## id -> mesh node in diver.glb, wardrobe slot, body regions it covers,
 ## material tweaks
@@ -31,6 +34,8 @@ var skeleton: Skeleton3D
 var worn := {}                 # slot -> item id
 var first_person := false: set = set_first_person
 var _parts := {}               # mesh node name -> MeshInstance3D
+var anim: AnimationPlayer      # plays the clips of anims.glb on this skeleton
+static var _lib: AnimationLibrary
 static var _mats := {}         # mesh node name -> ShaderMaterial (shared look)
 
 
@@ -51,6 +56,38 @@ func _init() -> void:
 			mi.material_override = _material(String(mi.name)).duplicate()
 	for id in DEFAULT_OUTFIT:
 		wear(id)
+	anim = AnimationPlayer.new()
+	model.add_child(anim)
+	anim.root_node = NodePath("..")
+	anim.add_animation_library("", library())
+
+
+## The clips, shared by every character. Loops are flagged here (glTF has no
+## loop flag).
+static func library() -> AnimationLibrary:
+	if _lib == null:
+		_lib = AnimationLibrary.new()
+		var src := ANIMS.instantiate()
+		var ap := src.find_children("*", "AnimationPlayer", true, false)[0] as AnimationPlayer
+		for n in ap.get_animation_list():
+			var a: Animation = ap.get_animation(n).duplicate()
+			a.loop_mode = Animation.LOOP_LINEAR if LOOPS.has(String(n)) else Animation.LOOP_NONE
+			_lib.add_animation(n, a)
+		src.free()
+	return _lib
+
+
+## Cross-fades to a clip (keeps playing it if it is already on) at `speed`.
+func play(clip: String, blend := 0.3, speed := 1.0) -> void:
+	if anim.current_animation != clip:
+		anim.play(clip, blend)
+	anim.speed_scale = speed
+
+
+## Shadow-only: the body is not drawn but still casts its shadow.
+func set_shadow_only(on: bool) -> void:
+	for mi: MeshInstance3D in _parts.values():
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 
 static func _material(part: String) -> ShaderMaterial:

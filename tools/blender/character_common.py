@@ -207,3 +207,53 @@ def measure_hand(obj, J, side):
         pts.append(p if fr < 1.0 else p - (tip - base) / np.linalg.norm(tip - base) * 0.008)
     out["thumb"] = pts
     return out, n0, l
+
+
+def build_rig(J, hands):
+    """The diver armature (51 bones). Shared by make_character.py and
+    make_animations.py so animations are made on exactly the same skeleton."""
+    arm_data = bpy.data.armatures.new("DiverRig")
+    rig = bpy.data.objects.new("Armature", arm_data)
+    bpy.context.scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm_data.edit_bones
+
+
+    def bone(name, head, tail, parent=None, connect=False):
+        b = eb.new(name)
+        b.head = Vector(tuple(head))
+        b.tail = Vector(tuple(tail))
+        if parent:
+            b.parent = eb[parent]
+            b.use_connect = connect
+        return b
+
+
+    bone("hips", J["hips"], J["spine"])
+    bone("spine", J["spine"], J["chest"], "hips", True)
+    bone("chest", J["chest"], J["neck"], "spine", True)
+    bone("neck", J["neck"], J["head"], "chest", True)
+    bone("head", J["head"], J["head_end"], "neck", True)
+    for s in ("L", "R"):
+        bone("shoulder." + s, J["shoulder." + s], J["upper_arm." + s], "chest")
+        bone("upper_arm." + s, J["upper_arm." + s], J["forearm." + s], "shoulder." + s, True)
+        bone("forearm." + s, J["forearm." + s], J["hand." + s], "upper_arm." + s, True)
+        fingers, n0, lat = hands[s]
+        bone("hand." + s, J["hand." + s], fingers["middle"][0], "forearm." + s, True)
+        for f, pts in fingers.items():
+            parent = "hand." + s
+            for i in range(3):
+                n = "%s_%d.%s" % (f, i + 1, s)
+                bone(n, pts[i], pts[i + 1], parent, i > 0)
+                parent = n
+        bone("thigh." + s, J["thigh." + s], J["shin." + s], "hips")
+        bone("shin." + s, J["shin." + s], J["foot." + s], "thigh." + s, True)
+        bone("foot." + s, J["foot." + s], J["toe." + s], "shin." + s, True)
+        bone("toe." + s, J["toe." + s], J["toe_end." + s], "foot." + s, True)
+    # rolls: z axis of every bone points to the back of the body part (glTF keeps
+    # them; Godot derives its own frames, this only keeps Blender tidy)
+    bpy.ops.armature.select_all(action="SELECT")
+    bpy.ops.armature.calculate_roll(type="GLOBAL_NEG_Y")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return rig
