@@ -43,6 +43,7 @@ var character: DiverCharacter
 var _to_skel := Transform3D.IDENTITY   # this node's space -> skeleton space
 var _upper := 0.3
 var _fore := 0.24
+var _time := 0.0
 static var _mats := {}
 
 
@@ -144,7 +145,7 @@ func setup(p: Player) -> void:
 	_to_skel = _rel(skel).affine_inverse()
 	for side in [-1.0, 1.0]:
 		var sfx := ".R" if side > 0.0 else ".L"
-		var arm := {"side": side, "curl": 0.5, "sfx": sfx}
+		var arm := {"side": side, "curl": 0.5, "sfx": sfx, "fo": [0.0, 0.0, 0.0, 0.0, 0.0]}
 		# IK frames (unscaled pivots, also carry the watch)
 		for b in ["upper", "fore", "hand"]:
 			var piv := Node3D.new()
@@ -198,7 +199,8 @@ func _rig_arm(arm: Dictionary, skel: Skeleton3D) -> void:
 	arm["bone_shoulder"] = skel.find_bone("shoulder" + sfx)
 	var joints := []
 	var palm := Vector3(-side, 0, 0)
-	for f in FINGER_NAMES + ["thumb"]:
+	for fi in 5:
+		var f: String = (FINGER_NAMES + ["thumb"])[fi]
 		var toward := palm if f != "thumb" else Vector3(-side * 0.4, 0.0, 1.0).normalized()
 		for k in 3:
 			var i := skel.find_bone("%s_%d%s" % [f, k + 1, sfx])
@@ -207,7 +209,7 @@ func _rig_arm(arm: Dictionary, skel: Skeleton3D) -> void:
 			var d := (skel.get_bone_global_rest(nxt).origin - g.origin) if nxt >= 0 else g.basis.y
 			var tw := _to_skel.basis * toward
 			var axis := g.basis.inverse() * d.normalized().cross(tw).normalized()
-			joints.append([i, skel.get_bone_rest(i).basis.get_rotation_quaternion(), axis.normalized(), f == "thumb", k])
+			joints.append([i, skel.get_bone_rest(i).basis.get_rotation_quaternion(), axis.normalized(), f == "thumb", k, fi])
 	arm["joints"] = joints
 
 
@@ -324,15 +326,23 @@ func _process(delta: float) -> void:
 	if _face:
 		_face.queue_redraw()
 	_land = move_toward(_land, 1.0 if player.on_land else 0.0, delta * 3.0)
-	var eff := clampf(player.swim_effort * 1.2, 0.0, 1.0) * (1.0 - w * 0.7) * (1.0 - _land)
+	_time += delta
+	var eff_base := clampf(player.swim_effort * 1.2, 0.0, 1.0) * (1.0 - _land)
 	var t := player.swim_phase / TAU
 	var k := (_upper + _fore) / REACH_REF
 	var skel := character.skeleton
 	for arm in _arms:
 		var side: float = arm["side"]
+		# the watch arm leaves the stroke; the free arm keeps swimming
+		var eff := eff_base * (1.0 - w * 0.7 if side < 0.0 else 1.0)
 		var smp := _sample(t)
 		var stroke: Vector3 = smp[0]
 		var idle := IDLE + Vector3(0.03 * sin(player.swim_phase * 0.9), 0.02 * sin(player.swim_phase * 1.3 + side), 0)
+		if side > 0.0:
+			# reading the watch narrows the view: the free hand rides a little
+			# higher and inward so it stays in frame
+			idle = idle.lerp(Vector3(0.2, -0.33, -0.47), w)
+			stroke = stroke.lerp(stroke + Vector3(-0.03, 0.06, -0.02), w)
 		var target := idle.lerp(stroke, eff)
 		if _land > 0.001:
 			# walking: arms hang low and swing opposite to the legs
@@ -340,9 +350,6 @@ func _process(delta: float) -> void:
 			target = target.lerp(Vector3(0.27, -0.6 + 0.03 * absf(sw), -0.3 - 0.1 * sw), _land)
 		# hands never cross the midline: keep a gap between the gloves
 		target.x = maxf(target.x, 0.14) * side
-		if side > 0.0:
-			# right arm drops out of the way while reading the watch
-			target = target.lerp(Vector3(0.3, -0.6, -0.28), w)
 		var roll: float = lerpf(0.3, float(smp[1]), eff) * side
 		var S_rest: Vector3 = arm["S_rest"]
 		var S := S_rest + FP_DROP
@@ -370,6 +377,9 @@ func _process(delta: float) -> void:
 			# relaxed wrist: the hand drops slightly away from the face
 			hand_fwd = hand_fwd.lerp(((H - E).normalized() - face * 0.3).normalized(), lw).normalized()
 			hand_up = hand_up.lerp(face, lw).normalized()
+			# small living wrist motion while holding the watch up
+			hand_fwd = hand_fwd.rotated(face, sin(_time * 0.8) * 0.05 * lw).normalized()
+			hand_up = hand_up.rotated(hand_fwd, sin(_time * 0.57 + 1.0) * 0.06 * lw)
 		var fdir := (H - E).normalized()
 		hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd)).normalized()
 		# forearm takes half the wrist's twist (pronation), the hand the rest
@@ -391,8 +401,19 @@ func _process(delta: float) -> void:
 		# finger curl: flat and together on the power stroke, relaxed otherwise
 		var power := clampf(1.0 - absf(fposmod(t, 1.0) - 0.33) / 0.22, 0.0, 1.0)
 		var curl := lerpf(0.5, lerpf(0.42, 0.12, power), eff)
-		curl = lerpf(curl, 0.45 if side < 0.0 else 0.75, w)
+		curl = lerpf(curl, 0.45, lw)
 		arm["curl"] = lerpf(float(arm["curl"]), curl, 1.0 - exp(-10.0 * delta))
+		# per-finger motion: a slight trailing wave through the stroke, and
+		# idle fidgeting (a ripple across the fingers, thumb rubbing the index)
+		# while the hand is held up to read the watch
+		var fo: Array = arm["fo"]
+		for fi in 5:
+			var want := 0.07 * sin(player.swim_phase - fi * 0.45) * eff
+			if fi < 4:
+				want += lw * (0.2 * sin(_time * 1.6 - fi * 0.75) + 0.1 * sin(_time * 0.53 + fi * 2.1) + 0.12)
+			else:
+				want += lw * (0.3 + 0.25 * sin(_time * 2.3))
+			fo[fi] = lerpf(float(fo[fi]), want, 1.0 - exp(-8.0 * delta))
 		_curl(arm)
 
 
@@ -402,7 +423,8 @@ func _curl(arm: Dictionary) -> void:
 	var skel := character.skeleton
 	for j: Array in arm["joints"]:
 		var k: int = j[4]
-		var ang := c * 0.45 if j[3] else c * float(weights[k]) * (1.15 if k > 0 else 1.0)
+		var cf := c + float(arm["fo"][j[5]])
+		var ang := cf * 0.45 if j[3] else cf * float(weights[k]) * (1.15 if k > 0 else 1.0)
 		skel.set_bone_pose_rotation(j[0], (j[1] as Quaternion) * Quaternion(j[2], ang))
 
 
