@@ -53,6 +53,10 @@ nada.
    - Las animaciones de Mixamo en bruto (`animation/*.fbx`) **no se suben ni se
      redistribuyen** (ignoradas en `.gitignore`). Solo se sube el resultado
      reconvertido `assets/characters/diver/anims.glb`.
+   - Las referencias en bruto de `models/` (archivos de terceros usados solo
+     como inspiración visual) están ignoradas en `.gitignore` y `models/.gdignore`:
+     **nunca** se copian, importan ni redistribuyen; todos los modelos y
+     texturas del juego se generan desde cero con scripts en `tools/blender/`.
    - Costas de OpenStreetMap: © OpenStreetMap contributors (ODbL).
 5. **No matar todos los procesos de Godot** (el usuario puede tener el editor o
    el juego abiertos). Cierra solo lo que tú lanzaste.
@@ -188,13 +192,9 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   Skin, 30 fps* en `animation/`, añadirla a `CLIPS` en el script (nombre →
   archivo, si es bucle), volver a ejecutar, y si es bucle añadirla a
   `DiverCharacter.LOOPS`. Después usarla en `DiverBody._process`.
-- `make_seafloor.py`: texturas del fondo (arena con ~170k granos renderizados,
-  basalto con ruido) → `assets/textures/seafloor/`.
-- `make_reef.py`: esculpe 16 modelos orgánicos de arrecife (corales cerebro,
-  corales plato escalonados, corales ramificados *Pocillopora*, esponjas
-  porosas, gorgonias reticuladas, praderas marinas, matas multi-tallo de kelp
-  y anémonas/corales copa con núcleo brillante) → `assets/reef/*.glb` y 6 sets
-  de texturas PBR (albedo, normal, roughness+AO) → `assets/textures/reef/`.
+- `make_seafloor.py`: texturas base de arena (~170k granos renderizados) → `assets/textures/seafloor/sand_*.png`.
+- `make_reef_rocks.py`: esculpe 12 formaciones volcánicas cerradas/manifold (bloques volcánicos grandes `volcanic_boulder_0..3`, terrazas estratificadas de basalto `reef_ledge_0..2`, pináculos/bommies `reef_pinnacle_0..1`, losas de arrecife `reef_slab_0..1` y el arco marino volcánico continuo `sea_arch`) → `assets/reef/*.glb`, y genera las texturas PBR de basalto fracturado (`rock_*.png`) y musgo marino verde de Galápagos (`moss_*.png`) → `assets/textures/seafloor/`.
+- `make_reef.py`: esculpe 26 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, almejas gigantes acanaladas con manto azul `giant_clam`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp y anémonas) → `assets/reef/*.glb` y 10 sets PBR → `assets/textures/reef/`.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - Trucos: usar rutas absolutas (`os.path.abspath`) para las salidas; el

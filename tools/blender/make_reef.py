@@ -189,25 +189,23 @@ def generate_textures():
     rough_plate = 0.70 + 0.20 * (1.0 - radial_ribs) - 0.12 * rim_bright
     save_pbr_set("coral_plate", alb_plate, h_plate, rough_plate, ao_plate, nrm_strength=8.0)
 
-    # 3. SPONGE (organic fibrous porous sea sponge: multi-scale irregular ostia + reticulated fibers)
+    # 3. SPONGE (chunky bumpy pitted porous sea sponge: warped fibrous walls + irregular craters)
     ns1 = tile_fbm(R, 6, 4, seed=319)
     ns2 = tile_fbm(R, 14, 4, seed=329)
     ns3 = tile_fbm(R, 32, 3, seed=337)
-    f1s, edges_s = tile_worley(R, 18, seed=307)
-    f1s2, edges_s2 = tile_worley(R, 38, seed=313)
-    # reticulated organic sponge wall web (edges of Voronoi cells = fibrous walls, interiors = pits)
-    web1 = np.clip(edges_s * 2.4, 0.0, 1.0)
-    web2 = np.clip(edges_s2 * 2.6, 0.0, 1.0)
-    # irregular warped pores (broken up by fBm so they never look like uniform polka dots)
-    pore_mask = np.clip((f1s + (ns2 - 0.5) * 0.45 - 0.14) / 0.24, 0.0, 1.0)
-    veins = np.sin((u * 12.0 + ns1 * 3.8) * math.tau) * 0.5 + 0.5
-    h_sp = (0.34 * veins + 0.28 * ns1 + 0.22 * web1 + 0.16 * ns3) * (0.48 + 0.52 * pore_mask) * (0.76 + 0.24 * web2)
-    ao_sp = np.clip((0.36 + 0.64 * pore_mask) * (0.72 + 0.28 * web1) * (0.80 + 0.20 * veins), 0.18, 1.0)
-    # warm neutral calcareous base (tinted per species in Godot without chromatic banding)
-    lum_sp = (0.62 + 0.34 * veins * 0.5 + 0.24 * ns2) * (0.58 + 0.42 * pore_mask) * (0.86 + 0.16 * web2)
-    alb_sp = np.stack([lum_sp * 1.02, lum_sp * 0.96, lum_sp * 0.88], axis=-1)
-    rough_sp = 0.80 + 0.18 * (1.0 - pore_mask) - 0.10 * web1
-    save_pbr_set("sponge", alb_sp, h_sp, rough_sp, ao_sp, nrm_strength=9.5)
+    f1s, edges_s = tile_worley(R, 14, seed=307)
+    f1s2, edges_s2 = tile_worley(R, 28, seed=313)
+    # organic bumpy sponge ridges + irregular elongated pore crevices (never uniform round dots!)
+    lumps = np.clip(1.0 - f1s * 0.92 + (ns1 - 0.5) * 0.42, 0.0, 1.0)
+    web1 = np.clip(edges_s * 2.3 + (ns2 - 0.5) * 0.35, 0.0, 1.0)
+    web2 = np.clip(edges_s2 * 2.5, 0.0, 1.0)
+    pore_crev = np.clip((edges_s2 + (ns2 - 0.5) * 0.35 - 0.05) / 0.24, 0.0, 1.0)
+    h_sp = (0.42 * lumps + 0.26 * ns1 + 0.20 * web1 + 0.12 * ns3) * (0.50 + 0.50 * pore_crev)
+    ao_sp = np.clip((0.30 + 0.70 * pore_crev) * (0.55 + 0.45 * lumps) * (0.76 + 0.24 * web2), 0.14, 1.0)
+    lum_sp = (0.52 + 0.42 * lumps + 0.18 * ns2) * (0.56 + 0.44 * pore_crev) * (0.86 + 0.16 * web2)
+    alb_sp = np.stack([lum_sp * 1.04, lum_sp * 0.96, lum_sp * 0.85], axis=-1)
+    rough_sp = 0.76 + 0.22 * (1.0 - pore_crev) - 0.12 * lumps
+    save_pbr_set("sponge", alb_sp, h_sp, rough_sp, ao_sp, nrm_strength=11.0)
 
     # 4. GORGONIAN (Pacifigorgia sea fan: granular polyp calyces along branches)
     f1g, _ = tile_worley(R, 36, seed=401)
@@ -258,6 +256,91 @@ def generate_textures():
     ], axis=-1) * (0.88 + 0.20 * na[..., None])
     rough_an = 0.36 + 0.22 * (1.0 - stripes)   # wet fleshy tissue
     save_pbr_set("anemone", alb_an, h_an, rough_an, ao_an, nrm_strength=4.5)
+
+    # 7. CORAL_HONEYCOMB (deep polygonal Favia/Montastraea star-coral craters + glossy fleshy septa)
+    f1h, edge_h = tile_worley(R, 14, seed=701)
+    nh1 = tile_fbm(R, 10, 4, seed=709)
+    nh2 = tile_fbm(R, 32, 3, seed=719)
+    # crater walls sit along cell edges (edge_h small -> raised wall!), cell interiors dip deep
+    wall = np.clip(1.0 - edge_h * 2.55, 0.0, 1.0)
+    wall = np.power(wall, 0.72)
+    pit_depth = np.clip((f1h - 0.16) / 0.45, 0.0, 1.0)
+    # fine radial calcareous teeth around each corallite rim
+    septa_h = np.sin((u * 42.0 + v * 38.0 + nh1 * 6.0) * math.tau) * 0.5 + 0.5
+    h_hc = np.clip(wall * 0.68 + pit_depth * 0.22 + septa_h * wall * 0.12 + nh2 * 0.08, 0.0, 1.0)
+    ao_hc = np.clip(0.10 + 0.58 * wall + 0.32 * pit_depth, 0.08, 1.0)
+    # dark velvet interior polyp sockets -> bright fleshy raised septa walls (tinted crimson/rust in Godot)
+    socket_col = np.array([0.16, 0.09, 0.09])
+    rim_col = np.array([0.98, 0.90, 0.86])
+    w_mix = np.clip(wall * 0.80 + pit_depth * 0.25, 0.0, 1.0)[..., None]
+    alb_hc = socket_col[None, None, :] * (1.0 - w_mix) + rim_col[None, None, :] * w_mix
+    alb_hc *= (0.86 + 0.24 * nh2[..., None]) * (0.90 + 0.16 * septa_h[..., None])
+    rough_hc = 0.28 + 0.52 * (1.0 - wall) - 0.08 * nh2   # glossy fleshy wet coral rims!
+    save_pbr_set("coral_honeycomb", alb_hc, h_hc, rough_hc, ao_hc, nrm_strength=13.5)
+
+    # 8. CORAL_POROUS (crisp finely pitted calcareous branching/staghorn Acropora skeleton)
+    f1p1, edge_p1 = tile_worley(R, 32, seed=801)
+    f1p2, _ = tile_worley(R, 64, seed=809)
+    np1 = tile_fbm(R, 8, 4, seed=811)
+    np2 = tile_fbm(R, 28, 3, seed=821)
+    pore1 = np.clip((f1p1 + (np2 - 0.5) * 0.22 - 0.22) / 0.24, 0.0, 1.0)
+    pore2 = np.clip((f1p2 - 0.20) / 0.25, 0.0, 1.0)
+    skeleton = pore1 * (0.68 + 0.32 * pore2)
+    h_por = np.clip(0.58 * skeleton + 0.24 * np.clip(edge_p1 * 2.2, 0.0, 1.0) + 0.18 * np1, 0.0, 1.0)
+    ao_por = np.clip(0.18 + 0.82 * skeleton, 0.14, 1.0)
+    lum_por = (0.34 + 0.66 * skeleton) * (0.88 + 0.22 * np1)
+    alb_por = np.stack([lum_por * 1.02, lum_por * 0.98, lum_por * 0.90], axis=-1)
+    rough_por = 0.72 + 0.24 * (1.0 - skeleton)
+    save_pbr_set("coral_porous", alb_por, h_por, rough_por, ao_por, nrm_strength=12.0)
+
+    # 9. CORAL_PAVONA (Galápagos Pavona clavus / Porites lumpy ochre boulder coral crust)
+    f1pv, _ = tile_worley(R, 12, seed=901)
+    f1pv2, _ = tile_worley(R, 44, seed=907)
+    npv1 = tile_fbm(R, 6, 4, seed=911)
+    npv2 = tile_fbm(R, 22, 4, seed=919)
+    lobe_pv = np.clip(1.0 - f1pv * 0.95, 0.0, 1.0)
+    micro_polyp = np.clip(1.0 - f1pv2 * 1.35, 0.0, 1.0)
+    h_pv = np.clip(0.45 * lobe_pv + 0.25 * npv1 + 0.16 * npv2 + 0.14 * micro_polyp, 0.0, 1.0)
+    ao_pv = np.clip(0.30 + 0.50 * lobe_pv + 0.20 * npv1, 0.22, 1.0)
+    crev_pv = np.array([0.48, 0.40, 0.32])
+    crest_pv = np.array([0.98, 0.92, 0.82])
+    alb_pv = crev_pv[None, None, :] * (1.0 - lobe_pv[..., None]) + crest_pv[None, None, :] * lobe_pv[..., None]
+    # pale calcified speckling along convex coral knobs (authentic Photo 5 detail!)
+    speck = np.clip((micro_polyp * lobe_pv - 0.45) / 0.35, 0.0, 1.0)[..., None]
+    alb_pv = alb_pv * (1.0 - 0.32 * speck) + np.array([1.0, 0.97, 0.90])[None, None, :] * (0.32 * speck)
+    alb_pv *= (0.86 + 0.26 * npv2[..., None])
+    rough_pv = 0.62 + 0.26 * (1.0 - lobe_pv) - 0.08 * micro_polyp
+    save_pbr_set("coral_pavona", alb_pv, h_pv, rough_pv, ao_pv, nrm_strength=9.5)
+
+    # 10. GIANT CLAM (UV.y < 0.5 = chalky ribbed calcareous shell, UV.y >= 0.5 = spotted cobalt/teal mantle)
+    nc1 = tile_fbm(R, 10, 4, seed=1009)
+    nc2 = tile_fbm(R, 26, 3, seed=1013)
+    f1c, edge_c = tile_worley(R, 28, seed=1019)
+    # Shell half (v < 0.5): concentric growth ridges + subtle calcified mottling
+    growth = np.sin((v * 38.0 + nc1 * 1.4) * math.tau) * 0.5 + 0.5
+    h_shell = 0.48 * growth + 0.32 * nc1 + 0.20 * nc2
+    alb_shell = np.array([0.86, 0.83, 0.76])[None, None, :] * (0.84 + 0.24 * growth[..., None]) * (0.90 + 0.18 * nc2[..., None])
+    rough_shell = 0.78 + 0.16 * (1.0 - growth)
+    ao_shell = 0.58 + 0.42 * growth
+    # Mantle half (v >= 0.5): deep velvety electric cobalt-blue with bright turquoise iridescent spots
+    spot = np.clip(1.0 - f1c * 1.55, 0.0, 1.0)
+    vein_m = np.clip(1.0 - edge_c * 3.0, 0.0, 1.0)
+    h_mantle = 0.45 * spot + 0.35 * nc1 + 0.20 * vein_m
+    c_mbase = np.array([0.07, 0.22, 0.64])
+    c_mspot = np.array([0.16, 0.76, 0.94])
+    c_mring = np.array([0.04, 0.10, 0.34])
+    alb_mantle = c_mbase[None, None, :] * (1.0 - spot[..., None]) + c_mspot[None, None, :] * spot[..., None]
+    alb_mantle = alb_mantle * (1.0 - vein_m[..., None] * 0.45) + c_mring[None, None, :] * (vein_m[..., None] * 0.45)
+    rough_mantle = 0.26 + 0.22 * (1.0 - spot)
+    ao_mantle = 0.55 + 0.45 * spot
+
+    is_mantle = np.clip((v - 0.48) / 0.04, 0.0, 1.0)
+    h_clam = h_shell * (1.0 - is_mantle) + h_mantle * is_mantle
+    alb_clam = alb_shell * (1.0 - is_mantle[..., None]) + alb_mantle * is_mantle[..., None]
+    rough_clam = rough_shell * (1.0 - is_mantle) + rough_mantle * is_mantle
+    ao_clam = ao_shell * (1.0 - is_mantle) + ao_mantle * is_mantle
+    em_clam = is_mantle * (0.25 + 0.75 * spot)
+    save_pbr_set("clam", alb_clam, h_clam, rough_clam, ao_clam, nrm_strength=8.5, em_mask=em_clam)
 
 
 # ==============================================================================
@@ -505,105 +588,129 @@ def build_table_coral(variant):
 
 
 # ------------------------------------------------------------------------------
-# 3. BRANCHING CORAL (Pocillopora cauliflower cluster — stout knobby tips!)
+# 3. BRANCHING / STAGHORN CORAL (sculpted palmate forked Acropora / Pocillopora)
 # ------------------------------------------------------------------------------
 def build_branch_coral(variant):
     rng = np.random.default_rng(3000 + variant * 59)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"branch_coral_{variant}")
 
+    # encrusting holdfast cushion at root (inspired by lowpoly_coral_pack staghorn)
+    n_seg = 14
+    h_rings = []
+    for k, (rr, zz, sh) in enumerate([(0.34, -0.08, 0.42), (0.30, 0.04, 0.56), (0.20, 0.14, 0.68), (0.04, 0.16, 0.74)]):
+        ring = []
+        for s in range(n_seg):
+            a = math.tau * s / n_seg
+            r_l = rr * (1.0 + 0.14 * math.sin(a * 4.0 + variant * 1.7))
+            ring.append((Vector((math.cos(a) * r_l, math.sin(a) * r_l, zz)), (s / float(n_seg) * 1.5, k * 0.25), (0.0, 0.08 * k), (sh, sh * 0.96, sh * 0.90, 0.0)))
+        h_rings.append(ring)
+    add_quad_ring_strip(bm, uv1, uv2, col, h_rings, wrap=True)
+
     def grow(start, direction, length, rad, depth, h_frac):
-        mid = start + direction * (length * 0.52) + Vector((rng.uniform(-0.04, 0.04), rng.uniform(-0.04, 0.04), 0.02))
-        end = start + direction * length
-        # knobby verrucae swell along branch + rounded club tip
-        r_mid = rad * rng.uniform(0.92, 1.08)
-        r_end = rad * (0.86 if depth > 0 else 0.78)
+        # organic curved staghorn/elkhorn tines with slight palmate swell at forks
+        bend = Vector((rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06), 0.04))
+        mid = start + direction * (length * 0.52) + bend
+        end = start + direction * length + bend * 0.5
+        r_mid = rad * rng.uniform(0.88, 1.06)
+        r_end = rad * (0.82 if depth > 0 else 0.42)   # tapered conical/blunt tips like real Acropora!
         h1 = min(1.0, h_frac + 0.28)
-        c0 = (0.48 + 0.45 * h_frac, 0.44 + 0.46 * h_frac, 0.42 + 0.48 * h_frac, 0.0)
-        c1 = (0.55 + 0.44 * h1, 0.52 + 0.45 * h1, 0.50 + 0.46 * h1, 0.0)
+        c0 = (0.50 + 0.44 * h_frac, 0.47 + 0.45 * h_frac, 0.43 + 0.48 * h_frac, 0.0)
+        c1 = (0.58 + 0.42 * h1, 0.55 + 0.43 * h1, 0.52 + 0.45 * h1, 0.0)
         cm = tuple((c0[i] + c1[i]) * 0.5 for i in range(4))
         add_tube_chain(
             bm, uv1, uv2, col,
             [start, mid, end],
             [rad, r_mid, r_end],
-            7 if depth > 0 else 6,
+            8 if depth > 0 else 6,
             [c0, cm, c1],
             [(0.03 * h_frac, h_frac), (0.04 * h1, h1), (0.05 * h1, h1)],
-            u_scale=2.2,
+            u_scale=2.0,
             cap_tip=(depth == 0),
         )
         if depth <= 0:
             return
-        n_ch = 2 + (1 if rng.random() < 0.65 else 0)
+        n_ch = 2 + (1 if rng.random() < 0.72 else 0)
         u_ax, v_ax = _frame(direction)
         base_a = rng.uniform(0, math.tau)
         for i in range(n_ch):
-            a = base_a + i * (math.tau / n_ch) + rng.uniform(-0.35, 0.35)
-            spread = rng.uniform(0.42, 0.72)
-            nd = (direction + (u_ax * math.cos(a) + v_ax * math.sin(a)) * spread + Vector((0, 0, 0.25))).normalized()
-            grow(end - direction * (rad * 0.35), nd, length * rng.uniform(0.68, 0.84), r_end * 0.88, depth - 1, h1)
+            a = base_a + i * (math.tau / n_ch) + rng.uniform(-0.32, 0.32)
+            spread = rng.uniform(0.45, 0.78)
+            nd = (direction + (u_ax * math.cos(a) + v_ax * math.sin(a)) * spread + Vector((0, 0, 0.28))).normalized()
+            grow(end - direction * (rad * 0.4), nd, length * rng.uniform(0.68, 0.86), r_end * 0.90, depth - 1, h1)
 
-    # dense hemispherical bush of 5-6 main stalks
     n_roots = 5 + variant
     for i in range(n_roots):
-        a = (i / float(n_roots)) * math.tau + rng.uniform(-0.25, 0.25)
-        tilt = rng.uniform(0.28, 0.70)
+        a = (i / float(n_roots)) * math.tau + rng.uniform(-0.22, 0.22)
+        tilt = rng.uniform(0.24, 0.68)
         d = Vector((math.cos(a) * math.sin(tilt), math.sin(a) * math.sin(tilt), math.cos(tilt))).normalized()
-        grow(Vector((math.cos(a) * 0.08, math.sin(a) * 0.08, -0.08)), d, rng.uniform(0.24, 0.34), rng.uniform(0.085, 0.115), 2, 0.05)
+        grow(Vector((math.cos(a) * 0.09, math.sin(a) * 0.09, 0.02)), d, rng.uniform(0.30, 0.42), rng.uniform(0.105, 0.140), 2, 0.08)
 
     finish_and_export(ob, me, bm, f"branch_coral_{variant}.glb")
 
 
 # ------------------------------------------------------------------------------
-# 4. ORGANIC SEA SPONGE CLUSTER (replaces the flat cartoon "cactus" cylinders!)
+# 4. CHUNKY PITTED BARREL / TUBE SPONGE CLUSTER (inspired by lowpoly_coral_pack)
 # ------------------------------------------------------------------------------
 def build_sponge_cluster(variant):
     rng = np.random.default_rng(4000 + variant * 83)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"sponge_{variant}")
-    # encrusting bulbous base cushion uniting the tubes
-    n_tubes = 5 + variant * 2
+    # gnarled crimson-tinted encrusting holdfast pad uniting all tubes
+    n_hb = 20
+    hb_rings = []
+    for k, (rr, zz, sh) in enumerate([(0.52, -0.10, 0.28), (0.48, 0.04, 0.44), (0.36, 0.12, 0.54), (0.08, 0.14, 0.56)]):
+        ring = []
+        for s in range(n_hb):
+            a = math.tau * s / n_hb
+            lump = 1.0 + 0.18 * math.sin(a * 5.0 + variant * 2.1) + 0.09 * math.cos(a * 9.0)
+            pos = Vector((math.cos(a) * rr * lump, math.sin(a) * rr * lump, zz + 0.025 * math.sin(a * 7.0)))
+            ring.append((pos, (s / float(n_hb) * 2.0, k * 0.25), (0.0, 0.04 * k), (sh * 1.05, sh * 0.62, sh * 0.56, 0.0)))
+        hb_rings.append(ring)
+    add_quad_ring_strip(bm, uv1, uv2, col, hb_rings, wrap=True)
+
+    # 4-6 chunky asymmetric barrel tubes with bold sculpted bumpy ridges & deep black cavities
+    n_tubes = 4 + variant * 2
     for ti in range(n_tubes):
         ang = (ti / float(n_tubes)) * math.tau + rng.uniform(-0.35, 0.35)
-        dist = 0.0 if ti == 0 else rng.uniform(0.14, 0.34)
-        base = Vector((math.cos(ang) * dist, math.sin(ang) * dist, -0.10))
-        h = rng.uniform(0.55, 1.05) if ti < 2 else rng.uniform(0.26, 0.65)
-        r_base = rng.uniform(0.11, 0.18) if ti < 2 else rng.uniform(0.075, 0.13)
-        lean = Vector((math.cos(ang), math.sin(ang), 0.0)) * rng.uniform(0.08, 0.26)
+        dist = 0.04 if ti == 0 else rng.uniform(0.16, 0.34)
+        base = Vector((math.cos(ang) * dist, math.sin(ang) * dist, -0.06))
+        h = rng.uniform(0.85, 1.32) if ti == 0 else (rng.uniform(0.55, 0.92) if ti < 3 else rng.uniform(0.28, 0.56))
+        r_base = rng.uniform(0.17, 0.24) if ti == 0 else (rng.uniform(0.13, 0.19) if ti < 3 else rng.uniform(0.09, 0.14))
+        lean = Vector((math.cos(ang), math.sin(ang), 0.0)) * rng.uniform(0.06, 0.22)
         ph = rng.uniform(0, 10.0)
-        n_seg = 16
-        n_rings = 10
-        shade_t = rng.uniform(0.84, 1.0)
+        n_seg = 18
+        n_rings = 12
+        shade_t = rng.uniform(0.86, 1.0)
         rings = []
         for k in range(n_rings + 1):
             t = k / float(n_rings)
-            # barrel/vase profile: swells organically in the belly, tapers slightly near osculum lip
-            bulge = 0.85 + 0.42 * math.sin(t * math.pi * 0.88) + 0.08 * math.sin(t * 14.0 + ph)
-            cpos = base + Vector((lean.x * (t ** 1.4) * h, lean.y * (t ** 1.4) * h, t * h))
+            # chunky barrel taper: thick belly, organic irregular bumps, slightly narrowed thick osculum rim
+            bulge = 0.88 + 0.34 * math.sin(t * math.pi * 0.92) - 0.16 * (t ** 2.2) + 0.07 * math.sin(t * 16.0 + ph)
+            cpos = base + Vector((lean.x * (t ** 1.3) * h, lean.y * (t ** 1.3) * h, t * h))
             rr = r_base * bulge
-            ao = (0.45 + 0.55 * (t ** 0.7)) * shade_t
+            ao = (0.42 + 0.58 * (t ** 0.65)) * shade_t
             ring = []
             for s in range(n_seg):
                 a = math.tau * s / n_seg
-                # sculpted vertical fluted ribs + organic knots (kills any smooth cylinder look!)
-                rib = 1.0 + 0.13 * math.sin(a * 6.0 + ph + t * 2.5) + 0.07 * math.cos(a * 11.0 - ph)
-                knot = 1.0 + 0.09 * math.sin(t * 9.0 + a * 3.0 + ph)
-                r_loc = rr * rib * knot
+                # bold sculpted cellular dimples & chunky porous knobs (zero smooth cylinder!)
+                bump = 1.0 + 0.14 * math.sin(a * 5.0 + ph + t * 4.0) * math.cos(t * 14.0 + a * 2.0 + ph)
+                rib = 1.0 + 0.09 * math.sin(a * 8.0 - ph + t * 2.2)
+                r_loc = rr * bump * rib
                 pos = cpos + Vector((math.cos(a) * r_loc, math.sin(a) * r_loc, 0.0))
-                # wavy uneven osculum rim at the top
                 if k == n_rings:
-                    pos.z += 0.035 * math.sin(a * 4.0 + ph)
-                ring.append((pos, (s / float(n_seg) * 1.5, t * h * 1.8), (0.06 * t, t), (ao, ao * 0.96, ao * 0.92, 0.0)))
+                    pos.z += 0.04 * math.sin(a * 3.0 + ph)
+                ring.append((pos, (s / float(n_seg) * 1.6, t * h * 1.7), (0.05 * t, t), (ao, ao * 0.94, ao * 0.88, 0.0)))
             rings.append(ring)
-        # thick rolled fleshy rim + dark deep inner osculum cavity
+        # thick rolled osculum lip plunging into a deep pitch-black cavity
         top_c = base + Vector((lean.x * h, lean.y * h, h))
-        top_r = r_base * (0.85 + 0.42 * math.sin(math.pi * 0.88))
-        for dz, rf, shade_c in [(0.028, 0.96, 1.02), (0.012, 0.68, 0.52), (-h * 0.48, 0.42, 0.10)]:
+        top_r = r_base * (0.88 + 0.34 * math.sin(math.pi * 0.92) - 0.16)
+        for dz, rf, shade_c in [(0.032, 0.92, 1.00), (0.015, 0.64, 0.42), (-h * 0.55, 0.36, 0.05)]:
             ring = []
             for s in range(n_seg):
                 a = math.tau * s / n_seg
-                rib = 1.0 + 0.09 * math.sin(a * 6.0 + ph + 2.5)
-                pos = top_c + Vector((math.cos(a) * top_r * rf * rib, math.sin(a) * top_r * rf * rib, dz + 0.025 * math.sin(a * 4.0 + ph)))
+                rib = 1.0 + 0.08 * math.sin(a * 5.0 + ph + 4.0)
+                pos = top_c + Vector((math.cos(a) * top_r * rf * rib, math.sin(a) * top_r * rf * rib, dz + 0.03 * math.sin(a * 3.0 + ph)))
                 cc = shade_c * shade_t
-                ring.append((pos, (s / float(n_seg) * 1.5, 2.0 + dz), (0.06, 1.0), (cc, cc * 0.92, cc * 0.88, 0.0)))
+                ring.append((pos, (s / float(n_seg) * 1.6, 2.0 + dz), (0.05, 1.0), (cc, cc * 0.90, cc * 0.84, 0.0)))
             rings.append(ring)
         add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
     finish_and_export(ob, me, bm, f"sponge_{variant}.glb")
@@ -873,6 +980,319 @@ def build_anemone(variant):
     finish_and_export(ob, me, bm, f"anemone_{variant}.glb")
 
 
+# ------------------------------------------------------------------------------
+# 9. HONEYCOMB / STAR CRATER CORAL DOME (inspired by lowpoly_coral_pack crimson dome!)
+# ------------------------------------------------------------------------------
+def build_honeycomb_coral(variant):
+    rng = np.random.default_rng(9000 + variant * 71)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"honeycomb_coral_{variant}")
+
+    # Generate ~55 random corallite crater centers on the upper hemisphere so the
+    # mesh itself has real sculpted 3D polygonal pits & raised fleshy walls!
+    n_cells = 54 + variant * 10
+    cell_dirs = []
+    # Fibonacci hemisphere distribution + organic jitter for realistic biological packing
+    golden = math.pi * (3.0 - math.sqrt(5.0))
+    for i in range(n_cells):
+        z = 1.0 - (i + 0.5) / float(n_cells) * 0.88
+        r = math.sqrt(max(0.0, 1.0 - z * z))
+        th = golden * i + rng.uniform(-0.18, 0.18)
+        d = Vector((math.cos(th) * r, math.sin(th) * r, z)).normalized()
+        cell_dirs.append(d)
+
+    rad_x = 1.05 if variant == 0 else 1.20
+    rad_y = 0.92 if variant == 0 else 0.98
+    rad_z = 0.54 if variant == 0 else 0.64
+    ph = rng.uniform(0, 10.0)
+    n_lat = 22
+    n_lon = 36
+    rings = []
+    for il in range(n_lat + 1):
+        theta = (il / float(n_lat)) * (math.pi * 0.62)
+        sin_t = max(math.sin(theta), 0.012)
+        cos_t = math.cos(theta)
+        ring = []
+        for jl in range(n_lon):
+            phi = (jl / float(n_lon)) * math.tau
+            d = Vector((sin_t * math.cos(phi), sin_t * math.sin(phi), cos_t))
+            # Find nearest & second-nearest corallite crater (3D spherical Voronoi!)
+            d1 = 1e9
+            d2 = 1e9
+            for cd in cell_dirs:
+                dist = (d - cd).length
+                if dist < d1:
+                    d2 = d1
+                    d1 = dist
+                elif dist < d2:
+                    d2 = dist
+            edge = d2 - d1
+            # Raised polygonal septa wall where edge is small; deep indented crater at cell center!
+            wall = max(0.0, min(1.0, 1.0 - edge / 0.11))
+            crater = max(0.0, min(1.0, 1.0 - d1 / 0.15))
+            lobe = 1.0 + 0.11 * math.sin(phi * 3.0 + ph) * sin_t + 0.06 * math.cos(phi * 5.0 - ph)
+            relief = 1.0 + 0.065 * wall - 0.085 * (crater ** 1.4)
+            pos = Vector((d.x * rad_x * lobe * relief, d.y * rad_y * lobe * relief, d.z * rad_z * relief))
+            pos.z = max(pos.z - 0.08, -0.14)
+            h_fac = max(0.0, min(1.0, (pos.z + 0.10) / (rad_z + 0.12)))
+            # Deep dark polyp sockets + glowing fleshy raised walls
+            ao = (0.28 + 0.72 * (h_fac ** 0.65)) * (0.45 + 0.55 * (1.0 - crater * 0.75) + 0.18 * wall)
+            ao = max(0.16, min(1.0, ao))
+            ring.append((pos, (jl / float(n_lon) * 2.4, il / float(n_lat) * 1.8), (0.0, h_fac), (ao, ao * 0.94, ao * 0.90, 0.0)))
+        rings.append(ring)
+    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
+    finish_and_export(ob, me, bm, f"honeycomb_coral_{variant}.glb")
+
+
+# ------------------------------------------------------------------------------
+# 10. GIANT FLUTED REEF CLAM (Tridacna-style scalloped valves + electric cobalt mantle!)
+# ------------------------------------------------------------------------------
+def build_giant_clam(variant):
+    rng = np.random.default_rng(10000 + variant * 53)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"giant_clam_{variant}")
+
+    # Two mirrored deeply fluted calcareous shell valves (UV.y in 0.04..0.44 -> shell half)
+    n_u = 28    # along shell length (hinge arc)
+    n_v = 12    # from hinge bottom up to wavy fluted lip & slight inner turn
+    gape = 0.24 if variant == 0 else 0.30
+    length = 0.95 if variant == 0 else 1.12
+    height = 0.78 if variant == 0 else 0.88
+
+    for side in (-1.0, 1.0):
+        rings = []
+        for iv in range(n_v + 1):
+            t = iv / float(n_v)   # 0 = hinge base, 0.85 = scalloped lip, 1.0 = tucked inner shell rim
+            ring = []
+            for iu in range(n_u + 1):
+                s = iu / float(n_u)   # 0..1 along shell length
+                u_sym = (s - 0.5) * 2.0   # -1..1
+                arch = math.sqrt(max(0.02, 1.0 - u_sym * u_sym * 0.88))
+                # 6 bold radial Tridacna flutes fanning outward from the hinge
+                flute_ang = u_sym * 5.5 * math.pi + (0.0 if side > 0 else 0.35)
+                flute = math.sin(flute_ang)
+                flute_amp = (0.11 * (t ** 1.15)) * (0.55 + 0.45 * arch)
+
+                if t <= 0.85:
+                    tr = t / 0.85
+                    x = u_sym * length * 0.5 * (0.38 + 0.62 * (tr ** 0.72))
+                    z = (tr * height * arch) - 0.06
+                    # outward belly + parted lip + bold radial flutes
+                    y = side * (0.04 + math.sin(tr * math.pi * 0.78) * 0.34 + tr * gape * 0.55 + flute * flute_amp)
+                    # wavy interlocking sinusoidal lip height
+                    z += flute * 0.045 * (tr ** 1.8)
+                    sh = 0.58 + 0.40 * tr + 0.08 * flute
+                else:
+                    # rolled thick calcareous shell lip turning slightly inward
+                    ti = (t - 0.85) / 0.15
+                    x = u_sym * length * 0.5
+                    z = (height * arch - 0.06) + flute * 0.045 - ti * 0.08
+                    y = side * (0.34 * math.sin(math.pi * 0.78) + gape * 0.55 + flute * flute_amp - ti * 0.09)
+                    sh = 0.92 - 0.20 * ti
+
+                pos = Vector((x, y, z))
+                u1 = s * 1.4
+                # Blender V=0.56..0.96 -> glTF V=0.04..0.44 -> TOP half of clam_albedo.png (calcareous shell!)
+                v1 = 0.56 + min(t, 0.95) * 0.40
+                ring.append((pos, (u1, v1), (0.0, t), (min(1.0, sh), min(1.0, sh * 0.98), min(1.0, sh * 0.95), 0.0)))
+            rings.append(ring)
+        if side < 0:
+            rings = [list(reversed(r)) for r in rings]
+        add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
+
+    # Sculpted fleshy folded cobalt-blue mantle pillow nestled inside the gape (UV.y in 0.56..0.96 -> mantle!)
+    n_mu = 24
+    n_mv = 10
+    m_rings = []
+    for iv in range(n_mv + 1):
+        tv = (iv / float(n_mv)) * 2.0 - 1.0   # -1 (left shell inner wall) .. +1 (right shell inner wall)
+        ring = []
+        for iu in range(n_mu + 1):
+            s = iu / float(n_mu)
+            u_sym = (s - 0.5) * 2.0
+            arch = math.sqrt(max(0.02, 1.0 - u_sym * u_sym * 0.92))
+            flute_ang = u_sym * 5.5 * math.pi
+            x = u_sym * length * 0.44
+            # ruffled fleshy mantle waves overflowing slightly along the gape
+            y = tv * (gape * 0.68 + 0.07 * math.sin(flute_ang)) * (0.35 + 0.65 * arch)
+            # sunken central siphon groove + plump raised ruffled mantle lips
+            lip_swell = math.sin((1.0 - abs(tv)) * math.pi) * 0.10 + 0.04 * math.cos(flute_ang * 1.5)
+            siphon_dip = math.exp(-tv * tv * 18.0) * 0.09
+            z = height * 0.72 * arch + lip_swell - siphon_dip - 0.04
+            sh = 0.78 + 0.22 * (1.0 - abs(tv))
+            # gentle bioluminescent / iridescent sheen mask in alpha
+            em = 0.45 + 0.45 * max(0.0, 1.0 - abs(tv) * 1.1)
+            pos = Vector((x, y, z))
+            # Blender V=0.04..0.44 -> glTF V=0.56..0.96 -> BOTTOM half of clam_albedo.png (electric blue mantle!)
+            ring.append((pos, (s * 1.8, 0.04 + (iv / float(n_mv)) * 0.40), (0.04, 0.8), (sh, sh, sh, em)))
+        m_rings.append(ring)
+    add_quad_ring_strip(bm, uv1, uv2, col, m_rings, wrap=False)
+    finish_and_export(ob, me, bm, f"giant_clam_{variant}.glb")
+
+
+# ------------------------------------------------------------------------------
+# 11. GALÁPAGOS PAVONA / PORITES LUMPY CORAL MOUND (exact silhouette of Photo 5!)
+# ------------------------------------------------------------------------------
+def build_reef_mound(variant):
+    """Broad, low-to-medium terraced lumpy boulder-coral colony (Pavona clavus).
+    Overlapping rounded bumpy domes with flanged overhanging skirt rims that turn
+    volcanic rocks & seabed shelves into authentic Galápagos coral reefs.
+    """
+    rng = np.random.default_rng(11000 + variant * 67)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"reef_mound_{variant}")
+
+    # 3-4 overlapping broad flanged Pavona mounds
+    domes = [
+        (Vector((0.0, 0.0, 0.0)), 1.35 if variant == 0 else 1.55, 0.78 if variant == 0 else 0.88),
+        (Vector((0.82, 0.48, -0.05)), 0.88, 0.56),
+        (Vector((-0.78, -0.40, -0.06)), 0.82, 0.50),
+    ]
+    if variant == 1:
+        domes.append((Vector((0.25, -0.88, -0.08)), 0.76, 0.46))
+
+    for di, (center, rad, h_max) in enumerate(domes):
+        ph = rng.uniform(0, 10.0)
+        n_lat = 16
+        n_lon = 28
+        rings = []
+        # Profile goes from crown down bumpy sloping sides, flaring into an undulating skirt lip + shaded underside!
+        for il in range(n_lat + 1):
+            t = il / float(n_lat)   # 0 = crown, 0.78 = wide flanged rim, 1.0 = tucked dark underside
+            ring = []
+            for jl in range(n_lon):
+                phi = (jl / float(n_lon)) * math.tau
+                # Organic lumpy Pavona pillow nodules across the dome surface
+                knobs = (
+                    0.10 * math.sin(phi * 5.0 + t * 9.0 + ph) * math.sin(t * math.pi)
+                    + 0.07 * math.cos(phi * 8.0 - t * 6.0 + ph * 1.4)
+                    + 0.05 * math.sin(phi * 11.0 + ph)
+                )
+                lobe = 1.0 + 0.14 * math.sin(phi * 3.0 + ph) * min(1.0, t * 1.5)
+                if t <= 0.78:
+                    tr = t / 0.78
+                    # Broad bell / flared volcano-dome profile (exact Photo 5 shape!)
+                    r_xy = rad * (0.04 + 0.96 * (tr ** 0.78)) * lobe * (1.0 + knobs)
+                    z = h_max * (1.0 - (tr ** 1.35)) + h_max * 0.14 * knobs + 0.06
+                    # Slight flared shelf edge near rim
+                    if tr > 0.75:
+                        r_xy += rad * 0.10 * ((tr - 0.75) / 0.25)
+                        z += 0.04 * math.sin(phi * 6.0 + ph) * ((tr - 0.75) / 0.25)
+                    ao = 0.52 + 0.48 * (1.0 - tr * 0.45) + 0.12 * knobs
+                else:
+                    # Dark shaded undercut lip tucking beneath the coral plate
+                    tu = (t - 0.78) / 0.22
+                    r_xy = rad * (1.06 - 0.62 * tu) * lobe
+                    z = 0.06 - 0.18 * tu
+                    ao = 0.56 - 0.34 * tu
+                ao = max(0.18, min(1.0, ao))
+                pos = center + Vector((math.cos(phi) * r_xy, math.sin(phi) * r_xy, z))
+                ring.append((pos, (jl / float(n_lon) * 2.2, t * 2.0), (0.0, max(0.0, 1.0 - t)), (ao, ao * 0.96, ao * 0.90, 0.0)))
+            rings.append(ring)
+        add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
+    finish_and_export(ob, me, bm, f"reef_mound_{variant}.glb")
+
+
+# ------------------------------------------------------------------------------
+# 12. DENSE 3D GORGONIAN / DEEP-SEA CORAL BUSH (inspired by deep_sea_coral_outcropping!)
+# ------------------------------------------------------------------------------
+def build_bush_coral(variant):
+    """Lush 3D bushy multi-plane branching coral tree (Paragorgia / cauliflower gorgonian)
+    growing robustly out of mossy volcanic rock ledges and crevices.
+    """
+    rng = np.random.default_rng(12000 + variant * 61)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"bush_coral_{variant}")
+
+    # Sturdy gnarled holdfast base
+    add_tube_chain(
+        bm, uv1, uv2, col,
+        [Vector((0, 0, -0.10)), Vector((0, 0, 0.08)), Vector((0.02, -0.02, 0.22))],
+        [0.16, 0.11, 0.085], 7,
+        [(0.38, 0.34, 0.34, 0.0), (0.58, 0.54, 0.54, 0.0), (0.72, 0.68, 0.68, 0.0)],
+        [(0.0, 0.0), (0.03, 0.08), (0.08, 0.16)], u_scale=2.2
+    )
+
+    def grow_bush(start, direction, length, rad, depth, h_frac):
+        mid = start + direction * (length * 0.5) + Vector((rng.uniform(-0.04, 0.04), rng.uniform(-0.04, 0.04), rng.uniform(-0.02, 0.03)))
+        end = start + direction * length
+        h1 = min(1.0, h_frac + 0.22)
+        r1 = rad * (0.76 if depth > 0 else 0.72)
+        c0 = (0.58 + 0.38 * h_frac, 0.54 + 0.40 * h_frac, 0.56 + 0.40 * h_frac, 0.0)
+        c1 = (0.64 + 0.35 * h1, 0.60 + 0.38 * h1, 0.62 + 0.38 * h1, 0.0)
+        cm = tuple((c0[i] + c1[i]) * 0.5 for i in range(4))
+        add_tube_chain(
+            bm, uv1, uv2, col,
+            [start, mid, end], [rad, (rad + r1) * 0.52, r1],
+            5 if depth >= 2 else 4,
+            [c0, cm, c1],
+            [(0.10 + 0.65 * h_frac, h_frac), (0.10 + 0.65 * ((h_frac + h1) * 0.5), (h_frac + h1) * 0.5), (0.10 + 0.65 * h1, h1)],
+            u_scale=3.2,
+            cap_tip=(depth == 0),
+        )
+        if depth <= 0:
+            return
+        n_ch = 3 if depth >= 2 else 2
+        u_ax, v_ax = _frame(direction)
+        base_a = rng.uniform(0, math.tau)
+        for i in range(n_ch):
+            a = base_a + i * (math.tau / n_ch) + rng.uniform(-0.38, 0.38)
+            spread = rng.uniform(0.45, 0.85)
+            nd = (direction + (u_ax * math.cos(a) + v_ax * math.sin(a)) * spread + Vector((0, 0, 0.16))).normalized()
+            grow_bush(end - direction * (rad * 0.3), nd, length * rng.uniform(0.72, 0.88), r1, depth - 1, h1)
+
+    n_main = 4 + variant
+    for i in range(n_main):
+        a = (i / float(n_main)) * math.tau + rng.uniform(-0.3, 0.3)
+        tilt = rng.uniform(0.28, 0.78)
+        d = Vector((math.cos(a) * math.sin(tilt), math.sin(a) * math.sin(tilt), math.cos(tilt))).normalized()
+        grow_bush(Vector((0.02, -0.02, 0.20)), d, rng.uniform(0.28, 0.38), 0.056, 3, 0.15)
+
+    finish_and_export(ob, me, bm, f"bush_coral_{variant}.glb")
+
+
+# ------------------------------------------------------------------------------
+# 13. GALÁPAGOS BLACK LONG-SPINED SEA URCHIN CLUSTER (inspired by spined_sea_coral!)
+# ------------------------------------------------------------------------------
+def build_urchin_cluster(variant):
+    """Authentic Galápagos black reef sea urchins (Diadema mexicanum) tucked in rock crevices."""
+    rng = np.random.default_rng(13000 + variant * 43)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"urchin_cluster_{variant}")
+
+    n_urchins = 2 + variant
+    offsets = [Vector((0.0, 0.0, 0.0)), Vector((0.36, 0.22, -0.02)), Vector((-0.28, 0.30, -0.03))][:n_urchins]
+    for ui, off in enumerate(offsets):
+        scale = rng.uniform(0.82, 1.15) if ui > 0 else 1.0
+        r_body = 0.11 * scale
+        # dark hemispherical urchin test
+        n_lat, n_lon = 6, 10
+        rings = []
+        for il in range(n_lat + 1):
+            th = (il / float(n_lat)) * (math.pi * 0.65)
+            ring = []
+            for jl in range(n_lon):
+                phi = (jl / float(n_lon)) * math.tau
+                pos = off + Vector((math.sin(th) * math.cos(phi) * r_body, math.sin(th) * math.sin(phi) * r_body, math.cos(th) * r_body * 0.72 + 0.03))
+                ring.append((pos, (jl / float(n_lon), il / float(n_lat)), (0.0, 0.1), (0.28, 0.24, 0.32, 0.0)))
+            rings.append(ring)
+        add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
+
+        # 36 slender radiating tapered needle spines
+        golden = math.pi * (3.0 - math.sqrt(5.0))
+        n_sp = 36
+        for si in range(n_sp):
+            z = 0.08 + (si + 0.5) / float(n_sp) * 0.90
+            r = math.sqrt(max(0.0, 1.0 - z * z))
+            th = golden * si + rng.uniform(-0.12, 0.12)
+            d = Vector((math.cos(th) * r, math.sin(th) * r, z)).normalized()
+            L = rng.uniform(0.24, 0.42) * scale
+            p0 = off + Vector((0, 0, 0.05)) + d * (r_body * 0.65)
+            p1 = p0 + d * L
+            add_tube_chain(
+                bm, uv1, uv2, col,
+                [p0, p1], [0.011 * scale, 0.002 * scale], 3,
+                [(0.24, 0.20, 0.28, 0.0), (0.52, 0.46, 0.62, 0.0)],
+                [(0.02, 0.1), (0.14, 1.0)], u_scale=3.0, cap_tip=True
+            )
+    finish_and_export(ob, me, bm, f"urchin_cluster_{variant}.glb")
+
+
 # ==============================================================================
 # MAIN
 # ==============================================================================
@@ -892,5 +1312,10 @@ if __name__ == "__main__":
         reset_scene(); build_sea_grass(v)
         reset_scene(); build_kelp_clump(v)
         reset_scene(); build_anemone(v)
+        reset_scene(); build_honeycomb_coral(v)
+        reset_scene(); build_giant_clam(v)
+        reset_scene(); build_reef_mound(v)
+        reset_scene(); build_bush_coral(v)
+        reset_scene(); build_urchin_cluster(v)
 
     print("[make_reef] DONE ->", TEX_OUT, "and", MESH_OUT)

@@ -245,7 +245,19 @@ static func shared(id: String) -> Material:
 		return _shared[id]
 	var m: Material
 	match id:
-		"basalt": m = rock_material(Color(0.085, 0.08, 0.08), 0.75)
+		"basalt": m = rock_material(Color(0.095, 0.092, 0.090), 0.55)
+		"mossy_rock":
+			var mr := rock_material(Color(0.095, 0.096, 0.098), 0.32, 1.05, 1.18, true)
+			mr.set_shader_parameter("coralline", 0.88)
+			m = mr
+		"mossy_ledge":
+			var ml := rock_material(Color(0.088, 0.092, 0.096), 0.28, 1.12, 1.08, true)
+			ml.set_shader_parameter("coralline", 0.96)
+			m = ml
+		"arch_rock":
+			var ar := rock_material(Color(0.105, 0.102, 0.104), 0.25, 1.12, 1.12, true)
+			ar.set_shader_parameter("coralline", 0.92)
+			m = ar
 		"basalt_col":
 			var bc := rock_material(Color(0.09, 0.09, 0.10), 0.45, 0.6, 0.45)
 			bc.set_shader_parameter("coralline", 0.22)
@@ -305,12 +317,32 @@ static func reef_mesh(id: String) -> Mesh:
 	return mesh
 
 
+## Loads a sculpted volcanic geology GLB from res://assets/reef/<id>.glb,
+## applies our mossy volcanic rock shader, and adds automatic LODs.
+static func reef_rock_mesh(id: String, mat_id := "mossy_rock") -> Mesh:
+	var key := "reef_rock:%s:%s" % [id, mat_id]
+	if _cache.has(key):
+		return _cache[key]
+	var path := "res://assets/reef/%s.glb" % id
+	var mesh: Mesh = null
+	if ResourceLoader.exists(path):
+		var am := mesh_from_scene(load(path), id)
+		if am != null:
+			var rmat := shared(mat_id)
+			for s in am.get_surface_count():
+				am.surface_set_material(s, rmat)
+			mesh = with_lods(am)
+			mesh.resource_name = id
+	_cache[key] = mesh
+	return mesh
+
+
 ## PBR reef flora / coral / sponge material backed by Blender-baked maps in
 ## res://assets/textures/reef/<tex_id>_{albedo,normal,rough_ao}.png.
 static func reef_material(tex_id: String, color: Color, color_alt: Color, sway := 0.12, flutter := 0.0,
 		rough := 0.65, translucency := 0.15, normal_scale := 1.0, uv_scale := 1.0,
 		emission := Color(0, 0, 0), emission_strength := 0.0, emission_from_alpha := false,
-		sheen := 0.25) -> ShaderMaterial:
+		sheen := 0.25, emission_from_tex := false) -> ShaderMaterial:
 	if _sway_shader == null:
 		_sway_shader = load("res://shaders/flora.gdshader")
 	var m := ShaderMaterial.new()
@@ -332,6 +364,7 @@ static func reef_material(tex_id: String, color: Color, color_alt: Color, sway :
 	m.set_shader_parameter("emission_color", emission)
 	m.set_shader_parameter("emission_strength", emission_strength)
 	m.set_shader_parameter("emission_from_alpha", 1.0 if emission_from_alpha else 0.0)
+	m.set_shader_parameter("emission_from_tex", 1.0 if emission_from_tex else 0.0)
 	return m
 
 static func soft_dot_texture() -> Texture2D:
@@ -542,22 +575,35 @@ static func rock_mesh(seed: int, radius := 1.0, squash := 0.75, bumpiness := 0.4
 
 static var _rock_shader: Shader
 static var _rock_tex := []
+static var _moss_tex := []
 
 
-static func rock_material(color: Color, dust := 0.7, relief := 0.9, algae := 0.85) -> ShaderMaterial:
+static func rock_material(color: Color, dust := 0.7, relief := 0.9, algae := 0.85, use_vcol := false) -> ShaderMaterial:
 	if _rock_shader == null:
 		_rock_shader = load("res://shaders/rock.gdshader")
 		_rock_tex = [Terrain._noise_tex(0.05, 5, true, 12.0, 512), Terrain._noise_tex(0.03, 4, false, 0.0, 256),
 				Terrain._noise_tex(0.3, 2, false, 0.0, 512)]
+		if ResourceLoader.exists("res://assets/textures/seafloor/moss_albedo.png"):
+			_moss_tex = [
+				load("res://assets/textures/seafloor/moss_albedo.png"),
+				load("res://assets/textures/seafloor/moss_normal.png"),
+				load("res://assets/textures/seafloor/moss_rough_ao.png"),
+			]
 	var m := ShaderMaterial.new()
 	m.shader = _rock_shader
 	m.set_shader_parameter("rock_color", color)
 	m.set_shader_parameter("dust", dust)
 	m.set_shader_parameter("relief", relief)
 	m.set_shader_parameter("algae", algae)
+	m.set_shader_parameter("use_vcol", 1.0 if use_vcol else 0.0)
 	m.set_shader_parameter("detail_nrm", _rock_tex[0])
 	m.set_shader_parameter("macro", _rock_tex[1])
 	m.set_shader_parameter("grain", _rock_tex[2])
+	if not _moss_tex.is_empty():
+		m.set_shader_parameter("moss_albedo_tex", _moss_tex[0])
+		m.set_shader_parameter("moss_normal_tex", _moss_tex[1])
+		m.set_shader_parameter("moss_rough_ao_tex", _moss_tex[2])
+		m.set_shader_parameter("use_moss_tex", 1.0)
 	return m
 
 ## Columnar basalt: tightly packed 5-7 sided prisms on a honeycomb lattice,
@@ -633,7 +679,7 @@ static func _basalt_prism(st: SurfaceTool, c: Vector2, h: float, r: float, sides
 		var n := (b - centre).cross(a - centre).normalized()
 		if n.y < 0.0:
 			n = -n
-		for v in [centre, b, a]:
+		for v in [centre, a, b]:
 			st.set_normal(n)
 			st.add_vertex(v)
 

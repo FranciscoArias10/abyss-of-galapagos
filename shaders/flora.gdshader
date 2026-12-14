@@ -20,6 +20,7 @@ uniform float flutter = 0.0;
 uniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_strength = 0.0;
 uniform float emission_from_alpha = 0.0;   // 1.0 = mask emission by vertex COLOR.a
+uniform float emission_from_tex = 0.0;     // 1.0 = multiply emission by rough_ao_tex.b
 uniform float roughness = 0.65;
 uniform float translucency = 0.25;
 uniform float sheen = 0.25;
@@ -105,7 +106,7 @@ void fragment() {
 		NORMAL_MAP_DEPTH = normal_scale;
 	}
 
-	float em_mask = mix(1.0, COLOR.a, emission_from_alpha);
+	float em_mask = mix(1.0, COLOR.a, emission_from_alpha) * mix(1.0, rao.b, emission_from_tex);
 	EMISSION = emission_color.rgb * emission_strength * em_mask;
 
 	float dist = length(wp - CAMERA_POSITION_WORLD);

@@ -174,24 +174,24 @@ Fuentes principales:
 | | Calamar de Humboldt | *Dosidicus gigas* | aguas profundas, de noche |
 | | Pepino de mar de Galápagos | *Isostichopus fuscus* | fondo rocoso y arena |
 | | Erizo lápiz | *Eucidaris galapagensis* (**E**) | espinas gruesas como lápices |
-| | Erizo verde / de espinas largas | *Lytechinus semituberculatus*, *Diadema mexicanum* | rocas someras |
+| ✅ | Erizo verde / de espinas largas | *Lytechinus semituberculatus*, *Diadema mexicanum* | rocas someras (`urchin_cluster`) |
 | | Estrella de mar chocolate / panámica | *Nidorellia armata*, *Pentaceraster cumingi* | fondo rocoso |
 | | Estrella corona de espinas | *Acanthaster planci* | sobre coral |
 | | Babosas de mar / nudibranquios | *Tambja*, *Flabellina*, *Hypselodoris* spp. | colores vivos |
-| | Gorgonias / abanicos de mar ✅ | *Pacifigorgia*, *Muricea*, *Leptogorgia* spp. | abanicos naranja, rojo, púrpura en paredes |
+| ✅ | Gorgonias / abanicos y arbustos de mar | *Pacifigorgia*, *Muricea*, *Leptogorgia*, *Paragorgia* spp. | abanicos y arbustos 3D en paredes y rocas (`sea_fan`, `bush_coral`) |
 | | Corales negros | *Antipathes galapagensis* | ramas verdes/negras en paredes profundas |
-| | Coral cerebro / de piedra ✅ | *Pavona clavus*, *Porites lobata*, *Pocillopora* spp. | arrecifes y afloramientos rocosos colonizados (`brain_coral`, `table_coral`, `branch_coral`) |
-| | Coral copa naranja ✅ | *Tubastraea coccinea* | rosetas con centro cálido dorado en arrecifes someros (`anemone_sun`) |
-| | Anémonas ✅ (ficción: brillo bioluminiscente) | *Antiparactis*, *Bunodactis* spp. | |
-| | Esponjas tubulares ✅ | varias | |
-| | Percebes y conchas | *Megabalanus*, *Spondylus* spp. | rocas expuestas |
+| ✅ | Coral cerebro / *Pavona* / estrella / ramificado | *Pavona clavus*, *Porites lobata*, *Pocillopora* spp. | montículos *Pavona*, corales panal con cráteres 3D, corales mesa y ramificados (`reef_mound`, `honeycomb_coral`, `brain_coral`, `table_coral`, `branch_coral`) |
+| ✅ | Coral copa naranja | *Tubastraea coccinea* | rosetas con centro cálido dorado en arrecifes someros (`anemone_sun`) |
+| ✅ | Anémonas (ficción: brillo bioluminiscente) | *Antiparactis*, *Bunodactis* spp. | |
+| ✅ | Esponjas tubulares / barril | varias | racimos porosos grumosos en grietas de roca (`sponge`) |
+| ✅ | Bivalvos / almejas de arrecife (estilizado) | *Spondylus* / almeja gigante acanalada | valvas calcáreas acanaladas con manto azul iridiscente (`giant_clam`) |
 
 ## 7. Algas y fondo
 
 | Estado | Elemento | Notas |
 |---|---|---|
-| ✅ (reinterpretado) | Bosques de macroalgas | En Galápagos no hay bosques de kelp gigante como en California; hay algas pardas de aguas frías al oeste (*Eisenia galapagensis* **E**, *Sargassum* spp., *Spatoglossum*). Reducir el "kelp" alto y usar algas pardas más bajas y *Ulva* verde en la orilla. |
-| | Algas verdes y rojas | *Ulva* (lechuga de mar), *Caulerpa*, algas coralinas rosadas incrustantes (recubren la roca) |
+| ✅ (reinterpretado) | Bosques de macroalgas | En Galápagos no hay bosques de kelp gigante como en California; hay algas pardas de aguas frías al oeste (*Eisenia galapagensis* **E**, *Sargassum* spp., *Spatoglossum*). Altura estrictamente limitada bajo la superficie del mar. |
+| ✅ | Algas verdes, musgo marino y coralinas | *Ulva* (musgo marino verde intenso) tapizando rocas volcánicas y arrecifes someros (`moss_*.png`), algas pardas y costras rosadas de algas coralinas (*Lithothamnion*) sobre basalto. |
 | | Manglares | Rojo, negro, blanco y botoncillo (*Rhizophora*, *Avicennia*, *Laguncularia*, *Conocarpus*): bahías someras con crías de tiburón y rayas |
 | ✅ | Arena | Playas de arena blanca coralina (fragmentos de coral y conchas), arena verde de olivino (Punta Cormorant), arena negra basáltica y roja (Rábida) |
 | ✅ | Roca | Basalto (lava pahoehoe en cuerdas y aa rugosa), tobas volcánicas, columnas de basalto, vesículas (burbujas) en la roca |
