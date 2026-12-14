@@ -202,6 +202,7 @@ func _build_environment() -> void:
 
 func _build_surface() -> void:
 	var water := MeshInstance3D.new()
+	water.name = "SeaPatch"
 	water_node = water
 	call_deferred("_build_far_sea")
 	water.mesh = _sea_patch_mesh(330.0)
@@ -486,6 +487,11 @@ func _update_atmosphere(delta: float) -> void:
 	# above water the whole archipelago is visible; below, fog hides everything past ~400 m
 	player.camera.far = 6000.0 if cam_y > 0.0 else 450.0
 	env.background_mode = Environment.BG_SKY if cam_y > 0.0 else Environment.BG_COLOR
+	# under water the background must take the same fog as everything else, or
+	# open water past the last geometry shows up as a dark band; in the air the
+	# sky is drawn unfogged
+	env.fog_sky_affect = 0.0 if cam_y > 0.0 else 1.0
+	env.volumetric_fog_sky_affect = 0.0 if cam_y > 0.0 else 1.0
 	if cam_y > 0.0:
 		c = skyc[0]
 		density = 0.0004
@@ -536,6 +542,11 @@ func _vec(s: String) -> Vector3:
 
 
 func _apply_test_args() -> void:
+	if args.has("hide"):   # test: --hide=FarSea,SeaPatch hides those nodes
+		for nm in String(args["hide"]).split(","):
+			var n := find_child(nm, true, false)
+			if n:
+				n.set_deferred("visible", false)
 	if args.has("time"):
 		time_of_day = float(args["time"])
 	if args.has("give"):
