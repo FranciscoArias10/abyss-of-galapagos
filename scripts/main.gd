@@ -1,0 +1,406 @@
+class_name Game
+extends Node3D
+## Abyss of GalÃ¡pagos â€” game bootstrap. Builds the world procedurally,
+## drives the depth-based underwater atmosphere and handles death/respawn.
+##
+## Test flags (after `--` on the command line):
+##   --pos=x,y,z  --look=yaw_deg,pitch_deg  --give  --testbase  --inside
+##   --wraith (puts a wraith near the diver)  --build=N (build mode, piece N)
+##   --noflash  --nohelp  --frames=N  --shot=C:/path.png  --quit=N  --log
+
+static var instance: Game
+
+const SPAWN := Vector3(0.0, -1.0, 4.0)
+
+var player: Player
+var base: Base
+var hud: HUD
+var env: Environment
+var sun: DirectionalLight3D
+var vents: Array[Vector3] = []
+var vent_lights: Array[OmniLight3D] = []
+var wraiths: Array[VentWraith] = []
+var rng := RandomNumberGenerator.new()
+var args := {}
+var _frame := 0
+var _t := 0.0
+var _resource_root: Node3D
+var beacon_light: OmniLight3D
+
+
+func _init() -> void:
+	instance = self
+
+
+func _ready() -> void:
+	instance = self
+	rng.seed = 20261213
+	_parse_args()
+	setup_input()
+	var t0 := Time.get_ticks_msec()
+	_build_environment()
+	var terrain := Terrain.new()
+	terrain.name = "Terrain"
+	add_child(terrain)
+	terrain.build()
+	_build_surface()
+	WorldDecor.populate(self, rng)
+	_spawn_resources()
+	base = Base.new()
+	base.name = "Base"
+	add_child(base)
+	player = Player.new()
+	player.name = "Player"
+	add_child(player)
+	player.global_position = SPAWN
+	player.died.connect(_on_player_died)
+	_spawn_wraiths()
+	hud = HUD.new()
+	hud.name = "HUD"
+	add_child(hud)
+	print("[Game] world built in %d ms" % (Time.get_ticks_msec() - t0))
+	hud.message("Emergency beacon active. Find Titanium on the reef shelf.", HUD.INFO)
+	_apply_test_args()
+
+
+# ------------------------------------------------------------------ input
+
+static func setup_input() -> void:
+	var keys := {
+		"move_forward": [KEY_W, KEY_UP], "move_back": [KEY_S, KEY_DOWN],
+		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
+		"swim_up": [KEY_SPACE], "swim_down": [KEY_CTRL, KEY_C], "sprint": [KEY_SHIFT],
+		"interact": [KEY_E], "flashlight": [KEY_F], "build_mode": [KEY_B],
+		"deconstruct": [KEY_X], "repair": [KEY_R], "help": [KEY_H], "release_mouse": [KEY_ESCAPE],
+		"piece_1": [KEY_1], "piece_2": [KEY_2], "piece_3": [KEY_3],
+		"piece_4": [KEY_4], "piece_5": [KEY_5], "piece_6": [KEY_6],
+	}
+	for action in keys:
+		if InputMap.has_action(action):
+			continue
+		InputMap.add_action(action)
+		for k in keys[action]:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = k
+			InputMap.action_add_event(action, ev)
+	if not InputMap.has_action("place"):
+		InputMap.add_action("place")
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("place", mb)
+
+
+# ------------------------------------------------------------------ world
+
+func _build_environment() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.03, 0.25, 0.32)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.2, 0.45, 0.55)
+	env.ambient_light_energy = 0.6
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.1
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.03, 0.25, 0.32)
+	env.fog_light_energy = 1.0
+	env.fog_density = 0.025
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 0.9
+	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 2.2
+	env.ssao_power = 1.6
+	env.volumetric_fog_enabled = true
+	env.volumetric_fog_density = 0.006
+	env.volumetric_fog_albedo = Color(0.3, 0.6, 0.7)
+	env.volumetric_fog_anisotropy = 0.55
+	env.volumetric_fog_length = 48.0
+	env.volumetric_fog_ambient_inject = 0.15
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.1
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-62, 25, 0)
+	sun.light_color = Color(0.75, 0.95, 1.0)
+	sun.light_energy = 1.3
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.light_volumetric_fog_energy = 1.6
+	sun.shadow_blur = 1.0
+	sun.directional_shadow_split_1 = 0.22
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
+	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	add_child(sun)
+
+
+func _build_surface() -> void:
+	var water := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(700, 700)
+	water.mesh = pm
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(0.35, 0.75, 0.85, 0.55)
+	m.roughness = 0.05
+	m.metallic = 0.2
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.emission_enabled = true
+	m.emission = Color(0.35, 0.7, 0.8)
+	m.emission_energy_multiplier = 0.7
+	water.material_override = m
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+	# emergency beacon buoy at the spawn
+	var beacon := MeshInstance3D.new()
+	beacon.mesh = AssetFactory.get_mesh("beacon", func(): return AssetFactory.beacon_mesh())
+	beacon.position = Vector3(0, 0, 0)
+	add_child(beacon)
+	var bl := OmniLight3D.new()
+	bl.light_color = Color(1, 0.15, 0.1)
+	bl.omni_range = 25.0
+	bl.light_energy = 2.0
+	bl.position = Vector3(0, 2.6, 0)
+	bl.name = "BeaconLight"
+	beacon.add_child(bl)
+	beacon_light = bl
+
+
+func _spawn_resources() -> void:
+	_resource_root = Node3D.new()
+	_resource_root.name = "Resources"
+	add_child(_resource_root)
+	# guaranteed starter deposits around spawn
+	for i in 14:
+		_spawn_resource("titanium", "near")
+	for i in 5:
+		_spawn_resource("quartz", "near")
+	for i in 3:
+		_spawn_resource("copper", "near")
+	for i in 45:
+		_spawn_resource("titanium", "any")
+	for i in 30:
+		_spawn_resource("copper", "vents")
+	for i in 25:
+		_spawn_resource("quartz", "deep")
+
+
+func _spawn_resource(kind: String, region: String) -> void:
+	var p := Vector2.ZERO
+	for attempt in 40:
+		match region:
+			"near":
+				var a := rng.randf() * TAU
+				p = Vector2(cos(a), sin(a)) * rng.randf_range(8.0, 45.0)
+			"vents":
+				var a := rng.randf() * TAU
+				p = Terrain.VENT_CENTER + Vector2(cos(a), sin(a)) * rng.randf_range(6.0, 60.0)
+			"deep":
+				p = Vector2(rng.randf_range(-215, 215), rng.randf_range(-215, 215))
+				if Terrain.height_at(p.x, p.y) > -55.0:
+					continue
+			_:
+				p = Vector2(rng.randf_range(-200, 200), rng.randf_range(-200, 200))
+				if Terrain.height_at(p.x, p.y) < -120.0:
+					continue
+		if Terrain.normal_at(p.x, p.y).y > 0.55:
+			break
+	var n := ResourceNode.new()
+	n.setup(kind, rng.randi_range(0, 3), rng)
+	var h := Terrain.height_at(p.x, p.y)
+	n.position = Vector3(p.x, h + 0.1, p.y)
+	n.rotation.y = rng.randf() * TAU
+	n.set_meta("region", region)
+	_resource_root.add_child(n)
+
+
+func on_resource_harvested(node: ResourceNode) -> void:
+	var kind := node.kind
+	var region: String = node.get_meta("region", "any")
+	get_tree().create_timer(150.0).timeout.connect(func(): _spawn_resource(kind, region))
+
+
+func _spawn_wraiths() -> void:
+	var homes := [
+		[Vector3(55, -40, -95), 70.0],    # basalt slopes south of the shelf
+		[Vector3(130, -55, 70), 55.0],    # vent field
+		[Vector3(-70, -110, -160), 60.0], # trench
+	]
+	for i in homes.size():
+		var w := VentWraith.new()
+		w.name = "VentWraith%d" % i
+		w.setup(homes[i][0], 9000 + i, homes[i][1])
+		w.debug_log = args.has("log")
+		add_child(w)
+		wraiths.append(w)
+
+
+# ------------------------------------------------------------------ loop
+
+func _process(delta: float) -> void:
+	_t += delta
+	_frame += 1
+	_update_atmosphere(delta)
+	for i in vent_lights.size():
+		vent_lights[i].light_energy = 2.2 + sin(_t * 7.0 + i * 1.7) * 0.4 + sin(_t * 13.0 + i) * 0.25
+	if beacon_light:
+		beacon_light.light_energy = 2.5 if fmod(_t, 1.5) < 0.3 else 0.2
+	_check_test_exit()
+
+
+func _update_atmosphere(delta: float) -> void:
+	if player == null:
+		return
+	var cam_y := player.camera.global_position.y
+	var d := maxf(0.0, -cam_y)
+	var k := clampf(d / 180.0, 0.0, 1.0)
+	var shallow := Color(0.04, 0.3, 0.38)
+	var mid := Color(0.01, 0.1, 0.17)
+	var deep := Color(0.0, 0.012, 0.025)
+	var c := shallow.lerp(mid, k / 0.35) if k < 0.35 else mid.lerp(deep, (k - 0.35) / 0.65)
+	var density := lerpf(0.024, 0.05, k)
+	if cam_y > 0.0:
+		c = Color(0.55, 0.75, 0.9)
+		density = 0.0015
+	elif player.in_base:
+		density *= 0.6
+	env.background_color = c
+	env.fog_light_color = c
+	env.fog_density = lerpf(env.fog_density, density, 1.0 - exp(-4.0 * delta))
+	env.ambient_light_color = c.lightened(0.35)
+	env.ambient_light_energy = lerpf(0.6, 0.04, clampf(d / 140.0, 0.0, 1.0))
+	sun.light_energy = lerpf(1.3, 0.0, clampf(d / 110.0, 0.0, 1.0))
+
+
+func _on_player_died(cause: String) -> void:
+	hud.show_death(cause)
+	await get_tree().create_timer(5.0).timeout
+	var rp = base.respawn_point()
+	player.respawn(rp if rp != null else SPAWN)
+	hud.hide_death()
+	hud.message("You wake up, gasping. Half your materials were lost.", HUD.WARN)
+
+
+# ------------------------------------------------------------------ test hooks
+
+func _parse_args() -> void:
+	for a in OS.get_cmdline_user_args():
+		var s: String = a.trim_prefix("--")
+		var parts := s.split("=", true, 1)
+		args[parts[0]] = parts[1] if parts.size() > 1 else ""
+
+
+func _vec(s: String) -> Vector3:
+	var p := s.split(",")
+	return Vector3(float(p[0]), float(p[1]), float(p[2]))
+
+
+func _apply_test_args() -> void:
+	if args.has("give"):
+		for k in player.inventory:
+			player.inventory[k] = 50
+	if args.has("nohelp"):
+		hud.help_panel.visible = false
+	if args.has("noflash"):
+		player.flashlight_on = false
+		player.flashlight.visible = false
+	if args.has("testbase"):
+		var c0 := base.cell_for_ground(18.0, -12.0)
+		var r1 := base.add_module("room", c0)
+		base.add_module("corridor", c0 + Vector3i(1, 0, 0))
+		base.add_module("room", c0 + Vector3i(2, 0, 0))
+		base.add_hatch(r1, 1)
+		base.add_reinforcement(r1, 3)
+		var gp := base.cell_to_world(c0) + Vector3(-10, 0, 6)
+		base.add_generator("solar", Vector3(gp.x, Terrain.height_at(gp.x, gp.z), gp.z))
+		print("[Test] base cell %s  integrity %.2f  capacity %d  modules %d" % [c0, base.integrity, base.capacity(), base.modules.size()])
+		if args.has("inside"):
+			player.global_position = r1.global_position + Vector3(0, 1.0, 0)
+		else:
+			player.global_position = r1.global_position + Vector3(-14, 2.5, 4)
+	if args.has("pos"):
+		var pp := _vec(args["pos"])
+		pp.y = maxf(pp.y, Terrain.height_at(pp.x, pp.z) + 6.0)
+		player.global_position = pp
+	if args.has("look"):
+		var p := (args["look"] as String).split(",")
+		player.set_look(deg_to_rad(float(p[0])), deg_to_rad(float(p[1])))
+	if args.has("fish"):
+		var schools := find_children("*", "MultiMeshInstance3D", true, false).filter(func(n): return n is FishSchool)
+		print("[Test] fish schools: ", schools.size())
+		if not schools.is_empty():
+			var sc: MultiMeshInstance3D = schools[2]
+			var ft: float = sc.get("_t")
+			var fp: Vector3 = sc.anchor + Vector3(sin(ft) * 18.0, sin(ft * 1.7) * 2.0, sin(ft * 0.8 + 1.0) * 14.0)
+			player.global_position = fp + Vector3(0, 0.3, 3.5)
+			player.set_look(0.0, deg_to_rad(-4.0))
+	if args.has("near"):
+		# --near=<mesh name>: camera beside the nearest model of that kind
+		var best := Vector3.INF
+		for n in find_children("*", "GeometryInstance3D", true, false):
+			var cands: Array[Vector3] = []
+			if n is MeshInstance3D and n.mesh and n.mesh.resource_name == args["near"]:
+				cands.append(n.global_position)
+			elif n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh and n.multimesh.mesh.resource_name == args["near"]:
+				for i in mini(n.multimesh.instance_count, 200):
+					cands.append(n.global_transform * n.multimesh.get_instance_transform(i).origin)
+			for c in cands:
+				if c.distance_to(SPAWN) < best.distance_to(SPAWN):
+					best = c
+		if best != Vector3.INF:
+			player.global_position = best + Vector3(0, 1.8, 5.0)
+			player.set_look(0.0, deg_to_rad(-14.0))
+	if args.has("wraith"):
+		var w := wraiths[0]
+		w.global_position = player.global_position - player.camera.global_transform.basis.z * 14.0 + Vector3(2, 0, 0)
+		w.home = w.global_position
+		w.ram_cooldown = 0.0
+		w.waypoint = w.global_position
+	if args.has("gallery"):
+		# clean showroom of the Sculta-made models in front of the camera
+		var fwd := -player.global_transform.basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+		var c := player.global_position + fwd * 12.0
+		WorldDecor.clear_flora(AABB(c - Vector3(22, 60, 22), Vector3(44, 80, 44)))
+		for w in wraiths:
+			w.set_process(false)
+		wraiths[0].pose_showcase(c + Vector3(0, 2.5, 0) + right * 4.0, -right)
+		var g1 := c - right * 5.0 + fwd * 2.0
+		base.add_generator("thermal", Vector3(g1.x, Terrain.height_at(g1.x, g1.z), g1.z))
+		var g2 := c - right * 9.0 - fwd * 1.0
+		base.add_generator("solar", Vector3(g2.x, Terrain.height_at(g2.x, g2.z), g2.z))
+	if args.has("build"):
+		player.builder.set_active(true)
+		player.builder.selected = clampi(int(args["build"]) - 1, 0, Builder.PIECES.size() - 1)
+
+
+func _check_test_exit() -> void:
+	var frames := int(args.get("frames", "120"))
+	if args.has("shot") and _frame == frames:
+		var img := get_viewport().get_texture().get_image()
+		img.save_png(args["shot"])
+		print("[Test] screenshot saved: ", args["shot"])
+		_print_status()
+		get_tree().quit()
+	if args.has("quit") and _frame == int(args["quit"]):
+		_print_status()
+		get_tree().quit()
+
+
+func _print_status() -> void:
+	var states := []
+	for w in wraiths:
+		states.append("%s:%s@%.0fm" % [w.name, VentWraith.STATE_NAMES[w.state], w.global_position.distance_to(player.global_position)])
+	print("[Status] fps=%d pos=%s depth=%.1f hp=%.1f o2=%.1f stam=%.1f in_base=%s inv=%s" % [
+		Engine.get_frames_per_second(), player.global_position, player.get_depth(), player.health,
+		player.oxygen, player.stamina, player.in_base, player.inventory])
+	print("[Status] base modules=%d power=%.1f integrity=%.2f hull=%.0f state=%d" % [base.modules.size(), base.power, base.integrity, base.hull, base.state])
+	print("[Status] wraiths ", states)
+	print("[Status] vents=%d resources=%d" % [vents.size(), _resource_root.get_child_count()])

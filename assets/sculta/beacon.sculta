@@ -1,0 +1,13 @@
+# Emergency beacon buoy at the spawn point. Origin = waterline.
+float = cyl(0.75, 1.5, segs=24, at=(0,0,-0.3)) | bevel(outer_rim, 0.15, segs=3)
+  | mat("orange", color=(0.95,0.45,0.05), metallic=0.2, roughness=0.5)
+stripe = cyl(0.77, 0.25, segs=24, at=(0,0,-0.1))
+  | mat("white", color=(0.9,0.9,0.88), roughness=0.4)
+mast = cyl(0.08, 2.2, segs=10, at=(0,0,1.45))
+  | mat("metal", color=(0.6,0.63,0.66), metallic=0.7, roughness=0.4)
+cage = [torus(0.2, 0.025, segs=16, rings=6, at=(0,0,2.45+k*0.14)) for k in range(2)]
+  | mat("metal", color=(0.6,0.63,0.66), metallic=0.7, roughness=0.4)
+lamp = sphere(0.17, segs=14, rings=10, at=(0,0,2.55))
+  | mat("beacon_light", color=(1,0.1,0.05), emissive=(6,0.6,0.3))
+tether = cyl(0.05, 6.0, segs=6, at=(0,0,-4.0))
+  | mat("dark_metal", color=(0.18,0.2,0.22), metallic=0.7, roughness=0.5)

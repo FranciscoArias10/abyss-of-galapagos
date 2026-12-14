@@ -1,0 +1,273 @@
+class_name VentWraith
+extends Node3D
+## VENT WRAITH — an undescribed abyssal predator of the Galápagos rift.
+## A 14 m dragonfish-like body (one continuous hull modeled in Sculta), a split needle-toothed jaw and a
+## bioluminescent lure. Its photophores brighten as it hunts.
+##
+## AI states:
+##   PATROL   - roams its territory between random waypoints
+##   STALK    - circles the diver, tightening the orbit, lights pulsing
+##   ATTACK   - high-speed lunge with prediction; bites on contact
+##   RETREAT  - pulls away after a bite or a failed lunge, then re-stalks
+##   RAM_BASE - if the diver hides in a habitat nearby, rams the hull
+
+enum State { PATROL, STALK, ATTACK, RETREAT, RAM_BASE }
+const STATE_NAMES := ["PATROL", "STALK", "ATTACK", "RETREAT", "RAM_BASE"]
+const LURE_POS := Vector3(0.0, 1.67, -3.15)
+const SNOUT := 2.6
+const LOSE_RANGE := 75.0
+
+var state := State.PATROL
+var home := Vector3.ZERO
+var territory := 70.0
+var vel := Vector3.ZERO
+var waypoint := Vector3.ZERO
+var state_time := 0.0
+var stalk_duration := 6.0
+var orbit_dir := 1.0
+var bite_cooldown := 0.0
+var ram_cooldown := 10.0
+var debug_log := false
+
+var _body: MeshInstance3D
+var _swim_phase := 0.0
+var _turn := 0.0
+var _glow_col := Color(0.25, 0.9, 1.0)
+var _lure: OmniLight3D
+var _rng := RandomNumberGenerator.new()
+var _t := 0.0
+var _glow := 0.4
+var _los_timer := 0.0
+var _has_los := true
+
+
+func setup(home_pos: Vector3, seed_v: int, radius := 70.0) -> void:
+	home = home_pos
+	territory = radius
+	_rng.seed = seed_v
+	position = home_pos
+
+
+func _ready() -> void:
+	# One continuous body modeled in Sculta (assets/sculta/wraith.sculta);
+	# the creature shader bends it to swim. Fallback: old procedural head.
+	_body = MeshInstance3D.new()
+	_body.name = "Body"
+	_body.mesh = AssetFactory.get_mesh("wraith", func(): return AssetFactory.wraith_head())
+	add_child(_body)
+	_lure = OmniLight3D.new()
+	_lure.light_color = Color(0.2, 0.9, 1.0)
+	_lure.omni_range = 11.0
+	_lure.light_energy = 1.5
+	_lure.shadow_enabled = false
+	_lure.position = LURE_POS
+	add_child(_lure)
+	_swim_phase = _rng.randf() * TAU
+	_pick_waypoint()
+
+func _set_state(s: State) -> void:
+	if s == state:
+		return
+	if debug_log:
+		print("[Wraith %s] %s -> %s" % [name, STATE_NAMES[state], STATE_NAMES[s]])
+	state = s
+	state_time = 0.0
+	match s:
+		State.STALK:
+			stalk_duration = _rng.randf_range(5.0, 9.0)
+			orbit_dir = -1.0 if _rng.randf() < 0.5 else 1.0
+			if Game.instance and Game.instance.hud and _dist_to_player() < 45.0:
+				Game.instance.hud.message("Something is circling you...", HUD.DANGER)
+		State.PATROL:
+			_pick_waypoint()
+
+
+func _pick_waypoint() -> void:
+	for i in 10:
+		var p := home + Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)) * territory
+		var ground := Terrain.height_at(p.x, p.z)
+		if ground > -12.0:
+			continue
+		p.y = _rng.randf_range(ground + 4.0, minf(ground + 25.0, -8.0))
+		waypoint = p
+		return
+	waypoint = home
+
+
+func _dist_to_player() -> float:
+	if Game.instance == null or Game.instance.player == null:
+		return 1e9
+	return Game.instance.player.global_position.distance_to(global_position)
+
+
+func detect_range() -> float:
+	var pl := Game.instance.player
+	var r := 30.0
+	if pl.flashlight_on:
+		r += 14.0
+	if pl.sprinting:
+		r += 10.0
+	return r
+
+
+func _process(delta: float) -> void:
+	if Game.instance == null or Game.instance.player == null:
+		return
+	_t += delta
+	state_time += delta
+	bite_cooldown -= delta
+	ram_cooldown -= delta
+	var pl := Game.instance.player
+	var base := Game.instance.base
+	var to_player := pl.global_position - global_position
+	var dist := to_player.length()
+	_los_timer -= delta
+	if _los_timer <= 0.0 and dist < LOSE_RANGE:
+		_los_timer = 0.35
+		var q := PhysicsRayQueryParameters3D.create(global_position, pl.global_position, 1)
+		_has_los = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	var can_see := not pl.dead and not pl.in_base and dist < detect_range() and _has_los
+
+	var desired := Vector3.ZERO
+	var speed := 4.5
+	var turn := 1.6
+	match state:
+		State.PATROL:
+			if global_position.distance_to(waypoint) < 5.0 or state_time > 25.0:
+				_pick_waypoint()
+				state_time = 0.0
+			desired = (waypoint - global_position).normalized()
+			if can_see:
+				_set_state(State.STALK)
+			elif pl.in_base and ram_cooldown <= 0.0 and not base.modules.is_empty() and base.nearest_module_distance(global_position) < 45.0:
+				_set_state(State.RAM_BASE)
+		State.STALK:
+			if pl.dead or pl.in_base or dist > LOSE_RANGE:
+				_set_state(State.PATROL)
+			else:
+				var r := lerpf(22.0, 9.0, clampf(state_time / stalk_duration, 0.0, 1.0))
+				var flat := Vector3(to_player.x, 0, to_player.z)
+				if flat.length() < 0.1:
+					flat = Vector3.FORWARD
+				var tangent := flat.cross(Vector3.UP).normalized() * orbit_dir
+				var target := pl.global_position - flat.normalized() * r + tangent * 9.0 + Vector3(0, sin(_t * 0.7) * 2.5, 0)
+				desired = (target - global_position).normalized()
+				speed = 7.0
+				turn = 2.2
+				if state_time > stalk_duration:
+					_set_state(State.ATTACK)
+					if dist < 40.0:
+						Game.instance.hud.message("!!! WRAITH LUNGING !!!", HUD.DANGER)
+		State.ATTACK:
+			var target := pl.global_position + pl.velocity * 0.35
+			desired = (target - global_position).normalized()
+			speed = 17.0
+			turn = 3.5
+			if pl.global_position.distance_to(snout_position()) < 2.4 and bite_cooldown <= 0.0:
+				_bite(pl, to_player)
+			elif state_time > 5.0 or pl.in_base or pl.dead:
+				_set_state(State.RETREAT)
+		State.RETREAT:
+			desired = (-to_player.normalized() + Vector3(0, 0.25, 0)).normalized()
+			speed = 10.0
+			turn = 2.5
+			if state_time > 4.0:
+				_set_state(State.STALK if (dist < LOSE_RANGE and not pl.in_base and not pl.dead) else State.PATROL)
+		State.RAM_BASE:
+			var mod := base.nearest_module(global_position)
+			if mod == null or not pl.in_base:
+				_set_state(State.PATROL)
+			else:
+				var c := mod.global_position + Vector3(0, mod.height() * 0.5, 0)
+				desired = (c - global_position).normalized()
+				speed = 14.0
+				turn = 3.0
+				if global_position.distance_to(c) < mod.half() + 2.5:
+					base.damage_hull(12.0)
+					ram_cooldown = 22.0
+					_set_state(State.RETREAT)
+				elif state_time > 12.0:
+					ram_cooldown = 10.0
+					_set_state(State.PATROL)
+
+	# gentle heading weave (the body wave itself is done by the swim shader)
+	desired = desired.rotated(Vector3.UP, sin(_t * 1.3) * (0.12 if state != State.ATTACK else 0.04))
+	vel = vel.lerp(desired * speed, 1.0 - exp(-turn * delta))
+	var p := global_position + vel * delta
+	var ground := Terrain.height_at(p.x, p.z)
+	if p.y < ground + 2.5:
+		p.y = ground + 2.5
+		vel.y = maxf(vel.y, 0.0)
+	# keep the 14 m body (tail end) out of the seafloor too
+	var tail_p := p + global_transform.basis.z * 11.0
+	var tail_ground := Terrain.height_at(tail_p.x, tail_p.z)
+	if tail_p.y < tail_ground + 1.5:
+		p.y += (tail_ground + 1.5 - tail_p.y) * minf(1.0, 3.0 * delta)
+	if p.y > -4.0:
+		p.y = -4.0
+		vel.y = minf(vel.y, 0.0)
+	p.x = clampf(p.x, -225.0, 225.0)
+	p.z = clampf(p.z, -225.0, 225.0)
+	global_position = p
+	var old_fwd := -global_transform.basis.z
+	if vel.length() > 0.3:
+		var fwd := vel.normalized()
+		fwd.y = clampf(fwd.y, -0.8, 0.8)
+		var target_basis := Basis.looking_at(fwd.normalized(), Vector3.UP)
+		global_transform.basis = global_transform.basis.slerp(target_basis, 1.0 - exp(-4.0 * delta)).orthonormalized()
+	var new_fwd := -global_transform.basis.z
+	var yaw_rate := old_fwd.signed_angle_to(new_fwd, Vector3.UP) / maxf(delta, 0.001)
+	_turn = lerpf(_turn, clampf(yaw_rate * 0.35, -0.6, 0.6), 1.0 - exp(-4.0 * delta))
+	_update_body(delta)
+
+
+## Drives the swim shader: tail-beat frequency follows speed.
+func _update_body(delta: float) -> void:
+	var spd := vel.length()
+	_swim_phase = fmod(_swim_phase + delta * (1.6 + spd * 0.55), TAU * 1000.0)
+	_body.set_instance_shader_parameter("swim_phase", _swim_phase)
+	_body.set_instance_shader_parameter("swim_amount", clampf(0.45 + spd * 0.06, 0.45, 1.3))
+	_body.set_instance_shader_parameter("turn", _turn)
+	_update_glow(delta)
+
+
+## Test/showcase helper: freeze the AI and hold a mid-stroke pose.
+func pose_showcase(pos: Vector3, facing: Vector3) -> void:
+	set_process(false)
+	global_transform = Transform3D(Basis.looking_at(facing, Vector3.UP), pos)
+	_body.set_instance_shader_parameter("swim_phase", 1.2)
+	_body.set_instance_shader_parameter("swim_amount", 1.0)
+	_body.set_instance_shader_parameter("turn", 0.15)
+	_body.set_instance_shader_parameter("glow", 2.5)
+
+
+func snout_position() -> Vector3:
+	return global_position - global_transform.basis.z * SNOUT
+
+
+func _bite(pl: Player, to_player: Vector3) -> void:
+	bite_cooldown = 2.5
+	pl.take_damage(28.0, "Devoured by a Vent Wraith")
+	pl.velocity += to_player.normalized() * 10.0
+	if Game.instance.hud:
+		Game.instance.hud.message("The Vent Wraith bites you!", HUD.DANGER)
+	_set_state(State.RETREAT)
+
+
+func _update_glow(delta: float) -> void:
+	var target := 0.6
+	var col := Color(0.25, 0.9, 1.0)
+	match state:
+		State.STALK:
+			target = 1.6 + sin(_t * 5.0) * 1.0
+		State.ATTACK, State.RAM_BASE:
+			target = 4.5
+			col = Color(1.0, 0.22, 0.08)
+		State.RETREAT:
+			target = 0.9
+	_glow = lerpf(_glow, target, 1.0 - exp(-5.0 * delta))
+	_glow_col = _glow_col.lerp(col, 1.0 - exp(-4.0 * delta))
+	_body.set_instance_shader_parameter("glow", _glow)
+	_body.set_instance_shader_parameter("glow_color", _glow_col)
+	_lure.light_color = _glow_col
+	_lure.light_energy = 0.6 + _glow * 0.7

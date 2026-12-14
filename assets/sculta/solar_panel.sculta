@@ -1,0 +1,16 @@
+# Solar panel for the habitat (Sculta, Z-up, metres). Origin = base on the seafloor.
+# Sculta +Y becomes Godot -Z (forward) after glTF export.
+base = cyl(0.5, 0.25, segs=16, at=(0,0,0.125))
+  | bevel(top_rim, 0.06, segs=2)
+  | mat("dark_metal", color=(0.18,0.2,0.22), metallic=0.7, roughness=0.5)
+pole = cyl(0.12, 2.0, segs=12, at=(0,0,1.1))
+  | add(sphere(0.2, segs=12, at=(0,0,2.1)))
+  | mat("metal", color=(0.6,0.63,0.66), metallic=0.7, roughness=0.4)
+frame = box(2.8, 2.0, 0.1)
+  | cut(box(2.6, 1.8, 0.2))
+  | add(box(0.08, 1.9, 0.08, at=(0,0,-0.06)))
+  | rot(20,0,0) | move(0,0,2.2)
+  | mat("orange", color=(0.95,0.45,0.05), metallic=0.2, roughness=0.5)
+cells = box(2.6, 1.8, 0.06)
+  | rot(20,0,0) | move(0,0,2.2)
+  | mat("solar", color=(0.05,0.08,0.25), metallic=0.6, roughness=0.15, emissive=(0.02,0.04,0.15))
