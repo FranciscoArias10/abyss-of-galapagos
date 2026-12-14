@@ -1,45 +1,125 @@
-// Marine plants / soft corals. Albedo = uniform * vertex colour.
-// Sway grows with height; blades (UV.x = 0..1 along the blade) flutter.
-// Thin tissue lets light through from behind (translucency).
+// Organic reef flora, corals, sponges, anemones and kelp.
+// Supports baked PBR maps (albedo, normal, roughness + AO), per-colony tint
+// variation, shadow-aware sunlight caustics, translucency/backlight, selective
+// vertex-alpha emission (anemone cores / kelp bladders), diver parting, and a
+// hydrodynamic water-surface ceiling that bends tall fronds horizontally under
+// the waves so plants never poke out into the air.
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley;
+render_mode cull_disabled, diffuse_lambert;
 
 uniform vec4 albedo : source_color = vec4(1.0);
+uniform vec4 albedo_alt : source_color = vec4(1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rough_ao_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float use_textures = 0.0;
+uniform float uv_scale = 1.0;
+uniform float normal_scale = 1.0;
 uniform float sway = 0.4;
 uniform float flutter = 0.0;
 uniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_strength = 0.0;
-uniform float roughness = 0.6;
-uniform float translucency = 0.0;
+uniform float emission_from_alpha = 0.0;   // 1.0 = mask emission by vertex COLOR.a
+uniform float roughness = 0.65;
+uniform float translucency = 0.25;
 uniform float sheen = 0.25;
+uniform float brightness = 1.38;
+uniform float caustic_strength = 1.85;
+uniform float water_ceiling = -0.35;       // fronds bend flat below this world Y
 
 global uniform vec3 player_pos;
 global uniform vec3 water_current;
+global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
+
+varying vec3 wp;
+varying vec3 wn;
+varying float caus;
+varying float colony_var;
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float caustic_at(vec2 p, float t) {
+	float a = texture(caustics_tex, p / 7.0 + vec2(0.031, 0.017) * t).r;
+	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 9.0 - vec2(0.019, 0.027) * t).r;
+	return min(a, b) * 2.6 + a * b * 1.5;
+}
 
 void vertex() {
-	vec3 wp = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 origin_w = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	colony_var = hash12(origin_w.xz * 0.37);
 	float h = max(VERTEX.y, 0.0);
-	float ph = TIME * 1.1 + wp.x * 0.15 + wp.z * 0.1;
-	VERTEX.x += (sin(ph + h * 0.3) * sway * h * 0.06);
-	VERTEX.z += (cos(TIME * 0.8 + wp.z * 0.13 + h * 0.25) * sway * h * 0.04);
-	VERTEX += NORMAL * sin(TIME * 3.2 + UV.x * 9.0 + h * 1.7 + wp.x) * flutter * UV.x * 0.05;
-	// world-space push: lean with the current, part around the diver
+	float flex = mix(UV.x, UV2.x, step(0.001, UV2.x + UV2.y));
+
+	// organic wave sway + blade/tentacle edge flutter
+	float ph = TIME * 1.15 + origin_w.x * 0.17 + origin_w.z * 0.13;
+	VERTEX.x += sin(ph + h * 0.38) * sway * h * 0.065;
+	VERTEX.z += cos(TIME * 0.85 + origin_w.z * 0.15 + h * 0.31) * sway * h * 0.045;
+	VERTEX += NORMAL * sin(TIME * 2.9 + flex * 7.5 + h * 1.8 + origin_w.x) * flutter * flex * 0.045;
+
+	// world-space push: lean with ocean current & part around the diver
 	vec3 vw = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec3 push = vec3(water_current.x, 0.0, water_current.z) * sway * min(h, 8.0) * 0.12;
+	vec3 cur_h = vec3(water_current.x, 0.0, water_current.z);
+	vec3 push = cur_h * sway * min(h, 7.0) * 0.14;
 	vec3 d = vw - player_pos;
 	float dist = length(d);
-	float near = 1.0 - smoothstep(0.5, 2.2, dist);
-	push += normalize(d + vec3(0.0001)) * vec3(1.0, 0.3, 1.0) * near * 0.9 * sway * clamp(h * 0.6, 0.0, 1.0);
+	float near = 1.0 - smoothstep(0.45, 2.3, dist);
+	push += normalize(d + vec3(0.0001)) * vec3(1.0, 0.25, 1.0) * near * 0.95 * sway * clamp(h * 0.65, 0.0, 1.0);
+
+	// hydrodynamic surface ceiling: fronds approaching the water surface arch
+	// horizontally with the current so no plant ever protrudes into open air
+	vec3 vw_after = vw + push;
+	if (vw_after.y > water_ceiling) {
+		float over = vw_after.y - water_ceiling;
+		vec3 drift_dir = length(cur_h) > 0.02 ? normalize(cur_h) : normalize(vec3(cos(origin_w.x), 0.0, sin(origin_w.z)) + vec3(0.01, 0.0, 0.0));
+		push.y -= over * 0.96;
+		push.xz += drift_dir.xz * over * 0.85;
+	}
+
 	VERTEX += inverse(mat3(MODEL_MATRIX)) * push;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
-	vec3 c = albedo.rgb * COLOR.rgb;
+	vec2 uv = UV * uv_scale;
+	vec3 tint = mix(albedo.rgb, albedo_alt.rgb, colony_var);
+	vec3 tex_alb = use_textures > 0.5 ? texture(albedo_tex, uv).rgb : vec3(1.0);
+	vec3 rao = use_textures > 0.5 ? texture(rough_ao_tex, uv).rgb : vec3(roughness, 1.0, 0.0);
+
+	vec3 c = tint * tex_alb * COLOR.rgb * brightness;
 	ALBEDO = c;
-	ROUGHNESS = roughness;
-	SPECULAR = 0.3;
+	ROUGHNESS = use_textures > 0.5 ? clamp(rao.r * (0.55 + roughness * 0.6), 0.18, 0.98) : roughness;
+	AO = mix(1.0, mix(0.45, 1.0, rao.g), use_textures);
+	AO_LIGHT_AFFECT = 0.45;
+	SPECULAR = 0.32;
 	RIM = sheen;
 	RIM_TINT = 0.5;
 	BACKLIGHT = c * translucency;
-	EMISSION = emission_color.rgb * emission_strength;
+
+	if (use_textures > 0.5 && normal_scale > 0.01) {
+		NORMAL_MAP = texture(normal_tex, uv).rgb;
+		NORMAL_MAP_DEPTH = normal_scale;
+	}
+
+	float em_mask = mix(1.0, COLOR.a, emission_from_alpha);
+	EMISSION = emission_color.rgb * emission_strength * em_mask;
+
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float depth_fade = exp(-max(-wp.y, 0.0) / 22.0) * (1.0 - smoothstep(-0.35, 0.1, wp.y));
+	caus = caustic_at(wp.xz, TIME) * depth_fade * (1.0 - smoothstep(28.0, 68.0, dist)) * smoothstep(-0.2, 0.7, wn.y);
+}
+
+void light() {
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
+	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost;
+	// translucent sunlit tissue glow from behind
+	float back = clamp(dot(-NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += back * ATTENUATION * LIGHT_COLOR * (BACKLIGHT * 0.65 / PI) * boost;
+	vec3 hv = normalize(LIGHT + VIEW);
+	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 22.0) * ndl * ATTENUATION * LIGHT_COLOR * (0.045 * (1.0 - ROUGHNESS * 0.6));
 }

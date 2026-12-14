@@ -75,15 +75,15 @@ void fragment() {
 	float crust = bh.b * coralline * (1.0 - smoothstep(-1.5, -0.3, wp.y));   // only under water
 	vec3 bas = ba / ROCK_MEAN;
 	col *= mix(vec3(1.0), clamp(bas, 0.0, 3.0), 0.8 * (1.0 - bh.b));
-	col = mix(col, vec3(0.42, 0.24, 0.29) * mix(0.8, 1.15, g), crust * 0.85);
+	col = mix(col, vec3(0.52, 0.25, 0.34) * mix(0.8, 1.18, g), crust * 0.92);
 	// rusty / greenish alteration streaks
 	col = mix(col, col * vec3(1.5, 1.05, 0.75), smoothstep(0.6, 0.85, tri_tex(macro, wp + 3.0, w, 0.21)) * 0.6);
-	// turf algae on sunlit upper faces in shallow water (patchy, fuzzy)
-	float up = smoothstep(0.45, 0.85, nw.y + (g - 0.5) * 0.35);
-	float shallow = 1.0 - smoothstep(25.0, 55.0, -wp.y);
-	float patch = smoothstep(0.35, 0.65, tri_tex(macro, wp + 11.0, w, 0.16) + (g - 0.5) * 0.4);
-	float alg = smoothstep(0.25, 0.75, wn.y) * shallow * patch * algae;
-	vec3 alg_col = mix(algae_color.rgb, algae_color.rgb * vec3(1.35, 1.1, 0.7), tri_tex(grain, wp, w, 3.1));
+	// turf algae on sunlit upper faces in shallow water (patchy, lush golden-olive)
+	float up = smoothstep(0.42, 0.85, nw.y + (g - 0.5) * 0.35);
+	float shallow = 1.0 - smoothstep(22.0, 52.0, -wp.y);
+	float patch = smoothstep(0.30, 0.62, tri_tex(macro, wp + 11.0, w, 0.16) + (g - 0.5) * 0.4);
+	float alg = smoothstep(0.20, 0.72, wn.y) * shallow * patch * algae;
+	vec3 alg_col = mix(algae_color.rgb * 1.15, algae_color.rgb * vec3(1.65, 1.32, 0.65), tri_tex(grain, wp, w, 3.1));
 	col = mix(col, alg_col * mix(0.7, 1.15, g), alg);
 	// sediment on upward faces, broken up by noise
 	float d = up * dust * smoothstep(0.3, 0.6, mott + 0.15) * (1.0 - alg * 0.7);

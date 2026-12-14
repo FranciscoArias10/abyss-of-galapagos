@@ -180,8 +180,8 @@ Fuentes principales:
 | | Babosas de mar / nudibranquios | *Tambja*, *Flabellina*, *Hypselodoris* spp. | colores vivos |
 | | Gorgonias / abanicos de mar ✅ | *Pacifigorgia*, *Muricea*, *Leptogorgia* spp. | abanicos naranja, rojo, púrpura en paredes |
 | | Corales negros | *Antipathes galapagensis* | ramas verdes/negras en paredes profundas |
-| | Coral cerebro / de piedra | *Pavona clavus*, *Porites lobata*, *Pocillopora* spp. | arrecifes pequeños (Darwin, Wolf, Floreana) |
-| | Coral copa naranja | *Tubastraea coccinea* | flores naranjas en techos de cuevas |
+| | Coral cerebro / de piedra ✅ | *Pavona clavus*, *Porites lobata*, *Pocillopora* spp. | arrecifes y afloramientos rocosos colonizados (`brain_coral`, `table_coral`, `branch_coral`) |
+| | Coral copa naranja ✅ | *Tubastraea coccinea* | rosetas con centro cálido dorado en arrecifes someros (`anemone_sun`) |
 | | Anémonas ✅ (ficción: brillo bioluminiscente) | *Antiparactis*, *Bunodactis* spp. | |
 | | Esponjas tubulares ✅ | varias | |
 | | Percebes y conchas | *Megabalanus*, *Spondylus* spp. | rocas expuestas |

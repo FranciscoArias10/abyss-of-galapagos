@@ -43,7 +43,7 @@ Hero models are written in Sculta (https://github.com/wrong-nebula/sculta), a Ru
 - Rendering: soft shadows (sun, flora, fish, interior), SSAO, and volumetric fog for god rays and flashlight beams.
 - Seafloor (`shaders/seafloor.gdshader`): sand with wave ripples, mixed coral and volcanic grains, tonal variation, and basalt with triplanar relief on slopes. Sunlight caustics are computed inside `light()`, so they respect shadows and fade with depth.
 - Rocks (`shaders/rock.gdshader`): smooth noise-displaced boulders, vesicular basalt, and sediment on the upper faces.
-- Flora (`shaders/flora.gdshader`): giant kelp with stipe, holdfast, gas bladders and ruffled translucent blades (3 variants), and gorgonian fans with tapered branches. Procedural meshes get automatic LODs (`AssetFactory.with_lods`).
+- Flora & living reefs (`tools/blender/make_reef.py`, `shaders/flora.gdshader`, `scripts/world_decor.gd`): 16 sculpted PBR reef models (tiered table corals, brain corals, branching *Pocillopora*, porous sea sponges, reticulated gorgonians, golden-olive seagrass carpets, multi-stipe kelp clumps and glowing reef/abyssal anemones) backed by baked albedo/normal/roughness+AO maps, shadow-aware sunlight caustics, diver parting, and a hydrodynamic surface ceiling + depth clamp so plants never protrude above the water. Submerged boulders are colonized into multi-rock reef outcrops surrounded by seagrass meadows and clustered underwater kelp groves.
 - To view the models in-game: `.\tools\run.ps1 --gallery '--pos=10,-12,30' '--look=0,-12' --nohelp`
 
 ### Procedural assets

@@ -246,7 +246,10 @@ static func shared(id: String) -> Material:
 	var m: Material
 	match id:
 		"basalt": m = rock_material(Color(0.085, 0.08, 0.08), 0.75)
-		"basalt_col": m = rock_material(Color(0.11, 0.1, 0.1), 0.55, 0.6)
+		"basalt_col":
+			var bc := rock_material(Color(0.09, 0.09, 0.10), 0.45, 0.6, 0.45)
+			bc.set_shader_parameter("coralline", 0.22)
+			m = bc
 		"ash_rock": m = rock_material(Color(0.26, 0.23, 0.21), 0.6)
 		"vent_rock": m = rock_material(Color(0.2, 0.11, 0.06), 0.15, 0.9, 0.0)
 		"vent_glow": m = mat(Color(0.3, 0.08, 0.0), 0.6, 0.0, Color(1.0, 0.35, 0.05), 4.0)
@@ -276,11 +279,59 @@ static func sway_material(color: Color, sway := 0.4, emission := Color(0, 0, 0),
 	var m := ShaderMaterial.new()
 	m.shader = _sway_shader
 	m.set_shader_parameter("albedo", color)
+	m.set_shader_parameter("albedo_alt", color)
+	m.set_shader_parameter("use_textures", 0.0)
 	m.set_shader_parameter("sway", sway)
 	m.set_shader_parameter("emission_color", emission)
 	m.set_shader_parameter("emission_strength", strength)
 	m.set_shader_parameter("translucency", translucency)
 	m.set_shader_parameter("flutter", flutter)
+	return m
+
+
+## Loads a sculpted reef GLB from res://assets/reef/<id>.glb with automatic LODs.
+static func reef_mesh(id: String) -> Mesh:
+	var key := "reef:" + id
+	if _cache.has(key):
+		return _cache[key]
+	var path := "res://assets/reef/%s.glb" % id
+	var mesh: Mesh = null
+	if ResourceLoader.exists(path):
+		var am := mesh_from_scene(load(path), id)
+		if am != null:
+			mesh = with_lods(am)
+			mesh.resource_name = id
+	_cache[key] = mesh
+	return mesh
+
+
+## PBR reef flora / coral / sponge material backed by Blender-baked maps in
+## res://assets/textures/reef/<tex_id>_{albedo,normal,rough_ao}.png.
+static func reef_material(tex_id: String, color: Color, color_alt: Color, sway := 0.12, flutter := 0.0,
+		rough := 0.65, translucency := 0.15, normal_scale := 1.0, uv_scale := 1.0,
+		emission := Color(0, 0, 0), emission_strength := 0.0, emission_from_alpha := false,
+		sheen := 0.25) -> ShaderMaterial:
+	if _sway_shader == null:
+		_sway_shader = load("res://shaders/flora.gdshader")
+	var m := ShaderMaterial.new()
+	m.shader = _sway_shader
+	var base := "res://assets/textures/reef/" + tex_id
+	m.set_shader_parameter("albedo_tex", load(base + "_albedo.png"))
+	m.set_shader_parameter("normal_tex", load(base + "_normal.png"))
+	m.set_shader_parameter("rough_ao_tex", load(base + "_rough_ao.png"))
+	m.set_shader_parameter("use_textures", 1.0)
+	m.set_shader_parameter("albedo", color)
+	m.set_shader_parameter("albedo_alt", color_alt)
+	m.set_shader_parameter("uv_scale", uv_scale)
+	m.set_shader_parameter("normal_scale", normal_scale)
+	m.set_shader_parameter("sway", sway)
+	m.set_shader_parameter("flutter", flutter)
+	m.set_shader_parameter("roughness", rough)
+	m.set_shader_parameter("translucency", translucency)
+	m.set_shader_parameter("sheen", sheen)
+	m.set_shader_parameter("emission_color", emission)
+	m.set_shader_parameter("emission_strength", emission_strength)
+	m.set_shader_parameter("emission_from_alpha", 1.0 if emission_from_alpha else 0.0)
 	return m
 
 static func soft_dot_texture() -> Texture2D:

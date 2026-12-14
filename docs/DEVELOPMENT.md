@@ -190,6 +190,11 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `DiverCharacter.LOOPS`. Después usarla en `DiverBody._process`.
 - `make_seafloor.py`: texturas del fondo (arena con ~170k granos renderizados,
   basalto con ruido) → `assets/textures/seafloor/`.
+- `make_reef.py`: esculpe 16 modelos orgánicos de arrecife (corales cerebro,
+  corales plato escalonados, corales ramificados *Pocillopora*, esponjas
+  porosas, gorgonias reticuladas, praderas marinas, matas multi-tallo de kelp
+  y anémonas/corales copa con núcleo brillante) → `assets/reef/*.glb` y 6 sets
+  de texturas PBR (albedo, normal, roughness+AO) → `assets/textures/reef/`.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - Trucos: usar rutas absolutas (`os.path.abspath`) para las salidas; el

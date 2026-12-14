@@ -96,17 +96,38 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 	var o := Vector2(key.x * size, key.y * size)
 	var rp := func() -> Vector2: return o + Vector2(rng.randf() * size, rng.randf() * size)
 	var m := _chunk_meshes()
-	# boulders (also on the islands: lava blocks)
-	for i in _count(rng, 150):
+	# boulders & living reef outcrops (on islands: lava blocks; submerged: multi-rock coral outcrops)
+	var reef_rocks: Array = []   # [Vector3 pos, float radius, float top_h]
+	for i in _count(rng, 300):
 		var p: Vector2 = rp.call()
-		if p.length() < 12.0:
+		if p.length() < 9.0:
 			continue
 		var v := rng.randi() % 10
-		var s := rng.randf_range(0.8, 4.5)
+		var s := rng.randf_range(1.1, 5.2)
+		var sy := s * rng.randf_range(0.65, 1.35)
 		var h := Terrain.height_at(p.x, p.y)
-		var b := Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, 0)).scaled(Vector3(s, s * rng.randf_range(0.6, 1.2), s))
-		_static_mesh(chunk, m["rock_%d" % v], Vector3(p.x, h + s * 0.1, p.y), b)
-		add_obstacle(p.x, p.y, s * 1.35)
+		var b := Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, 0)).scaled(Vector3(s, sy, s))
+		var rpos := Vector3(p.x, h + s * 0.08, p.y)
+		_static_mesh(chunk, m["rock_%d" % v], rpos, b)
+		add_obstacle(p.x, p.y, s * 1.15)
+		if h < -1.8 and h > -60.0:
+			reef_rocks.append([rpos, s, sy])
+			# cluster 1-2 smaller companion rocks beside large submerged boulders to form natural reef ledges
+			if s > 2.2:
+				for _sub in rng.randi_range(1, 2):
+					var sa := rng.randf() * TAU
+					var sd := s * rng.randf_range(0.75, 1.25)
+					var sx := p.x + cos(sa) * sd
+					var sz := p.y + sin(sa) * sd
+					var sh := Terrain.height_at(sx, sz)
+					if sh < -1.6:
+						var ss := s * rng.randf_range(0.45, 0.72)
+						var ssy := ss * rng.randf_range(0.6, 1.15)
+						var sb := Basis.from_euler(Vector3(rng.randf_range(-0.35, 0.35), rng.randf() * TAU, 0)).scaled(Vector3(ss, ssy, ss))
+						var srpos := Vector3(sx, sh + ss * 0.06, sz)
+						_static_mesh(chunk, m["rock_%d" % (rng.randi() % 10)], srpos, sb)
+						add_obstacle(sx, sz, ss * 1.1)
+						reef_rocks.append([srpos, ss, ssy])
 	# columnar basalt
 	for i in _count(rng, 55):
 		var p: Vector2 = rp.call()
@@ -115,18 +136,58 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 		var v := rng.randi() % 8
 		var s := rng.randf_range(0.8, 1.8)
 		var h := Terrain.height_at(p.x, p.y)
-		if h > -4.0 - 7.0 * s:   # submerged only (they are sea-floor formations)
+		if h > -4.5 - 7.0 * s:   # submerged only (they are sea-floor formations)
 			continue
 		_static_mesh(chunk, m["basalt_%d" % v], Vector3(p.x, h, p.y), Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), false)
 		add_obstacle(p.x, p.y, 4.4 * s)
-	# flora
-	for kind: Array in m["flora"]:
-		_scatter(chunk, kind[0], kind[1], _count(rng, kind[2]), rng, rp, kind[3], kind[4], kind[5], kind[6])
+	# living reef ecosystems: rock-colonizing corals/sponges/fans, seagrass carpets,
+	# depth-clamped kelp groves (never protruding into air), and deep bioluminescent flora
+	_populate_reef_flora(chunk, m, rng, rp, reef_rocks)
 
 
 static func _count(rng: RandomNumberGenerator, old_total: int) -> int:
 	var c := old_total * DENSITY
 	return int(c) + (1 if rng.randf() < c - int(c) else 0)
+
+
+## Smooth deterministic patch field in [-1, 1] for grouping seagrass, corals and kelp groves.
+static func _patch_field(x: float, z: float, scale := 0.045, off := 0.0) -> float:
+	var a := sin(x * scale + off) * cos(z * scale * 0.87 - off * 0.7)
+	var b := sin((x * 0.73 - z * 0.68) * scale * 2.15 + off * 1.9) * 0.55
+	var c := cos((x * 0.52 + z * 0.85) * scale * 4.1 - off * 1.3) * 0.25
+	return clampf(a + b + c, -1.0, 1.0)
+
+
+## Aligns an object's local +Y partially toward terrain normal `n` with random yaw and scale.
+static func _aligned_basis(n: Vector3, yaw: float, scl: Vector3, align := 0.65) -> Basis:
+	var up := Vector3.UP.lerp(n.normalized(), align).normalized()
+	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var right := fwd.cross(up)
+	if right.length_squared() < 0.001:
+		right = Vector3.RIGHT
+	right = right.normalized()
+	fwd = up.cross(right).normalized()
+	return Basis(right, up, -fwd).scaled(scl)
+
+
+static func _emit_multimesh(parent: Node3D, mesh: Mesh, mat: Material, list: Array, vis_end := 95.0, shadows := true) -> void:
+	if list.is_empty() or mesh == null:
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = list.size()
+	for i in list.size():
+		mm.set_instance_transform(i, list[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	if mat != null:
+		mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = vis_end
+	parent.add_child(mmi)
+	flora.append(mmi)
+	mmi.tree_exiting.connect(func(): flora.erase(mmi))
 
 
 static var _meshes := {}
@@ -139,66 +200,285 @@ static func _chunk_meshes() -> Dictionary:
 		_meshes["rock_%d" % v] = AssetFactory.get_mesh("rock_%d" % v, func(): return AssetFactory.rock_mesh(100 + v, 1.0, 0.7, 0.5))
 	for v in 8:
 		_meshes["basalt_%d" % v] = AssetFactory.get_mesh("basalt_columns_%d" % v, func(): return AssetFactory.basalt_columns(200 + v))
-	var fl := []
-	# Giant kelp: olive-brown, translucent blades buoyed by gas bladders
-	var kelp_mat := AssetFactory.sway_material(Color(0.6, 0.52, 0.4), 0.5, Color(0, 0, 0), 0.0, 0.9, 1.0)
-	for v in 3:
-		var kelp := AssetFactory.get_mesh("kelp_%d" % v, func(): return AssetFactory.kelp_mesh(31 + v))
-		fl.append([kelp, kelp_mat, 260, func(x, z, h): return h > -42.0 and h < -11.0 and Vector2(x, z).length() > 6.0 and _flat_enough(x, z), 0.65, 1.3, 0.2])
-	# Sea fans (gorgonians) - orange, red, purple
-	var fan_cols := [Color(0.85, 0.3, 0.08), Color(0.7, 0.08, 0.12), Color(0.45, 0.15, 0.55)]
-	for i in 3:
-		var fan := AssetFactory.get_mesh("sea_fan_%d" % i, func(): return AssetFactory.sea_fan(400 + i))
-		fl.append([fan, AssetFactory.sway_material(fan_cols[i], 0.25, Color(0, 0, 0), 0.0, 0.5), 130, func(x, z, h): return h > -90.0 and h < -12.0, 0.8, 2.2, 0.1])
-	# Tube sponges - yellow / orange
-	var sp_cols := [Color(0.9, 0.7, 0.1), Color(0.85, 0.35, 0.1)]
-	for i in 2:
-		var sp := AssetFactory.get_mesh("sponge_%d" % i, func(): return AssetFactory.tube_sponge(500 + i))
-		fl.append([sp, AssetFactory.sway_material(sp_cols[i], 0.05, Color(0, 0, 0), 0.0, 0.2), 220, func(x, z, h): return h > -70.0 and h < -3.0 and _flat_enough(x, z, 0.7), 0.8, 1.8, 0.1])
-	# Bioluminescent anemones in the deep and near the vents
-	var an := AssetFactory.get_mesh("anemone", func(): return AssetFactory.glow_anemone(600))
-	fl.append([an, null, 300, func(x, z, h): return h < -60.0 or (h < -5.0 and Terrain.vent_factor(x, z) > 0.4), 0.8, 2.0, 0.0])
-	# Purple abyssal crystal growths in the deep
-	var cr := AssetFactory.get_mesh("deep_crystal", func(): return AssetFactory.crystal_cluster(700, AssetFactory.shared("deep_crystal"), 1.6))
-	fl.append([cr, null, 180, func(x, z, h): return h < -80.0, 0.8, 2.5, 0.3])
-	_meshes["flora"] = fl
+
+	# Sculpted PBR reef assets built by tools/blender/make_reef.py
+	for base_id in ["brain_coral", "table_coral", "branch_coral", "sponge", "sea_fan", "sea_grass", "kelp", "anemone"]:
+		for v in 2:
+			var id := "%s_%d" % [base_id, v]
+			_meshes[id] = AssetFactory.reef_mesh(id)
+	_meshes["deep_crystal"] = AssetFactory.get_mesh("deep_crystal", func(): return AssetFactory.crystal_cluster(700, AssetFactory.shared("deep_crystal"), 1.6))
+
+	# Curated Galápagos + Subnautica-inspired PBR materials (each blends between two natural colony hues)
+	_meshes["mats"] = {
+		# Brain / boulder corals (Pavona / Porites): warm ochre-terracotta & reef olive-gold
+		"brain_warm": AssetFactory.reef_material("coral_brain", Color(0.92, 0.56, 0.30), Color(0.82, 0.68, 0.34), 0.0, 0.0, 0.76, 0.06, 1.15, 1.2),
+		"brain_mauve": AssetFactory.reef_material("coral_brain", Color(0.68, 0.42, 0.56), Color(0.54, 0.58, 0.38), 0.0, 0.0, 0.78, 0.06, 1.15, 1.2),
+		# Tiered table / plate corals (Montipora / Pavona): coral-rose & terracotta-amber with pale living rims
+		"table_coral": AssetFactory.reef_material("coral_plate", Color(0.86, 0.38, 0.34), Color(0.90, 0.58, 0.28), 0.02, 0.0, 0.72, 0.14, 1.05, 1.0),
+		"table_plum": AssetFactory.reef_material("coral_plate", Color(0.60, 0.32, 0.58), Color(0.36, 0.56, 0.58), 0.02, 0.0, 0.72, 0.14, 1.05, 1.0),
+		# Branching cauliflower coral (Pocillopora): sunlit cream-peach & coral-pink clusters
+		"branch_warm": AssetFactory.reef_material("coral_plate", Color(0.94, 0.66, 0.48), Color(0.88, 0.78, 0.52), 0.03, 0.0, 0.74, 0.12, 0.95, 1.6),
+		"branch_rose": AssetFactory.reef_material("coral_plate", Color(0.84, 0.36, 0.44), Color(0.64, 0.42, 0.68), 0.03, 0.0, 0.74, 0.12, 0.95, 1.6),
+		# Organic porous sea sponges (replaces flat cylinders): ochre-rust & deep plum-burgundy
+		"sponge_ochre": AssetFactory.reef_material("sponge", Color(0.86, 0.54, 0.22), Color(0.76, 0.36, 0.20), 0.06, 0.0, 0.85, 0.08, 1.25, 1.1),
+		"sponge_plum": AssetFactory.reef_material("sponge", Color(0.56, 0.24, 0.42), Color(0.74, 0.44, 0.30), 0.06, 0.0, 0.85, 0.08, 1.25, 1.1),
+		# Reticulated gorgonian sea fans (Pacifigorgia): crimson-red, fiery orange, royal purple
+		"fan_red": AssetFactory.reef_material("gorgonian", Color(0.86, 0.20, 0.14), Color(0.94, 0.42, 0.14), 0.28, 0.35, 0.68, 0.45, 0.9, 1.5),
+		"fan_purple": AssetFactory.reef_material("gorgonian", Color(0.58, 0.20, 0.62), Color(0.76, 0.24, 0.42), 0.28, 0.35, 0.68, 0.45, 0.9, 1.5),
+		# Seagrass / Sargassum reef carpets: sunlit golden-amber & lush olive-emerald (Subnautica look!)
+		"grass_gold": AssetFactory.reef_material("kelp", Color(0.94, 0.74, 0.26), Color(0.58, 0.70, 0.24), 0.45, 0.95, 0.42, 0.85, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
+		"grass_olive": AssetFactory.reef_material("kelp", Color(0.42, 0.62, 0.26), Color(0.74, 0.66, 0.24), 0.45, 0.95, 0.44, 0.80, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
+		# Multi-stipe underwater kelp forest clumps: warm olive-amber translucent blades + subtle golden bladders
+		"kelp": AssetFactory.reef_material("kelp", Color(0.68, 0.60, 0.28), Color(0.46, 0.56, 0.24), 0.55, 1.05, 0.38, 0.95, 0.85, 1.0, Color(1.0, 0.76, 0.20), 1.4, true, 0.35),
+		# Shallow reef anemones / cup corals (Tubastraea): teal-coral flesh + warm glowing golden heart
+		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.64, 0.62), Color(0.76, 0.38, 0.34), 0.24, 0.65, 0.40, 0.45, 0.85, 1.0, Color(1.0, 0.74, 0.14), 2.4, true, 0.4),
+		# Deep / vent bioluminescent anemones: dark indigo flesh + bright cyan-teal bioluminescence
+		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.20, 0.26, 0.40), Color(0.32, 0.20, 0.42), 0.24, 0.65, 0.38, 0.40, 0.85, 1.0, Color(0.14, 0.96, 0.86), 3.4, true, 0.45),
+	}
 	return _meshes
 
 
-static func _scatter(parent: Node3D, mesh: Mesh, mat: Material, count: int, rng: RandomNumberGenerator,
-		rp: Callable, filter: Callable, scale_min: float, scale_max: float, sink: float) -> void:
-	var list := []
+## Populates a terrain chunk with realistic, clustered reef ecosystems:
+## 1. Living rock colonies (table corals on flanks, brain & branching corals,
+##    organic sponges, sea fans, anemones and seagrass collars hugging rocks).
+## 2. Sunlit shallow seagrass & coral garden patches separated by open rippled sand.
+## 3. Dense underwater kelp groves whose height is strictly clamped below sea level.
+## 4. Deep-water bioluminescent anemones, wall gorgonians and abyssal crystals.
+static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumberGenerator, rp: Callable, reef_rocks: Array) -> void:
+	var mats: Dictionary = m["mats"]
+	# buckets: key -> Array[Transform3D]
+	var buckets := {}
+	var add_inst := func(bkey: String, xf: Transform3D) -> void:
+		if _is_cleared(xf.origin):
+			return
+		if not buckets.has(bkey):
+			buckets[bkey] = []
+		buckets[bkey].append(xf)
+
+	# --- 1. COLONIZE SUBMERGED ROCKS (the Subnautica / Galápagos living-reef look)
+	for entry: Array in reef_rocks:
+		var rpos: Vector3 = entry[0]
+		var rrad: float = entry[1]
+		var rsy: float = entry[2]
+		var depth := -rpos.y
+		var shallow := depth < 28.0
+		# tiered table corals jutting horizontally from rock flanks & ledges
+		var n_tables := rng.randi_range(2, 4) if rrad > 1.8 else rng.randi_range(1, 2)
+		for _t in n_tables:
+			var a := rng.randf() * TAU
+			var dist := rrad * rng.randf_range(0.70, 1.05)
+			var px := rpos.x + cos(a) * dist
+			var pz := rpos.z + sin(a) * dist
+			var gh := Terrain.height_at(px, pz)
+			var py := maxf(gh + 0.08, rpos.y + rng.randf_range(0.05, rsy * 0.48))
+			if py > -1.3:
+				continue
+			var s := rng.randf_range(0.85, 1.55) * clampf(rrad * 0.42, 0.7, 1.25)
+			var out_n := Vector3(cos(a) * 0.35, 1.0, sin(a) * 0.35).normalized()
+			var k := "table_coral_%d|%s" % [rng.randi() % 2, "table_coral" if rng.randf() < 0.65 else "table_plum"]
+			add_inst.call(k, Transform3D(_aligned_basis(out_n, a + rng.randf_range(-0.5, 0.5), Vector3.ONE * s, 0.55), Vector3(px, py, pz)))
+
+		# massive brain & branching corals densely clustering around rock shoulders and bases
+		var n_corals := rng.randi_range(3, 6) if shallow else rng.randi_range(2, 3)
+		for _c in n_corals:
+			var a := rng.randf() * TAU
+			var dist := rrad * rng.randf_range(0.75, 1.45)
+			var px := rpos.x + cos(a) * dist
+			var pz := rpos.z + sin(a) * dist
+			var gh := Terrain.height_at(px, pz)
+			if gh > -1.4:
+				continue
+			var nrm := Terrain.normal_at(px, pz)
+			var s := rng.randf_range(0.80, 1.55)
+			if rng.randf() < 0.52:
+				var k := "brain_coral_%d|%s" % [rng.randi() % 2, "brain_warm" if rng.randf() < 0.68 else "brain_mauve"]
+				add_inst.call(k, Transform3D(_aligned_basis(nrm, rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.85, 1.2), s), 0.75), Vector3(px, gh - 0.08, pz)))
+			else:
+				var k := "branch_coral_%d|%s" % [rng.randi() % 2, "branch_warm" if rng.randf() < 0.58 else "branch_rose"]
+				add_inst.call(k, Transform3D(_aligned_basis(nrm, rng.randf() * TAU, Vector3.ONE * s * 0.95, 0.7), Vector3(px, gh - 0.06, pz)))
+
+		# organic sea sponges tucked against rock crevices (never isolated on bare sand!)
+		for _sp in rng.randi_range(1, 2):
+			if rng.randf() > 0.72:
+				continue
+			var a := rng.randf() * TAU
+			var dist := rrad * rng.randf_range(0.85, 1.38)
+			var px := rpos.x + cos(a) * dist
+			var pz := rpos.z + sin(a) * dist
+			var gh := Terrain.height_at(px, pz)
+			if gh < -2.0:
+				var s := rng.randf_range(0.75, 1.35)
+				var k := "sponge_%d|%s" % [rng.randi() % 2, "sponge_ochre" if rng.randf() < 0.55 else "sponge_plum"]
+				add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(px, pz), rng.randf() * TAU, Vector3.ONE * s, 0.5), Vector3(px, gh - 0.05, pz)))
+
+		# gorgonian sea fans perched on rocky rims & edges
+		if depth > 3.2:
+			for _fn in rng.randi_range(1, 2):
+				if rng.randf() > 0.70:
+					continue
+				var a := rng.randf() * TAU
+				var dist := rrad * rng.randf_range(0.72, 1.25)
+				var px := rpos.x + cos(a) * dist
+				var pz := rpos.z + sin(a) * dist
+				var gh := Terrain.height_at(px, pz)
+				if gh < -2.8:
+					var s := rng.randf_range(0.95, 1.85)
+					var k := "sea_fan_%d|%s" % [rng.randi() % 2, "fan_red" if rng.randf() < 0.65 else "fan_purple"]
+					add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(px, pz), rng.randf() * TAU, Vector3.ONE * s, 0.35), Vector3(px, gh - 0.05, pz)))
+
+		# lush golden-olive seagrass skirt hugging shallow rocks + glowing sun-anemone accents
+		if shallow:
+			var n_grass := rng.randi_range(6, 11)
+			for _g in n_grass:
+				var a := rng.randf() * TAU
+				var dist := rrad * rng.randf_range(0.95, 2.05)
+				var px := rpos.x + cos(a) * dist
+				var pz := rpos.z + sin(a) * dist
+				var gh := Terrain.height_at(px, pz)
+				if gh > -1.3 or gh < -28.0:
+					continue
+				var s := rng.randf_range(0.95, 1.65)
+				var k := "sea_grass_%d|%s" % [rng.randi() % 2, "grass_gold" if rng.randf() < 0.62 else "grass_olive"]
+				add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(px, pz), rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.8, 1.25), s), 0.65), Vector3(px, gh - 0.05, pz)))
+			for _an in rng.randi_range(1, 2):
+				if rng.randf() > 0.70:
+					continue
+				var a := rng.randf() * TAU
+				var dist := rrad * rng.randf_range(1.0, 1.85)
+				var px := rpos.x + cos(a) * dist
+				var pz := rpos.z + sin(a) * dist
+				var gh := Terrain.height_at(px, pz)
+				if gh < -1.7 and gh > -26.0:
+					var s := rng.randf_range(0.65, 1.15)
+					var k := "anemone_%d|anemone_sun" % (rng.randi() % 2)
+					add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(px, pz), rng.randf() * TAU, Vector3.ONE * s, 0.7), Vector3(px, gh - 0.03, pz)))
+
+	# --- 2. SUNLIT SHALLOW SEAGRASS CARPETS & CORAL GARDENS (lush overlapping patches!)
+	var meadow_centers := _count(rng, 720)
 	var tries := 0
-	while list.size() < count and tries < count * 6:
+	var placed := 0
+	while placed < meadow_centers and tries < meadow_centers * 4:
 		tries += 1
 		var p: Vector2 = rp.call()
 		var h := Terrain.height_at(p.x, p.y)
-		if not filter.call(p.x, p.y, h):
+		if h > -1.5 or h < -26.0:
 			continue
-		var s := rng.randf_range(scale_min, scale_max)
-		if is_blocked(p.x, p.y, 0.45 * s):
+		var pf := _patch_field(p.x, p.y, 0.062, 1.7)
+		if pf < 0.14 or is_blocked(p.x, p.y, 0.4):
 			continue
-		var pos := Vector3(p.x, h - sink, p.y)
+		if Terrain.normal_at(p.x, p.y).y < 0.72:
+			continue
+		placed += 1
+		var mat_id := "grass_gold" if _patch_field(p.x, p.y, 0.085, 4.3) > -0.10 else "grass_olive"
+		# tight overlapping carpet of 5-8 seagrass clumps
+		for _cl in rng.randi_range(5, 8):
+			var a := rng.randf() * TAU
+			var d := rng.randf_range(0.0, 2.6)
+			var gx := p.x + cos(a) * d
+			var gz := p.y + sin(a) * d
+			var gh := Terrain.height_at(gx, gz)
+			if gh > -1.4 or gh < -27.0 or is_blocked(gx, gz, 0.25):
+				continue
+			var nrm := Terrain.normal_at(gx, gz)
+			var s := rng.randf_range(0.95, 1.70) * (1.1 - d * 0.12)
+			var k := "sea_grass_%d|%s" % [rng.randi() % 2, mat_id]
+			add_inst.call(k, Transform3D(_aligned_basis(nrm, rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.8, 1.25), s), 0.72), Vector3(gx, gh - 0.06, gz)))
+		# glowing golden sun-anemones & coral accents nestled inside the seagrass carpet (Subnautica photo 1!)
+		for _an in rng.randi_range(1, 2):
+			if rng.randf() > 0.65:
+				continue
+			var ax := p.x + rng.randf_range(-1.8, 1.8)
+			var az := p.y + rng.randf_range(-1.8, 1.8)
+			var ah := Terrain.height_at(ax, az)
+			if ah < -1.8:
+				var sa := rng.randf_range(0.65, 1.10)
+				add_inst.call("anemone_%d|anemone_sun" % (rng.randi() % 2), Transform3D(_aligned_basis(Terrain.normal_at(ax, az), rng.randf() * TAU, Vector3.ONE * sa, 0.75), Vector3(ax, ah - 0.03, az)))
+		if rng.randf() < 0.55:
+			var cx := p.x + rng.randf_range(-1.6, 1.6)
+			var cz := p.y + rng.randf_range(-1.6, 1.6)
+			var ch := Terrain.height_at(cx, cz)
+			if ch < -1.8:
+				var sc := rng.randf_range(0.75, 1.35)
+				var ck := "branch_coral_%d|%s" % [rng.randi() % 2, "branch_warm" if rng.randf() < 0.55 else "branch_rose"]
+				add_inst.call(ck, Transform3D(_aligned_basis(Terrain.normal_at(cx, cz), rng.randf() * TAU, Vector3.ONE * sc, 0.7), Vector3(cx, ch - 0.05, cz)))
+
+	# --- 3. CLUSTERED UNDERWATER KELP FOREST GROVES (dense stands, STRICTLY below water surface!)
+	var kelp_groves := _count(rng, 210)
+	tries = 0
+	placed = 0
+	while placed < kelp_groves and tries < kelp_groves * 6:
+		tries += 1
+		var p: Vector2 = rp.call()
+		if p.length() < 9.0:
+			continue
+		var h := Terrain.height_at(p.x, p.y)
+		if h > -7.5 or h < -44.0:
+			continue
+		if _patch_field(p.x, p.y, 0.042, 7.2) < 0.14:
+			continue
+		if not _flat_enough(p.x, p.y, 0.76) or is_blocked(p.x, p.y, 0.5):
+			continue
+		placed += 1
+		# dense grove cluster of 3-5 kelp clumps standing together (Subnautica Kelp Forest feel!)
+		for _st in rng.randi_range(3, 5):
+			var a := rng.randf() * TAU
+			var d := rng.randf_range(0.0, 2.8)
+			var kx := p.x + cos(a) * d
+			var kz := p.y + sin(a) * d
+			var kh := Terrain.height_at(kx, kz)
+			if kh > -7.2 or kh < -45.0 or is_blocked(kx, kz, 0.4):
+				continue
+			var kv := rng.randi() % 2
+			var base_h := 6.2 if kv == 0 else 7.4
+			var depth := -kh
+			# STRICT depth clamp: tallest canopy stays at least 1.8 m below y = 0 (never pokes into air!)
+			var max_sy := clampf((depth - 1.8) / base_h, 0.42, 1.50)
+			var sx := rng.randf_range(0.90, 1.35)
+			var sy := minf(rng.randf_range(0.85, 1.45), max_sy)
+			add_inst.call("kelp_%d|kelp" % kv, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sx, sy, sx)), Vector3(kx, kh - 0.15, kz)))
+
+	# --- 4. DEEP WALL GORGONIANS, BIOLUMINESCENT ANEMONES & ABYSSAL CRYSTALS
+	for _i in _count(rng, 220):
+		var p: Vector2 = rp.call()
+		var h := Terrain.height_at(p.x, p.y)
+		if h > -16.0 or h < -95.0 or is_blocked(p.x, p.y, 0.4):
+			continue
+		var s := rng.randf_range(0.9, 2.0)
+		var k := "sea_fan_%d|%s" % [rng.randi() % 2, "fan_red" if rng.randf() < 0.55 else "fan_purple"]
+		add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(p.x, p.y), rng.randf() * TAU, Vector3.ONE * s, 0.45), Vector3(p.x, h - 0.06, p.y)))
+
+	for _i in _count(rng, 320):
+		var p: Vector2 = rp.call()
+		var h := Terrain.height_at(p.x, p.y)
+		if not (h < -45.0 or (h < -5.0 and Terrain.vent_factor(p.x, p.y) > 0.35)):
+			continue
+		if is_blocked(p.x, p.y, 0.45):
+			continue
+		var s := rng.randf_range(0.8, 1.75)
+		var k := "anemone_%d|anemone_deep" % (rng.randi() % 2)
+		add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(p.x, p.y), rng.randf() * TAU, Vector3.ONE * s, 0.65), Vector3(p.x, h - 0.05, p.y)))
+
+	var crystals := []
+	for _i in _count(rng, 180):
+		var p: Vector2 = rp.call()
+		var h := Terrain.height_at(p.x, p.y)
+		if h >= -80.0 or is_blocked(p.x, p.y, 0.7):
+			continue
+		var pos := Vector3(p.x, h - 0.3, p.y)
 		if _is_cleared(pos):
 			continue
-		list.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), pos))
-	if list.is_empty():
-		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = list.size()
-	for i in list.size():
-		mm.set_instance_transform(i, list[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	if mat != null:
-		mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	mmi.visibility_range_end = 95.0
-	parent.add_child(mmi)
-	flora.append(mmi)
-	mmi.tree_exiting.connect(func(): flora.erase(mmi))
+		var s := rng.randf_range(0.8, 2.5)
+		crystals.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), pos))
+	_emit_multimesh(chunk, m["deep_crystal"], null, crystals, 105.0, true)
+
+	# --- Emit all grouped MultiMeshes (one draw call per mesh+material pair per chunk)
+	for bkey: String in buckets:
+		var parts := bkey.split("|")
+		var mesh_id := parts[0]
+		var mat_id := parts[1]
+		var is_grass := mesh_id.begins_with("sea_grass")
+		var vis := 68.0 if is_grass else (115.0 if mesh_id.begins_with("kelp") else 92.0)
+		_emit_multimesh(chunk, m.get(mesh_id), mats.get(mat_id), buckets[bkey], vis, not is_grass)
 
 
 static func _flat_enough(x: float, z: float, min_up := 0.8) -> bool:
