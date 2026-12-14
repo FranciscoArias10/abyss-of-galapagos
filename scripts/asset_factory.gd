@@ -143,7 +143,41 @@ static func creature_material(src: StandardMaterial3D, fish: bool) -> ShaderMate
 		m.set_shader_parameter("belly_color", Color(0.85, 0.88, 0.9))
 		m.set_shader_parameter("rim", 0.5)
 	else:
-		m.set_shader_parameter("belly_color", Color(0.24, 0.19, 0.2))
+		# Vent Wraith: blue-black leathery hide with bronze-olive blotches,
+		# pale scarred belly, fine pores; the jaw hinges open to bite
+		m.set_shader_parameter("belly_color", Color(0.3, 0.25, 0.24))
+		m.set_shader_parameter("belly_line", -0.15)
+		m.set_shader_parameter("belly_soft", 0.45)
+		m.set_shader_parameter("jaw_hinge", Vector3(0.0, -0.6, 0.2))
+		match name:
+			"wraith_skin":
+				m.set_shader_parameter("albedo", Color(0.075, 0.095, 0.115))
+				m.set_shader_parameter("metallic", 0.05)
+				m.set_shader_parameter("roughness", 0.55)
+				m.set_shader_parameter("mottle_color", Color(0.24, 0.22, 0.13, 0.75))
+				m.set_shader_parameter("mottle_scale", 0.7)
+				m.set_shader_parameter("stripe_color", Color(0.12, 0.2, 0.22, 0.35))
+				m.set_shader_parameter("stripe_freq", 1.6)
+				m.set_shader_parameter("stripe_axis", 1.0)
+				m.set_shader_parameter("stripe_sharp", 0.18)
+				m.set_shader_parameter("scale_strength", 0.08)
+				m.set_shader_parameter("pore_strength", 0.12)
+				m.set_shader_parameter("mouth_mask", -1.0)
+			"wraith_belly":
+				m.set_shader_parameter("jaw_part", 1.0)
+				m.set_shader_parameter("mouth_mask", 1.0)
+				m.set_shader_parameter("albedo", Color(0.07, 0.07, 0.08))
+				m.set_shader_parameter("countershade", 0.8)
+				m.set_shader_parameter("belly_line", -0.6)
+				m.set_shader_parameter("belly_soft", 0.25)
+				m.set_shader_parameter("mottle_color", Color(0.17, 0.16, 0.09, 0.4))
+				m.set_shader_parameter("pore_strength", 0.1)
+				m.set_shader_parameter("roughness", 0.6)
+			"bone_jaw":
+				m.set_shader_parameter("jaw_part", 1.0)
+			"fin":
+				m.set_shader_parameter("mottle_color", Color(0.02, 0.04, 0.05, 0.6))
+				m.set_shader_parameter("mottle_scale", 2.5)
 	return m
 
 

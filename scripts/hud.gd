@@ -60,6 +60,11 @@ var _flash := 0.0
 var _t := 0.0
 var show_fps := false
 var _fps_label: Label
+var health_text: Label
+var stamina_text: Label
+var hazard_icon: TextureRect
+var light_icon: TextureRect
+var inv_counts := {}
 
 
 func _ready() -> void:
@@ -97,6 +102,30 @@ func _bar(color: Color) -> ProgressBar:
 	return b
 
 
+## Icon + (name ... value) + bar. Returns [bar, value_label].
+func _vital_row(parent: Control, icon: String, title: String, tcol: Color, bcol: Color) -> Array:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 9)
+	parent.add_child(row)
+	var ic := HudIcons.rect(icon, 30)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(ic)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	row.add_child(col)
+	var top := HBoxContainer.new()
+	col.add_child(top)
+	var name_l := _label(title, 13, tcol)
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name_l)
+	var val := _label("", 13, Color(1, 1, 1, 0.9))
+	top.add_child(val)
+	var bar := _bar(bcol)
+	bar.custom_minimum_size = Vector2(230, 12)
+	col.add_child(bar)
+	return [bar, val]
+
+
 func _panel_style(alpha := 0.45) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = Color(0.0, 0.05, 0.08, alpha)
@@ -126,26 +155,27 @@ func _build() -> void:
 	mask_mat = _overlay(Color(0, 0.02, 0.04), 0.38)
 	danger_mat = _overlay(Color(0.7, 0.0, 0.0), 0.2)
 
-	# vitals (top-left)
+	# vitals (top-left): icon + name/value + bar per row
 	var vit := VBoxContainer.new()
-	vit.position = Vector2(24, 20)
-	vit.add_theme_constant_override("separation", 3)
+	vit.position = Vector2(22, 18)
+	vit.add_theme_constant_override("separation", 8)
 	add_child(vit)
-	vit.add_child(_label("HEALTH", 13, Color(1, 0.55, 0.5)))
-	health_bar = _bar(Color(0.85, 0.2, 0.18))
-	vit.add_child(health_bar)
-	var ox_row := HBoxContainer.new()
-	ox_row.add_child(_label("OXYGEN", 13, Color(0.5, 0.9, 1.0)))
-	oxygen_text = _label("", 13, Color(0.5, 0.9, 1.0))
-	ox_row.add_child(oxygen_text)
-	vit.add_child(ox_row)
-	oxygen_bar = _bar(Color(0.2, 0.75, 1.0))
-	vit.add_child(oxygen_bar)
-	vit.add_child(_label("STAMINA", 13, Color(1, 0.9, 0.5)))
-	stamina_bar = _bar(Color(0.95, 0.8, 0.25))
-	vit.add_child(stamina_bar)
+	var hv := _vital_row(vit, "health", "SALUD", Color(1, 0.6, 0.55), Color(0.85, 0.2, 0.18))
+	health_bar = hv[0]
+	health_text = hv[1]
+	var ov := _vital_row(vit, "oxygen", "OXÍGENO", Color(0.55, 0.9, 1.0), Color(0.2, 0.75, 1.0))
+	oxygen_bar = ov[0]
+	oxygen_text = ov[1]
+	var sv := _vital_row(vit, "stamina", "ENERGÍA", Color(1, 0.9, 0.55), Color(0.95, 0.8, 0.25))
+	stamina_bar = sv[0]
+	stamina_text = sv[1]
+	var hz := HBoxContainer.new()
+	hz.add_theme_constant_override("separation", 8)
+	hazard_icon = HudIcons.rect("warning", 26)
+	hz.add_child(hazard_icon)
 	hazard_label = _label("", 18, Color(1, 0.35, 0.25))
-	vit.add_child(hazard_label)
+	hz.add_child(hazard_label)
+	vit.add_child(hz)
 
 	# depth (top-right)
 	var dep := VBoxContainer.new()
@@ -155,12 +185,26 @@ func _build() -> void:
 	dep.offset_right = -24
 	dep.offset_top = 18
 	add_child(dep)
-	depth_label = _label("DEPTH 0 m", 30, Color(0.7, 0.95, 1.0))
+	var drow := HBoxContainer.new()
+	drow.alignment = BoxContainer.ALIGNMENT_END
+	drow.add_theme_constant_override("separation", 10)
+	dep.add_child(drow)
+	drow.add_child(HudIcons.rect("depth", 34))
+	depth_label = _label("0 m", 30, Color(0.7, 0.95, 1.0))
 	depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	dep.add_child(depth_label)
+	drow.add_child(depth_label)
+	var brow := HBoxContainer.new()
+	brow.alignment = BoxContainer.ALIGNMENT_END
+	brow.add_theme_constant_override("separation", 6)
+	dep.add_child(brow)
+	brow.add_child(HudIcons.rect("biome", 20))
 	biome_label = _label("", 16, Color(0.6, 0.85, 0.9))
-	biome_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	dep.add_child(biome_label)
+	brow.add_child(biome_label)
+	var sep := Control.new()
+	sep.custom_minimum_size = Vector2(10, 0)
+	brow.add_child(sep)
+	light_icon = HudIcons.rect("flashlight", 22)
+	brow.add_child(light_icon)
 
 	# habitat status (right)
 	base_panel = PanelContainer.new()
@@ -172,8 +216,14 @@ func _build() -> void:
 	base_panel.offset_top = 110
 	base_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(base_panel)
+	var bh := HBoxContainer.new()
+	bh.add_theme_constant_override("separation", 10)
+	base_panel.add_child(bh)
+	var bic := HudIcons.rect("habitat", 30)
+	bic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	bh.add_child(bic)
 	base_label = _label("", 14)
-	base_panel.add_child(base_label)
+	bh.add_child(base_label)
 	base_panel.visible = false
 
 	# inventory (bottom-left)
@@ -182,12 +232,28 @@ func _build() -> void:
 	invp.anchor_top = 1.0
 	invp.anchor_bottom = 1.0
 	invp.offset_left = 24
-	invp.offset_top = -120
+	invp.offset_top = -150
 	invp.offset_bottom = -24
+	invp.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	invp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(invp)
-	inv_label = _label("", 15)
-	invp.add_child(inv_label)
+	var ivb := VBoxContainer.new()
+	ivb.add_theme_constant_override("separation", 5)
+	invp.add_child(ivb)
+	ivb.add_child(_label("INVENTARIO", 13, Color(0.6, 0.85, 0.95)))
+	for item in [["titanium", "Titanio"], ["copper", "Cobre"], ["quartz", "Cuarzo"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.add_child(HudIcons.rect(item[0], 24))
+		var nl := _label(item[1], 15)
+		nl.custom_minimum_size = Vector2(70, 0)
+		row.add_child(nl)
+		var cl := _label("0", 16, Color(1, 1, 0.85))
+		cl.custom_minimum_size = Vector2(28, 0)
+		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(cl)
+		inv_counts[item[0]] = cl
+		ivb.add_child(row)
 
 	# crosshair + prompt
 	crosshair = _label("+", 22, Color(1, 1, 1, 0.7))
@@ -210,7 +276,7 @@ func _build() -> void:
 
 	# messages (left middle)
 	msg_box = VBoxContainer.new()
-	msg_box.position = Vector2(24, 230)
+	msg_box.position = Vector2(24, 250)
 	msg_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(msg_box)
 
@@ -328,19 +394,24 @@ func _process(delta: float) -> void:
 	var pl := g.player
 	health_bar.value = pl.health
 	oxygen_bar.value = pl.oxygen / Player.MAX_OXYGEN * 100.0
-	oxygen_text.text = "  %ds" % int(pl.oxygen)
+	oxygen_text.text = "%ds" % int(pl.oxygen)
+	health_text.text = "%d" % int(ceil(pl.health))
+	stamina_text.text = "%d%%" % int(pl.stamina)
 	stamina_bar.value = pl.stamina
 	var depth := pl.get_depth()
-	depth_label.text = "DEPTH %d m" % int(depth)
+	depth_label.text = "%d m" % int(depth)
 	var dc := Color(0.7, 0.95, 1.0)
 	if depth > Player.CRUSH_DEPTH:
 		dc = Color(1, 0.25, 0.2) if fmod(_t, 0.5) < 0.25 else Color(1, 0.8, 0.3)
 	elif depth > Player.CRUSH_DEPTH - 20.0:
 		dc = Color(1, 0.75, 0.3)
 	depth_label.add_theme_color_override("font_color", dc)
-	biome_label.text = ("HABITAT INTERIOR" if pl.in_base else Terrain.biome_at(pl.global_position)) + ("   ·   Flashlight ON" if pl.flashlight_on else "   ·   Flashlight OFF")
+	biome_label.text = "HABITAT INTERIOR" if pl.in_base else Terrain.biome_at(pl.global_position)
+	light_icon.modulate = Color(1, 1, 1, 1) if pl.flashlight_on else Color(0.5, 0.5, 0.5, 0.45)
 	hazard_label.text = "\n".join(pl.hazards) if fmod(_t, 0.8) < 0.6 else ""
-	inv_label.text = "INVENTORY\nTitanium  %d\nCopper    %d\nQuartz    %d" % [pl.inventory["titanium"], pl.inventory["copper"], pl.inventory["quartz"]]
+	hazard_icon.visible = not pl.hazards.is_empty() and fmod(_t, 0.8) < 0.6
+	for k in inv_counts:
+		(inv_counts[k] as Label).text = str(pl.inventory[k])
 
 	# interaction prompt
 	if pl.interact_target != null and is_instance_valid(pl.interact_target) and not pl.builder.active:

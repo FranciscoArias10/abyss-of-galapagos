@@ -12,9 +12,11 @@ var _seed := 0
 var _scatter := 0.0
 var _center := Vector3.ZERO
 var _prev_center := Vector3.ZERO
+var _orbit := 1.0
 
 
-func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int) -> void:
+func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), orbit := 1.0) -> void:
+	_orbit = orbit
 	anchor = anchor_pos
 	count = n
 	_seed = seed_v
@@ -22,7 +24,7 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int) -> void:
 	rng.seed = seed_v
 	phases = PackedFloat32Array()
 	for i in n:
-		offsets.append(Vector3(rng.randf_range(-3, 3), rng.randf_range(-1.2, 1.2), rng.randf_range(-3, 3)))
+		offsets.append(Vector3(rng.randf_range(-spread.x, spread.x), rng.randf_range(-spread.y, spread.y), rng.randf_range(-spread.z, spread.z)))
 		phases.append(rng.randf() * TAU)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -36,7 +38,7 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int) -> void:
 func _process(delta: float) -> void:
 	_t += delta * 0.25
 	_prev_center = _center
-	_center = anchor + Vector3(sin(_t) * 18.0, sin(_t * 1.7) * 2.0, sin(_t * 0.8 + 1.0) * 14.0)
+	_center = anchor + Vector3(sin(_t) * 18.0 * _orbit, sin(_t * 1.7) * 2.0, sin(_t * 0.8 + 1.0) * 14.0 * _orbit)
 	var pl: Player = Game.instance.player if Game.instance else null
 	var scatter_target := 0.0
 	var away := Vector3.ZERO

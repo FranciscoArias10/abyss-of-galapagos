@@ -10,12 +10,12 @@ const FORE := 0.36
 const SHOULDER := Vector3(0.22, -0.46, 0.2)
 # breaststroke key poses for the RIGHT hand: [t, position, palm roll]
 const KEYS := [
-	[0.00, Vector3(0.07, -0.17, -0.56), 0.0],
+	[0.00, Vector3(0.16, -0.17, -0.55), 0.15],
 	[0.18, Vector3(0.30, -0.19, -0.48), 0.9],
 	[0.36, Vector3(0.37, -0.29, -0.31), 1.45],
-	[0.54, Vector3(0.12, -0.36, -0.27), 0.5],
-	[0.72, Vector3(0.04, -0.26, -0.36), -0.15],
-	[1.00, Vector3(0.07, -0.17, -0.56), 0.0],
+	[0.54, Vector3(0.2, -0.36, -0.27), 0.5],
+	[0.72, Vector3(0.15, -0.26, -0.38), 0.0],
+	[1.00, Vector3(0.16, -0.17, -0.55), 0.15],
 ]
 const IDLE := Vector3(0.24, -0.5, -0.4)
 
@@ -197,14 +197,16 @@ func _process(_delta: float) -> void:
 		var stroke: Vector3 = smp[0]
 		var idle := IDLE + Vector3(0.03 * sin(player.swim_phase * 0.9), 0.02 * sin(player.swim_phase * 1.3 + side), 0)
 		var target := idle.lerp(stroke, eff)
-		target.x *= side
+		# hands never cross the midline: keep a gap between the gloves
+		target.x = maxf(target.x, 0.14) * side
 		var roll: float = lerpf(0.3, float(smp[1]), eff) * side
 		var S := Vector3(SHOULDER.x * side, SHOULDER.y, SHOULDER.z)
 		var E := _solve_elbow(S, target, side)
 		var H := E + (target - E).normalized() * FORE
 		_place_bone(arm["upper"], S, E)
 		_place_bone(arm["fore"], E, H)
-		var fwd := (H - E).normalized()
+		# point the hand mostly forward so the fingertips don't converge
+		var fwd := (H - E).normalized().lerp(Vector3(side * 0.12, -0.05, -1.0).normalized(), 0.45).normalized()
 		var up := Vector3.UP.rotated(fwd, -roll)
 		up = (up - fwd * up.dot(fwd)).normalized()
 		(arm["hand"] as Node3D).transform = Transform3D(Basis.looking_at(fwd, up), H)

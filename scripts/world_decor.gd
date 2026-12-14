@@ -233,3 +233,37 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 		var school := FishSchool.new()
 		school.setup(fish, Vector3(p.x, lerpf(h, -3.0, 0.45), p.y), rng.randi_range(18, 40), rng.randi())
 		root.add_child(school)
+	# black-striped salema: big dense silver schools
+	var salema := AssetFactory.get_mesh("sl_salema", CreatureMeshes.salema)
+	for i in 6:
+		var p := _rand_xz(rng, 170.0)
+		var h := Terrain.height_at(p.x, p.y)
+		var school := FishSchool.new()
+		school.setup(salema, Vector3(p.x, lerpf(h, -3.0, 0.5), p.y), rng.randi_range(60, 90), rng.randi(), Vector3(3.5, 1.4, 3.5), 0.7)
+		root.add_child(school)
+	# pacific creolefish: loose reddish schools near the bottom
+	var creole := AssetFactory.get_mesh("sl_creole", CreatureMeshes.creolefish)
+	for i in 6:
+		var p := _rand_xz(rng, 170.0)
+		var h := Terrain.height_at(p.x, p.y)
+		var school := FishSchool.new()
+		school.setup(creole, Vector3(p.x, h + rng.randf_range(2.5, 5.0), p.y), rng.randi_range(25, 45), rng.randi(), Vector3(5, 1.5, 5), 0.5)
+		root.add_child(school)
+	# large animals
+	for i in 3:
+		var p := _rand_xz(rng, 160.0)
+		var c := Vector3(p.x, -20.0, p.y)
+		for j in rng.randi_range(3, 5):
+			var s := SeaCreature.new()
+			s.setup("shark", c + Vector3(rng.randf_range(-8, 8), 0, rng.randf_range(-8, 8)), rng.randi(), 70.0)
+			root.add_child(s)
+	for i in 7:
+		var p := _rand_xz(rng, 170.0)
+		var s := SeaCreature.new()
+		s.setup("ray", Vector3(p.x, Terrain.height_at(p.x, p.y) + 3.0, p.y), rng.randi(), 45.0)
+		root.add_child(s)
+	for i in 6:
+		var p := _rand_xz(rng, 120.0)
+		var s := SeaCreature.new()
+		s.setup("turtle", Vector3(p.x, Terrain.height_at(p.x, p.y) + 3.0, p.y), rng.randi(), 35.0)
+		root.add_child(s)

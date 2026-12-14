@@ -1,0 +1,136 @@
+class_name SeaCreature
+extends Node3D
+## Ambient large sea life: hammerhead sharks, eagle rays and green turtles.
+## Each wanders between random points around its home area at a depth band,
+## turns smoothly, banks into turns and drives the creature shader's swim
+## phase from its speed. Rays and turtles give the diver some room.
+
+const KINDS := {
+	# speed m/s, turn rate, swim freq, altitude above floor [min, max], shy distance
+	"shark": [2.2, 0.9, 3.2, Vector2(4.0, 22.0), 0.0],
+	"ray": [1.4, 0.8, 2.4, Vector2(1.5, 7.0), 5.0],
+	"turtle": [0.9, 0.7, 1.6, Vector2(1.5, 10.0), 3.5],
+}
+
+var kind := "shark"
+var home := Vector3.ZERO
+var radius := 60.0
+var vel := Vector3.ZERO
+var target := Vector3.ZERO
+var _rng := RandomNumberGenerator.new()
+var _body: MeshInstance3D
+var _phase := 0.0
+var _retarget := 0.0
+var _bank := 0.0
+var _turn := 0.0
+var _flippers: Array = []   # [node, side, front]
+var _cfg: Array
+
+
+func setup(k: String, home_pos: Vector3, seed_v: int, area := 60.0) -> void:
+	kind = k
+	home = home_pos
+	radius = area
+	_rng.seed = seed_v
+	_cfg = KINDS[kind]
+	position = home_pos
+	_phase = _rng.randf() * TAU
+
+
+func _ready() -> void:
+	_body = MeshInstance3D.new()
+	add_child(_body)
+	match kind:
+		"shark":
+			_body.mesh = AssetFactory.get_mesh("sl_hammerhead", CreatureMeshes.hammerhead)
+			scale = Vector3.ONE * _rng.randf_range(0.85, 1.15)
+		"ray":
+			_body.mesh = AssetFactory.get_mesh("sl_eagle_ray", CreatureMeshes.eagle_ray)
+			scale = Vector3.ONE * _rng.randf_range(0.8, 1.2)
+		"turtle":
+			_body.mesh = AssetFactory.get_mesh("sl_turtle", CreatureMeshes.turtle_body)
+			var front := AssetFactory.get_mesh("sl_turtle_front", func(): return CreatureMeshes.turtle_flipper(0.55))
+			var rear := AssetFactory.get_mesh("sl_turtle_rear", func(): return CreatureMeshes.turtle_flipper(0.22))
+			for sx in [-1.0, 1.0]:
+				for is_front in [true, false]:
+					var pivot := Node3D.new()
+					pivot.position = Vector3(sx * (0.3 if is_front else 0.22), -0.03, -0.22 if is_front else 0.36)
+					var fm := MeshInstance3D.new()
+					fm.mesh = front if is_front else rear
+					fm.scale = Vector3(sx, 1, 1)   # mirror the left flipper
+					pivot.add_child(fm)
+					add_child(pivot)
+					_flippers.append([pivot, sx, is_front])
+			scale = Vector3.ONE * _rng.randf_range(0.9, 1.25)
+	_body.visibility_range_end = 140.0
+	_pick_target()
+	vel = (target - position).normalized() * float(_cfg[0])
+
+
+func _pick_target() -> void:
+	var a := _rng.randf() * TAU
+	var r := sqrt(_rng.randf()) * radius
+	var p := home + Vector3(cos(a) * r, 0, sin(a) * r)
+	p.x = clampf(p.x, -215.0, 215.0)
+	p.z = clampf(p.z, -215.0, 215.0)
+	var alt: Vector2 = _cfg[3]
+	var g := Terrain.height_at(p.x, p.z)
+	p.y = minf(g + _rng.randf_range(alt.x, alt.y), -3.0)
+	target = p
+	_retarget = _rng.randf_range(12.0, 25.0)
+
+
+func _process(delta: float) -> void:
+	var pl: Player = Game.instance.player if Game.instance else null
+	var far := pl != null and pl.global_position.distance_to(global_position) > 160.0
+	visible = not far
+	if far:
+		delta *= 1.0   # keep wandering (cheaply) so they are not frozen in place
+	_retarget -= delta
+	if _retarget <= 0.0 or global_position.distance_to(target) < 4.0:
+		_pick_target()
+	var speed: float = _cfg[0]
+	var desired := (target - global_position).normalized() * speed
+	# shy creatures veer away from the diver
+	var shy: float = _cfg[4]
+	if pl and shy > 0.0:
+		var away := global_position - pl.global_position
+		var d := away.length()
+		if d < shy * 2.0:
+			desired += away.normalized() * speed * 1.6 * (1.0 - d / (shy * 2.0))
+	vel = vel.lerp(desired, 1.0 - exp(-float(_cfg[1]) * delta))
+	var p := global_position + vel * delta
+	var alt: Vector2 = _cfg[3]
+	var g := Terrain.height_at(p.x, p.z)
+	if p.y < g + alt.x:
+		p.y = lerpf(p.y, g + alt.x, 1.0 - exp(-3.0 * delta))
+		vel.y = maxf(vel.y, 0.0)
+	p.y = minf(p.y, -2.5)
+	if not has_meta("freeze_speed"):   # test screenshots hold the pose
+		global_position = p
+	if far:
+		return
+	# orientation + banking into turns
+	var old_fwd := -global_transform.basis.z
+	if vel.length() > 0.05 and not has_meta("freeze_speed"):
+		var fwd := vel.normalized()
+		fwd.y = clampf(fwd.y, -0.5, 0.5)
+		var yaw_rate := old_fwd.signed_angle_to(fwd, Vector3.UP) / maxf(delta, 0.001)
+		_bank = lerpf(_bank, clampf(-yaw_rate * (0.9 if kind == "ray" else 0.4), -0.6, 0.6), 1.0 - exp(-2.0 * delta))
+		_turn = lerpf(_turn, clampf(yaw_rate * 0.6, -0.5, 0.5), 1.0 - exp(-3.0 * delta))
+		var b := Basis.looking_at(fwd.normalized(), Vector3.UP)
+		b = b.rotated(fwd.normalized(), _bank)
+		global_transform.basis = global_transform.basis.orthonormalized().slerp(b, 1.0 - exp(-2.5 * delta)).scaled(scale)
+	var spd := vel.length()
+	_phase += delta * float(_cfg[2]) * (0.55 + 0.45 * spd / speed)
+	_body.set_instance_shader_parameter("swim_phase", _phase)
+	_body.set_instance_shader_parameter("swim_amount", clampf(0.6 + spd / speed * 0.4, 0.5, 1.2))
+	_body.set_instance_shader_parameter("turn", _turn if kind == "shark" else 0.0)
+	for f in _flippers:
+		var n: Node3D = f[0]
+		var sx: float = f[1]
+		if f[2]:
+			# front flippers: big, slow underwater "flight" strokes
+			n.rotation = Vector3(0.0, sx * (0.25 + cos(_phase) * 0.35), sx * (-sin(_phase) * 0.7 - 0.1))
+		else:
+			n.rotation = Vector3(0.0, sx * (-0.6 + sin(_phase * 0.5) * 0.15), sx * sin(_phase + 1.0) * 0.2)

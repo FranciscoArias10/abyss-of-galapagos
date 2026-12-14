@@ -37,8 +37,16 @@ void vertex() {
 
 void fragment() {
 	// small ripples
-	vec2 r = vec2(sin(wp.x * 1.7 + wave_time * 2.1) + sin(wp.z * 2.3 - wave_time * 1.7),
-		cos(wp.x * 2.9 - wave_time * 2.6) + cos(wp.z * 1.3 + wave_time * 1.9)) * 0.06;
+	// non-axis-aligned ripple directions (no visible grid), fading with distance
+	vec2 p = wp.xz;
+	float t = wave_time;
+	vec2 r = vec2(0.0);
+	r += vec2(0.83, 0.55) * cos(dot(p, vec2(0.83, 0.55)) * 1.9 + t * 2.1);
+	r += vec2(-0.37, 0.93) * cos(dot(p, vec2(-0.37, 0.93)) * 2.7 - t * 1.7);
+	r += vec2(0.97, -0.24) * cos(dot(p, vec2(0.97, -0.24)) * 3.4 + t * 2.6);
+	r += vec2(-0.71, -0.7) * cos(dot(p, vec2(-0.71, -0.7)) * 1.3 + t * 1.3);
+	float fade = 1.0 - smoothstep(15.0, 60.0, length(wp - CAMERA_POSITION_WORLD));
+	r *= 0.035 * fade;
 	vec3 n = normalize(NORMAL + (VIEW_MATRIX * vec4(r.x, 0.0, r.y, 0.0)).xyz);
 	NORMAL = FRONT_FACING ? n : -n;
 	float fres = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 4.0);

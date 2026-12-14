@@ -39,6 +39,8 @@ var _t := 0.0
 var _glow := 0.4
 var _los_timer := 0.0
 var _has_los := true
+var _jaw := 0.0       # 0 closed .. 1 fully open (drives the shader jaw hinge)
+var _snap := 0.0      # time left in the bite snap / head-thrash
 
 
 func setup(home_pos: Vector3, seed_v: int, radius := 70.0) -> void:
@@ -228,11 +230,41 @@ func _update_body(delta: float) -> void:
 	_body.set_instance_shader_parameter("swim_phase", _swim_phase)
 	_body.set_instance_shader_parameter("swim_amount", clampf(0.45 + spd * 0.06, 0.45, 1.3))
 	_body.set_instance_shader_parameter("turn", _turn)
+	_update_jaw(delta)
 	_update_glow(delta)
 
 
+## Jaw: slow menacing gape while patrolling/stalking, gapes wide during the
+## lunge, then snaps shut on a bite with a violent head thrash.
+func _update_jaw(delta: float) -> void:
+	var target := 0.06 + 0.08 * maxf(0.0, sin(_t * 0.45))
+	var rate := 3.0
+	if _snap > 0.0:
+		_snap -= delta
+		target = 0.0
+		rate = 45.0
+		var k := clampf(_snap / 0.7, 0.0, 1.0)
+		_body.rotation = Vector3(sin(_snap * 31.0) * 0.05 * k, sin(_snap * 38.0) * 0.16 * k, sin(_snap * 27.0) * 0.1 * k)
+		if _snap < 0.35:
+			target = 0.25   # opens a little again after the thrash
+			rate = 4.0
+	else:
+		_body.rotation = _body.rotation.lerp(Vector3.ZERO, 1.0 - exp(-6.0 * delta))
+		match state:
+			State.ATTACK:
+				var d := _dist_to_player()
+				target = 1.0 if d < 18.0 else 0.45
+				rate = 7.0
+			State.STALK:
+				target = 0.18 + 0.12 * maxf(0.0, sin(_t * 0.8))
+			State.RAM_BASE:
+				target = 0.7
+	_jaw = lerpf(_jaw, target, 1.0 - exp(-rate * delta))
+	_body.set_instance_shader_parameter("jaw_open", _jaw)
+
 ## Test/showcase helper: freeze the AI and hold a mid-stroke pose.
-func pose_showcase(pos: Vector3, facing: Vector3) -> void:
+func pose_showcase(pos: Vector3, facing: Vector3, jaw := 0.0) -> void:
+	_body.set_instance_shader_parameter("jaw_open", jaw)
 	set_process(false)
 	global_transform = Transform3D(Basis.looking_at(facing, Vector3.UP), pos)
 	_body.set_instance_shader_parameter("swim_phase", 1.2)
@@ -247,6 +279,8 @@ func snout_position() -> Vector3:
 
 func _bite(pl: Player, to_player: Vector3) -> void:
 	bite_cooldown = 2.5
+	_snap = 0.7
+	pl.shake = maxf(pl.shake, 0.9)
 	pl.take_damage(28.0, "Devoured by a Vent Wraith")
 	pl.velocity += to_player.normalized() * 10.0
 	if Game.instance.hud:

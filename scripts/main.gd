@@ -348,13 +348,35 @@ func _apply_test_args() -> void:
 		var schools := find_children("*", "MultiMeshInstance3D", true, false).filter(func(n): return n is FishSchool)
 		print("[Test] fish schools: ", schools.size())
 		if not schools.is_empty():
-			var sc: MultiMeshInstance3D = schools[2]
+			var sc: MultiMeshInstance3D = schools[int(args["fish"]) if args["fish"] != "" else 2]
 			var ft: float = sc.get("_t")
-			var fp: Vector3 = sc.anchor + Vector3(sin(ft) * 18.0, sin(ft * 1.7) * 2.0, sin(ft * 0.8 + 1.0) * 14.0)
+			var ob: float = sc.get("_orbit")
+			var fp: Vector3 = sc.anchor + Vector3(sin(ft) * 18.0 * ob, sin(ft * 1.7) * 2.0, sin(ft * 0.8 + 1.0) * 14.0 * ob)
 			player.global_position = fp + Vector3(0, 0.3, 3.5)
 			player.set_look(0.0, deg_to_rad(-4.0))
-	if args.has("swim"):
-		Input.action_press("move_forward")
+	if args.has("school"):
+		var meshes := {"salema": CreatureMeshes.salema, "creole": CreatureMeshes.creolefish}
+		var fm: Mesh = AssetFactory.get_mesh("sl_" + args["school"], meshes[args["school"]])
+		var sc := FishSchool.new()
+		var fwd := -player.camera.global_transform.basis.z
+		sc.setup(fm, player.camera.global_position + fwd * 11.0, 70, 7, Vector3(2.5, 1.0, 2.5), 0.0)
+		add_child(sc)
+	if args.has("sealife"):
+		var best: SeaCreature = null
+		for n in find_children("*", "Node3D", true, false):
+			if n is SeaCreature and n.kind == args["sealife"]:
+				if best == null or n.global_position.distance_to(SPAWN) < best.global_position.distance_to(SPAWN):
+					best = n
+		if best:
+			var fwd := -best.global_transform.basis.z
+			var side := fwd.cross(Vector3.UP).normalized()
+			var dist := float(args.get("dist", "5"))
+			player.global_position = best.global_position + side * dist + Vector3(0, 0.6, 0) + fwd * dist * 0.3
+			var to := best.global_position - player.global_position
+			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1, 1)) - 0.12)
+			best.set_meta("freeze_speed", true)
+			print("[Test] sealife ", best.kind, " at ", best.global_position)
+	if args.has("swim"):		Input.action_press("move_forward")
 	if args.has("near"):
 		# --near=<mesh name>: camera beside the nearest model of that kind
 		var best := Vector3.INF
@@ -387,7 +409,7 @@ func _apply_test_args() -> void:
 		WorldDecor.clear_flora(AABB(c - Vector3(22, 60, 22), Vector3(44, 80, 44)))
 		for w in wraiths:
 			w.set_process(false)
-		wraiths[0].pose_showcase(c + Vector3(0, 2.5, 0) + right * 4.0, -right)
+		wraiths[0].pose_showcase(c + Vector3(0, 2.5, 0) + right * 4.0, -right, float(args.get("jaw", "0.0")))
 		var g1 := c - right * 5.0 + fwd * 2.0
 		base.add_generator("thermal", Vector3(g1.x, Terrain.height_at(g1.x, g1.z), g1.z))
 		var g2 := c - right * 9.0 - fwd * 1.0

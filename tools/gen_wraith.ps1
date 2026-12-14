@@ -80,7 +80,7 @@ upper = [
   | $bone
 lower = [
   $($lower -join ",`n  ")]
-  | $bone
+  | mat("bone_jaw", color=(0.86,0.84,0.74), roughness=0.4)
 
 eyes = [sphere(0.13, segs=14, rings=10, at=$(Pt (-(LAT 1.0)*0.93) 1.5 ((HT 1.0)*0.28))), sphere(0.13, segs=14, rings=10, at=$(Pt ((LAT 1.0)*0.93) 1.5 ((HT 1.0)*0.28))),
   sphere(0.085, segs=12, rings=8, at=$(Pt (-(LAT 1.55)*0.95) 0.95 ((HT 1.55)*0.33))), sphere(0.085, segs=12, rings=8, at=$(Pt ((LAT 1.55)*0.95) 0.95 ((HT 1.55)*0.33)))]
