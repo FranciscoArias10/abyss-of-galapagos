@@ -14,6 +14,7 @@ const GRAVITY := 16.0
 const STAND_DEPTH := 1.0     # water shallower than this: feet on the bottom, walking
 const SWIM_DEPTH := 1.45     # deeper than this: back to swimming
 const MOUSE_SENS := 0.0022
+const EYE_Y := 0.72           # eyes above the capsule centre (1.52 m above the feet)
 const MAX_OXYGEN := 75.0
 const CRUSH_DEPTH := 160.0
 const BOUND := 225.0
@@ -34,9 +35,9 @@ var camera: Camera3D
 var flashlight: SpotLight3D
 var builder: Builder
 var arms: DiverArms
-var body: DiverBody            # the whole diver (third-person view, and its shadow)
-var third_person := false
-var view_t := 0.0              # 0 first person .. 1 third person (camera behind)
+var body: DiverBody            # the whole diver: you are inside it (first person)
+var third_person := false      # test only (--tp): camera behind the diver
+var view_t := 0.0              # 0 first person .. 1 third person
 var shake := 0.0
 var hazards: Array[String] = []
 
@@ -77,7 +78,7 @@ func _ready() -> void:
 	add_child(cs)
 
 	head = Node3D.new()
-	head.position = Vector3(0, 0.6, 0)
+	head.position = Vector3(0, EYE_Y, 0)
 	add_child(head)
 	camera = Camera3D.new()
 	camera.fov = 78.0
@@ -94,13 +95,14 @@ func _ready() -> void:
 	flashlight.light_color = Color(0.85, 0.95, 1.0)
 	flashlight.shadow_enabled = true
 	flashlight.position = Vector3(0.12, 0.08, 0)
-	flashlight.light_cull_mask = 0xFFFFF & ~2   # does not light the diver's own arms
+	flashlight.light_cull_mask = 0xFFFFF & ~2   # does not light the diver's own body (layer 2)
 	head.add_child(flashlight)   # on the head: in third person it still lights ahead of the diver
 
 	var glow := OmniLight3D.new()
 	glow.omni_range = 5.0
 	glow.light_energy = 0.25
 	glow.light_color = Color(0.5, 0.8, 1.0)
+	glow.light_cull_mask = 0xFFFFF & ~2   # nor this one, right next to it
 	head.add_child(glow)
 
 	# marine snow drifting through the water column around the diver
@@ -114,14 +116,14 @@ func _ready() -> void:
 	_breath.position = Vector3(0, -0.45, -0.7)
 	head.add_child(_breath)
 
-	arms = DiverArms.new()
-	arms.name = "Arms"
-	camera.add_child(arms)
-	arms.setup(self)
 	body = DiverBody.new()
 	body.name = "Body"
 	add_child(body)
 	body.setup(self)
+	arms = DiverArms.new()
+	arms.name = "Arms"
+	camera.add_child(arms)
+	arms.setup(self)
 
 	builder = Builder.new()
 	builder.name = "Builder"
@@ -142,9 +144,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if dead:
 		return
-	if event.is_action_pressed("toggle_view"):
-		third_person = not third_person
-	elif event.is_action_pressed("flashlight"):
+	if event.is_action_pressed("flashlight"):
 		flashlight_on = not flashlight_on
 		flashlight.visible = flashlight_on
 	elif event.is_action_pressed("interact"):
@@ -372,8 +372,6 @@ func _process(delta: float) -> void:
 		var tip := sin(PI * clampf(st / 1.1, 0.0, 1.0)) * (0.06 + 0.1 * gasp)
 		head.rotation.x = _pitch + tip
 		bob += exp(-st * 3.5) * sin(st * 8.0) * 0.08
-		if st < 1.0 and surfacing_t >= 1.0 and Game.instance.hud:
-			Game.instance.hud.wet *= 0.3   # the hand wiped the mask
 	elif absf(head.rotation.x - _pitch) > 0.0001:
 		head.rotation.x = _pitch
 	if on_land or in_base:
@@ -479,6 +477,10 @@ func _update_view(delta: float) -> void:
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if not hit.is_empty():
 			off *= maxf(0.0, from.distance_to(hit["position"]) - 0.25) / maxf(off.length(), 0.01)
+	# falling down / getting up: the view goes with the body's eyes
+	if body.cam_follow > 0.001:
+		var eye := head.global_transform.affine_inverse() * (body.global_transform * body.eye_local())
+		off = off.lerp(eye, body.cam_follow)
 	camera.position = off
 	body.third_person = view_t > 0.35
 

@@ -4,7 +4,9 @@ extends Node3D
 ## items that are separate meshes on the same skeleton, so they can be put on
 ## and taken off independently. Each item covers some body regions; covered
 ## skin is not drawn so it never pokes through the clothes. In first person
-## only the arms (and whatever is worn on them) are drawn.
+## the head is not drawn (the camera sits at the eyes) and neither are the
+## inner faces, so looking down you see your chest, legs and feet and never
+## the inside of the body; the shadow is still the whole diver.
 ##
 ## Adding clothing later: model it in make_character.py (or any mesh skinned
 ## to the same bone names) as a new mesh in diver.glb, then add it to ITEMS.
@@ -26,13 +28,15 @@ const ITEMS := {
 	"boots": {"mesh": "Boots", "slot": "feet", "covers": [Region.FOOT], "name": "Escarpines"},
 }
 const DEFAULT_OUTFIT := ["shorts", "wetsuit", "gloves", "boots"]
-const FIRST_PERSON_HIDDEN := [Region.HEAD, Region.TORSO, Region.THIGH, Region.SHIN, Region.FOOT]
+const FIRST_PERSON_HIDDEN := [Region.HEAD]
+const NEAR_TORSO := 0.2        # first person: torso closer than this to the eyes is not drawn
 
 signal outfit_changed
 
 var skeleton: Skeleton3D
 var worn := {}                 # slot -> item id
 var first_person := false: set = set_first_person
+var _fp_trunk := false          # first person, swimming flat: only the arms are drawn
 var _parts := {}               # mesh node name -> MeshInstance3D
 var anim: AnimationPlayer      # plays the clips of anims.glb on this skeleton
 static var _lib: AnimationLibrary
@@ -84,10 +88,11 @@ func play(clip: String, blend := 0.3, speed := 1.0) -> void:
 	anim.speed_scale = speed
 
 
-## Shadow-only: the body is not drawn but still casts its shadow.
-func set_shadow_only(on: bool) -> void:
+## Lets the diver cast its shadow (off by default, e.g. for previews).
+func set_casts_shadow(on: bool) -> void:
 	for mi: MeshInstance3D in _parts.values():
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_refresh()
 
 
 static func _material(part: String) -> ShaderMaterial:
@@ -133,6 +138,14 @@ func set_first_person(on: bool) -> void:
 	_refresh()
 
 
+## First person, swimming flat: the trunk and legs are behind the camera and
+## not drawn, only the arms.
+func set_fp_trunk_hidden(on: bool) -> void:
+	if on != _fp_trunk:
+		_fp_trunk = on
+		_refresh()
+
+
 func part(mesh_name: String) -> MeshInstance3D:
 	return _parts.get(mesh_name)
 
@@ -146,6 +159,8 @@ func _mask(regions: Array) -> int:
 
 func _refresh() -> void:
 	var fp := _mask(FIRST_PERSON_HIDDEN) if first_person else 0
+	if first_person and _fp_trunk:
+		fp |= _mask([Region.TORSO, Region.THIGH, Region.SHIN, Region.FOOT])
 	var covered := 0
 	for slot in worn:
 		covered |= _mask(ITEMS[worn[slot]]["covers"])
@@ -155,9 +170,14 @@ func _refresh() -> void:
 			continue
 		mi.visible = is_worn(id)
 		(mi.material_override as ShaderMaterial).set_shader_parameter("hidden_regions", fp)
+		(mi.material_override as ShaderMaterial).set_shader_parameter("front_only", first_person)
+		(mi.material_override as ShaderMaterial).set_shader_parameter("near_torso", NEAR_TORSO if first_person else 0.0)
 	var body: MeshInstance3D = _parts.get("Body")
 	if body:
 		(body.material_override as ShaderMaterial).set_shader_parameter("hidden_regions", covered | fp)
+		(body.material_override as ShaderMaterial).set_shader_parameter("front_only", first_person)
+		(body.material_override as ShaderMaterial).set_shader_parameter("near_torso", NEAR_TORSO if first_person else 0.0)
 	if _parts.has("Eyes"):
-		(_parts["Eyes"] as MeshInstance3D).visible = not first_person
+		var b: MeshInstance3D = _parts.get("Body")
+		(_parts["Eyes"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if first_person else (b.cast_shadow if b else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 	outfit_changed.emit()

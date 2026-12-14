@@ -107,6 +107,8 @@ func _ready() -> void:
 	if args.has("hover"):   # test: hold the camera still (e.g. above the water)
 		player.set_physics_process(false)
 		player.set_process_unhandled_input(false)   # and ignore the real mouse
+	if args.has("nomouse"):   # test: moving shots the real mouse cannot turn
+		player.set_process_unhandled_input(false)
 	if args.has("watch"):
 		player.arms.set_watch(true)
 	if args.has("tp"):      # test: start in the third-person view
@@ -117,7 +119,7 @@ func _ready() -> void:
 		player.health = float(args["health"])
 	if args.has("outfit"):
 		# --outfit=shorts,gloves : wear exactly these items (wardrobe test)
-		var ch := player.arms.character
+		var ch := player.body.character
 		for slot in ch.worn.keys():
 			ch.take_off(slot)
 		for id in String(args["outfit"]).split(","):
@@ -130,7 +132,7 @@ static func setup_input() -> void:
 		"move_forward": [KEY_W, KEY_UP], "move_back": [KEY_S, KEY_DOWN],
 		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
 		"swim_up": [KEY_SPACE], "swim_down": [KEY_CTRL, KEY_C], "sprint": [KEY_SHIFT],
-		"interact": [KEY_E], "flashlight": [KEY_F], "build_mode": [KEY_B], "toggle_view": [KEY_V],
+		"interact": [KEY_E], "flashlight": [KEY_F], "build_mode": [KEY_B],
 		"deconstruct": [KEY_X], "repair": [KEY_R], "help": [KEY_H], "release_mouse": [KEY_ESCAPE],
 		"piece_1": [KEY_1], "piece_2": [KEY_2], "piece_3": [KEY_3],
 		"piece_4": [KEY_4], "piece_5": [KEY_5], "piece_6": [KEY_6],

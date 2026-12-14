@@ -49,48 +49,76 @@ void fragment() {
 }
 """
 
-# water left on the mask after surfacing: a blurry film that clears, beads
-# and drops running down the glass, each refracting what is behind it
+# water left on the mask after surfacing: a sheet that runs off, beads stuck
+# to the glass and drops sliding down, each refracting (upside-down lens) what
+# is behind it. The hand wipes it top to bottom: above `clear_y` the glass is
+# clean but for a few smears, and the water pushed by the palm gathers in a
+# wavy line just under it.
 const WET_SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
 uniform float wet = 0.0;
+uniform float clear_y = 0.0;
 uniform float t = 0.0;
 uniform float aspect = 1.7778;
 vec2 h2(vec2 p) {
 	return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
 }
-void fragment() {
-	vec2 p = UV * vec2(aspect, 1.0) * 14.0;
-	vec2 off = vec2(0.0);
-	float cover = 0.0;
-	// beads stuck to the glass
-	vec2 g = p * 1.8;
+// one layer of beads: offset (refraction) in xy, coverage in z
+vec3 beads(vec2 p, float scale, float density, float amount) {
+	vec2 g = p * scale;
 	vec2 id = floor(g);
 	vec2 r = h2(id);
-	vec2 d = fract(g) - 0.5 - (r - 0.5) * 0.5;
-	float rad = 0.1 + r.x * 0.16;
-	float m = smoothstep(rad, rad * 0.5, length(d)) * step(0.35, r.y) * smoothstep(0.0, 0.5, wet - r.y * 0.4);
-	off += d / rad * 0.01 * m;
-	cover = max(cover, m);
+	vec2 r2 = h2(id + 17.3);
+	vec2 d = fract(g) - 0.5 - (r - 0.5) * 0.6;
+	float rad = (0.12 + r2.x * 0.22) * smoothstep(0.0, 0.4, amount - r.y * 0.5);
+	d.y *= 1.0 + 0.35 * step(0.0, d.y);   // a little heavier at the bottom
+	float l = length(d);
+	float m = smoothstep(rad, rad * 0.75, l) * step(1.0 - density, r2.y);
+	// a drop is a small lens: it shows the scene flipped and squeezed
+	return vec3(-d / max(rad, 0.01) * 0.035 / scale * 14.0 * m, m);
+}
+void fragment() {
+	vec2 p = UV * vec2(aspect, 1.0);
+	float clean = smoothstep(clear_y - 0.03, clear_y - 0.08, UV.y);   // 1 where the palm has passed
+	float sheet = smoothstep(0.55, 1.0, wet) * (1.0 - clean);
+	vec2 off = vec2(0.0);
+	float cover = 0.0;
+	// three sizes of beads; after the wipe only a few small ones stay
+	vec3 b1 = beads(p, 8.0, mix(0.22, 0.02, clean), wet);
+	vec3 b2 = beads(p + 3.1, 15.0, mix(0.3, 0.06, clean), wet);
+	vec3 b3 = beads(p + 7.7, 28.0, mix(0.35, 0.12, clean), wet);
+	off += b1.xy + b2.xy + b3.xy;
+	cover = max(b1.z, max(b2.z, b3.z));
 	// drops running down, each with a thin trail
 	for (int k = 0; k < 2; k++) {
-		vec2 pp = p * (k == 0 ? 1.0 : 1.6) + vec2(float(k) * 0.37, 0.0);
+		vec2 pp = p * (k == 0 ? 7.0 : 11.0) + vec2(float(k) * 0.37, 0.0);
 		float ci = floor(pp.x);
 		vec2 rr = h2(vec2(ci, float(k) * 7.0));
-		float y = (fract(t * (0.12 + rr.y * 0.25) + rr.x) * 1.4 - 0.2) * 14.0 * (k == 0 ? 1.0 : 1.6);
+		float y = (fract(t * (0.08 + rr.y * 0.18) + rr.x) * 1.3 - 0.15) * (k == 0 ? 7.0 : 11.0);
 		vec2 c = vec2(ci + 0.5 + (rr.x - 0.5) * 0.5, y);
 		vec2 dd = pp - c;
-		float drop = smoothstep(0.24, 0.1, length(dd * vec2(1.0, 0.75)));
-		float trail = smoothstep(0.07, 0.02, abs(dd.x)) * step(dd.y, 0.0) * smoothstep(-2.5, 0.0, dd.y) * 0.6;
-		float on = step(0.4, rr.y) * smoothstep(0.1, 0.6, wet);
-		off += (dd * 0.012 * drop + vec2(dd.x, 0.0) * 0.03 * trail) * on;
+		float drop = smoothstep(0.3, 0.18, length(dd * vec2(1.0, 0.8)));
+		float trail = smoothstep(0.05, 0.01, abs(dd.x)) * step(dd.y, 0.0) * smoothstep(-2.5, 0.0, dd.y) * 0.45;
+		float on = step(0.35, rr.y) * smoothstep(0.15, 0.5, wet) * (1.0 - clean);
+		off += (-dd * 0.05 * drop / (k == 0 ? 7.0 : 11.0) * 7.0 + vec2(dd.x, 0.0) * 0.02 * trail) * on;
 		cover = max(cover, max(drop, trail) * on);
 	}
-	float film = smoothstep(0.55, 1.0, wet);
-	vec3 col = textureLod(screen, SCREEN_UV + off, film * 3.0 * (1.0 - cover * 0.7)).rgb;
-	col += vec3(0.06, 0.08, 0.09) * cover;
-	COLOR = vec4(col, max(film, cover) * clamp(wet * 3.0, 0.0, 1.0));
+	// the water pushed along by the palm
+	float edge = UV.y - clear_y + 0.07 + 0.012 * sin(UV.x * 38.0 + t * 3.0) + 0.008 * sin(UV.x * 91.0);
+	float ridge = exp(-pow(edge / 0.018, 2.0)) * step(0.02, clear_y) * smoothstep(0.05, 0.3, wet) * step(clear_y, 1.05);
+	off += vec2(0.0, -edge * 0.6) * ridge;
+	cover = max(cover, ridge);
+	// the sheet ripples and blurs everything
+	off += vec2(sin(UV.y * 40.0 + t * 2.0), cos(UV.x * 31.0 - t * 1.7)) * 0.006 * sheet;
+	float blur = sheet * 3.0 + (1.0 - clean) * smoothstep(0.2, 0.7, wet) * 0.8;
+	vec3 col = textureLod(screen, SCREEN_UV + off, blur * (1.0 - cover * 0.8)).rgb;
+	// a drop is clear water: a thin dark edge and a small bright highlight
+	float edge_d = cover * (1.0 - cover) * 4.0;
+	col *= 1.0 - 0.1 * edge_d;
+	col += vec3(0.22, 0.25, 0.26) * smoothstep(0.012, 0.03, -off.y) * cover;
+	float a = max(max(sheet, cover), (1.0 - clean) * smoothstep(0.1, 0.5, wet) * 0.6);
+	COLOR = vec4(col, a * clamp(wet * 4.0, 0.0, 1.0));
 }
 """
 
@@ -98,7 +126,7 @@ const HELP_TEXT := """[b]ABYSS OF GALÁPAGOS — CONTROLS[/b]
 WASD  swim   ·   Mouse  look   ·   Space / Ctrl  up / down   ·   Shift  sprint
 E  harvest   ·   F  flashlight   ·   R  repair hull (inside habitat, 1 Titanium)
 B  build mode  →  1-6 / wheel select piece, Left-click place, X deconstruct
-Tab  reloj / inventario   ·   M  mapa   ·   V  primera / tercera persona   ·   H  toggle this help   ·   Esc  pausa
+Tab  reloj / inventario   ·   M  mapa   ·   H  toggle this help   ·   Esc  pausa
 
 [b]SURVIVE[/b]  Oxygen refills at the surface or inside a powered habitat.
 Below 160 m your suit is crushed. Vents scald. Your flashlight attracts the [color=#ff6a4a]Vent Wraiths[/color].
@@ -130,6 +158,7 @@ var biome_label: Label
 var light_icon: TextureRect
 
 var wet := 0.0                 # water on the mask glass (0 dry .. 1 just surfaced)
+var wipe_clear := 0.0          # the glass above this screen height (0..1) has been wiped
 var _messages: Array = []
 var _flash := 0.0
 var _t := 0.0
@@ -283,7 +312,7 @@ func _build() -> void:
 	add_child(msg_box)
 
 	# control hints (bottom centre)
-	hints = _label("Reloj (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)    ·    Vista (V)", 14, Color(0.85, 0.95, 1.0, 0.85))
+	hints = _label("Reloj (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)", 14, Color(0.85, 0.95, 1.0, 0.85))
 	hints.anchor_left = 0.0
 	hints.anchor_right = 1.0
 	hints.anchor_top = 1.0
@@ -395,6 +424,12 @@ func flash_damage(amount: float) -> void:
 ## Water on the glass (called when the diver's head breaks the surface).
 func splash_mask(amount := 1.0) -> void:
 	wet = maxf(wet, amount)
+	wipe_clear = 0.0
+
+
+## The palm has wiped the mask down to screen height `y` (0 top .. 1 bottom).
+func wipe_mask(y: float) -> void:
+	wipe_clear = maxf(wipe_clear, y)
 
 
 func show_death(cause: String) -> void:
@@ -480,13 +515,17 @@ func _process(delta: float) -> void:
 	frame_mat.set_shader_parameter("strength", _frame_vis)
 	var vs := get_viewport().get_visible_rect().size
 	frame_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
-	# the glass drains: fast at first, the last drops linger
-	wet = maxf(0.0, wet - delta * (0.18 + wet * 0.25))
+	# the glass drains slowly until the hand wipes it; then the few drops
+	# left behind dry off
+	var wiped := clampf(wipe_clear, 0.0, 1.0)
+	wet = maxf(0.0, wet - delta * lerpf(0.035, 0.16, wiped * wiped))
 	if underwater:
 		wet = 0.0
+		wipe_clear = 0.0
 	wet_rect.visible = wet > 0.005
 	if wet_rect.visible:
 		wet_mat.set_shader_parameter("wet", wet)
+		wet_mat.set_shader_parameter("clear_y", wipe_clear)
 		wet_mat.set_shader_parameter("t", _t)
 		wet_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	_flash = maxf(0.0, _flash - delta * 1.5)

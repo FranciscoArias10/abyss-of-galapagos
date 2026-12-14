@@ -4,11 +4,17 @@ render_mode cull_disabled;
 // tools/blender/make_character.py). UV2.x carries the body region of each
 // vertex (0 head, 1 torso, 2 upper arm, 3 forearm, 4 hand, 5 thigh, 6 shin,
 // 7 foot); regions whose bit is set in hidden_regions are not drawn, which
-// hides skin under clothing and everything but the arms in first person.
+// hides skin under clothing and the head in first person. front_only (first
+// person) also drops the inner faces, so the camera never sees inside the
+// body. The shadow pass always draws the whole diver.
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic;
 uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap;
 uniform int hidden_regions = 0;
+uniform bool front_only = false;
+// first person: the torso this close to the eyes (shoulders, collar) is not
+// drawn either; the belly, arms and legs are
+uniform float near_torso = 0.0;
 uniform float brightness = 1.0;
 uniform float rim_amount = 0.15;
 uniform float specular_amount = 0.45;
@@ -21,7 +27,10 @@ void vertex() {
 }
 
 void fragment() {
-	if (((hidden_regions >> region) & 1) != 0) {
+	if (!IN_SHADOW_PASS && (((hidden_regions >> region) & 1) != 0 || (front_only && !FRONT_FACING))) {
+		discard;
+	}
+	if (!IN_SHADOW_PASS && (region == 1 && length(VERTEX) < near_torso || region == 2 && length(VERTEX) < near_torso * 0.55)) {
 		discard;
 	}
 	ALBEDO = texture(albedo_tex, UV).rgb * brightness;

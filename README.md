@@ -154,13 +154,24 @@ A-pose handled by aligning the rest poses first), makes the loops play in place
 and writes `assets/characters/diver/anims.glb`. New clips: add them to `CLIPS`
 there (and to `DiverCharacter.LOOPS` if they loop).
 
-In the game `DiverBody` (`scripts/diver_body.gd`) plays them on the whole diver:
-**V** switches to the third-person view; in first person the body is not drawn but
-still casts the diver's shadow. The first-person arms stay procedural (IK in
-`diver_arms.gd`): stroke, crawl, surfacing, a grab when harvesting, the struggle
-when out of air, limp arms when drowning, and the dive computer, whose display
-turns upright when the wrist is raised. Test flags: `--tp`, `--oxygen=0`,
-`--health=N`, `--anim=CLIP --animt=SECONDS --animpause`.
+In the game `DiverBody` (`scripts/diver_body.gd`) plays them on the whole diver
+and the game is played **inside that body** (true first person): the camera sits
+at its eyes and the head is not drawn, so looking down you see your chest, legs
+and feet walking or running, and the whole diver casts its shadow. Inner faces
+and the torso right at the eyes are not drawn, so the camera never sees inside
+the body. Swimming flat, the trunk and legs are behind you and hidden, and the
+breaststroke is turned up and in at the shoulder so its glide plays in front of
+you; treading water you see your hands scull.
+
+`DiverArms` (`scripts/diver_arms.gd`) lays hand gestures over the clips with a
+`SkeletonModifier3D` (two-bone IK in camera space, blended over the animated
+arm): **Tab** raises the dive computer across the view while the rest of the
+body keeps swimming or walking (its display turns upright), the right hand
+wipes the mask top to bottom when you surface (the drops clear where the palm
+passes, `HUD.wipe_mask`), reaches out to grab what you harvest, and both hands
+claw for the surface when out of air. Test flags: `--watch`, `--surft=T --wet=1`,
+`--oxygen=0`, `--health=N`, `--nomouse` (moving shots), `--tp` (camera behind
+the diver), `--anim=CLIP --animt=SECONDS --animpause`.
 
 ## Galápagos species
 
