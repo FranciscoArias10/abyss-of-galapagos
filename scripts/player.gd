@@ -6,6 +6,8 @@ extends CharacterBody3D
 
 signal died(cause: String)
 
+enum EnvState { LAND, IN_BASE, UNDERWATER, SURFACE, AIRBORNE }
+
 const SWIM_SPEED := 5.5
 const SPRINT_SPEED := 9.0
 const WALK_SPEED := 4.0
@@ -20,6 +22,21 @@ const CRUSH_DEPTH := 160.0
 const BOUND := 225.0
 const DRAG_LIN := 0.9
 const DRAG_QUAD := 0.22
+const BODY_BOTTOM_Y := -0.80  # capsule feet relative to origin
+const BODY_TOP_Y := 0.76      # crown of head relative to origin (span 1.56 m)
+
+@export_group("Water & Air Physics")
+@export var air_gravity := GRAVITY             # downward acceleration in air (m/s^2)
+@export var air_drag := 0.14                   # aerodynamic drag in open air
+@export var air_control := 1.8                 # minimal horizontal steering while airborne
+@export var surface_float_offset := 0.52       # capsule centre below wave at float equilibrium (eyes ~0.20 m above water, shoulders at waterline)
+@export var surface_swim_lift := 0.06          # dynamic hydrodynamic lift when crawling fast at surface
+@export var surface_buoyancy_gain := 1.0       # Archimedes restoring multiplier at the surface
+@export var surface_vertical_damp := 5.4       # hydrodynamic vertical damping at the surface
+@export var water_entry_damp := 3.8            # extra drag on plunging from air into water
+@export var breach_exit_submersion := 0.34     # below this submersion fraction the diver enters AIRBORNE
+@export var breach_enter_submersion := 0.45    # above this submersion fraction an airborne diver re-enters water
+@export var surface_hop_speed := 3.6           # Space tap while floating: brief surface bob/hop (m/s)
 
 var health := 100.0
 var oxygen := MAX_OXYGEN
@@ -58,12 +75,19 @@ var walk_phase := 0.0
 var walk_amt := 0.0
 var _step_side := 0
 var at_surface := false     # swimming with the head out of the water
+var env_state: EnvState = EnvState.UNDERWATER
+var submersion := 1.0       # 0.0 completely in air .. 1.0 fully submerged
+var surface_height := 0.0   # Gerstner wave height at player (x, z)
+var air_time := 0.0         # continuous seconds spent airborne
 var surfacing_t := 99.0     # seconds since the head broke the surface after a dive
 var gasp := 0.0             # how desperate that breath was (0 calm .. 1 out of air)
 var _under_t := 0.0         # time spent with the head under water
 var _gasp_left := 0         # follow-up breaths after a desperate gasp
 var _gasp_timer := 0.0
 var _stroke_side := 0
+var _water_entry_t := 99.0  # seconds since splashing down from air
+var _entry_impact := 0.0    # 0..1 splashdown intensity for camera dip & drag
+var _crawl_fwd_w := 0.0     # smoothed forward vs backward ratio at surface (-1..1)
 
 
 func _ready() -> void:
@@ -163,24 +187,40 @@ func set_look(yaw: float, pitch: float) -> void:
 
 
 func get_depth() -> float:
-	return maxf(0.0, -head.global_position.y)
+	return maxf(0.0, surface_height - head.global_position.y)
+
+
+## True when the diver is unsupported in open air (breaching out of water,
+## jumping off an island/rock, or falling before hitting the sea).
+func is_airborne() -> bool:
+	return env_state == EnvState.AIRBORNE or ((on_land or in_base) and not is_on_floor() and air_time > 0.08)
 
 
 func _physics_process(delta: float) -> void:
 	if dead:
-		velocity = velocity.lerp(Vector3(0, -0.5, 0), 1.0 - exp(-1.0 * delta))
+		surface_height = Water.wave_height(global_position.x, global_position.z)
+		submersion = _compute_submersion(global_position.y, surface_height)
+		if submersion > 0.1:
+			velocity = velocity.lerp(Vector3(0, -0.5, 0), 1.0 - exp(-1.5 * delta))
+		else:
+			velocity.y -= air_gravity * delta
 		move_and_slide()
 		return
 	var base := Game.instance.base
 	in_base = base.is_point_inside(global_position)
-	_snow.visible = not in_base and not on_land and not _was_above
+	surface_height = Water.wave_height(global_position.x, global_position.z)
+	submersion = _compute_submersion(global_position.y, surface_height)
+	_water_entry_t += delta
 	var input_v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	_update_land_state()
 	if in_base or on_land:
+		env_state = EnvState.IN_BASE if in_base else EnvState.LAND
+		at_surface = false
 		_walk_physics(input_v, delta)
 	else:
 		motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-		_swim_physics(input_v, delta)
+		_water_air_physics(input_v, delta)
+	_snow.visible = env_state == EnvState.UNDERWATER and not _was_above
 	move_and_slide()
 	var p := global_position
 	p.x = clampf(p.x, -6000.0, 6000.0)   # no wall: open ocean beyond the shelf
@@ -192,20 +232,26 @@ func _physics_process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("water_current", water_vel)
 
 
+## Fraction of the diver's body below the wave surface (0 = feet clear of water,
+## ~0.8 = shoulders at waterline, 1 = head completely submerged).
+func _compute_submersion(y: float, surf: float) -> float:
+	return clampf((surf - (y + BODY_BOTTOM_Y)) / (BODY_TOP_Y - BODY_BOTTOM_Y), 0.0, 1.0)
+
+
 ## Standing water depth at the diver (surface minus ground), with hysteresis
-## between walking (shallows, beaches, islands) and swimming.
+## between walking (shallows, beaches, islands) and ocean states.
 func _update_land_state() -> void:
 	if in_base:
 		on_land = false
 		return
 	var p := global_position
 	var ground := Terrain.height_at(p.x, p.z)
-	var water := Water.wave_height(p.x, p.z) * 0.5 - ground
-	var feet := p.y - 0.8
+	var water := surface_height * 0.5 - ground
+	var feet := p.y + BODY_BOTTOM_Y
 	if on_land:
-		if water > SWIM_DEPTH or feet > ground + 3.0 and water > STAND_DEPTH:
+		if water > SWIM_DEPTH or (feet > ground + 3.0 and water > STAND_DEPTH):
 			on_land = false
-	elif water < STAND_DEPTH and feet < ground + 0.6:
+	elif water < STAND_DEPTH and feet < ground + 0.6 and velocity.y <= 1.5:
 		on_land = true
 		velocity.y = minf(velocity.y, 0.0)
 
@@ -224,13 +270,14 @@ func _walk_physics(input_v: Vector2, delta: float) -> void:
 	var spd := (RUN_SPEED if sprinting else WALK_SPEED) * (1.3 if in_base and Input.is_action_pressed("sprint") else 1.0)
 	# wading: water around the legs slows you down
 	var p := global_position
-	var wade := clampf((Water.wave_height(p.x, p.z) - (p.y - 0.8)) / 1.0, 0.0, 1.0) if not in_base else 0.0
+	var wade := clampf((surface_height - (p.y + BODY_BOTTOM_Y)) / 1.0, 0.0, 1.0) if not in_base else 0.0
 	spd *= 1.0 - 0.45 * wade
 	var target := dir.normalized() * minf(1.0, input_v.length()) * spd
 	var accel := 10.0 if is_on_floor() else 2.5
 	velocity.x = lerpf(velocity.x, target.x, 1.0 - exp(-accel * delta))
 	velocity.z = lerpf(velocity.z, target.z, 1.0 - exp(-accel * delta))
 	if is_on_floor():
+		air_time = 0.0
 		if Input.is_action_just_pressed("swim_up"):
 			velocity.y = 5.2
 		var hs := Vector2(velocity.x, velocity.z).length()
@@ -242,81 +289,207 @@ func _walk_physics(input_v: Vector2, delta: float) -> void:
 			_step_side = 1 - _step_side
 			Audio.play("splash" if wade > 0.25 else "step", (-20.0 if wade > 0.25 else -9.0) + (3.0 if sprinting else 0.0), 0.12)
 	else:
-		velocity.y -= GRAVITY * delta
+		air_time += delta
+		velocity.y -= air_gravity * delta
 		walk_amt = lerpf(walk_amt, 0.0, 1.0 - exp(-4.0 * delta))
 	swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-6.0 * delta))
+	_crawl_fwd_w = lerpf(_crawl_fwd_w, 0.0, 1.0 - exp(-6.0 * delta))
 	water_vel = Vector3.ZERO
 
 
-## Swimming as a body in water: each arm stroke gives a pulse of thrust,
-## drag acts on the velocity relative to the moving water (so you glide
-## after a stroke and drift with currents / surge / vent plumes), and the
-## surface pushes you back down once your head breaks it.
-func _swim_physics(input_v: Vector2, delta: float) -> void:
-	var dir := camera.global_transform.basis * Vector3(input_v.x, 0, input_v.y)
-	dir += Vector3.UP * Input.get_axis("swim_down", "swim_up")
-	if dir.length() > 1.0:
-		dir = dir.normalized()
-	var surf := Water.wave_height(global_position.x, global_position.z)
-	# floating at the surface: head out, swimming flat (front crawl) until you
-	# look down and swim, or press dive, to go under
-	if at_surface:
-		if global_position.y < surf - 1.4:
-			at_surface = false
-	elif global_position.y > surf - 0.55 and velocity.y > -1.5:
-		at_surface = true
-	var diving := Input.is_action_pressed("swim_down") or dir.y < -0.4
-	var floating := at_surface and not diving
+## Unified ocean / surface / airborne physics:
+## - AIRBORNE (submersion < breach_exit_submersion): full gravity, aerodynamic
+##   drag, ballistic inertia, minimal air steering, zero aquatic thrust or
+##   currents — no "swimming in mid-air".
+## - SURFACE: continuous Archimedean buoyancy around the natural waterline
+##   (shoulders at wave height), wave-riding damping, front crawl / back scull
+##   thrust coupled to submersion.
+## - UNDERWATER: 6-DOF stroke-driven swimming, quadratic drag relative to
+##   currents / surge / vent plumes, near-neutral buoyancy.
+func _water_air_physics(input_v: Vector2, delta: float) -> void:
+	var surf := surface_height
+	var raw_dir := camera.global_transform.basis * Vector3(input_v.x, 0, input_v.y)
+	var vert_in := Input.get_axis("swim_down", "swim_up")
+	var swim_dir := raw_dir + Vector3.UP * vert_in
+	if swim_dir.length() > 1.0:
+		swim_dir = swim_dir.normalized()
+	var diving := Input.is_action_pressed("swim_down") or (raw_dir.y < -0.35 and input_v.length() > 0.1)
+
+	# --- environment state transitions with hysteresis
+	if env_state == EnvState.AIRBORNE:
+		if submersion >= breach_enter_submersion:
+			# splashdown: scale sound and water-entry damping by impact speed
+			var impact := clampf(-velocity.y / 11.0, 0.2, 1.0)
+			if air_time > 0.18:
+				Audio.play("splash", lerpf(-12.0, -1.0, impact), 0.12)
+				_water_entry_t = 0.0
+				_entry_impact = impact
+				if impact > 0.45 and Game.instance.hud:
+					Game.instance.hud.splash_mask(clampf(impact * 0.9, 0.3, 1.0))
+			env_state = EnvState.UNDERWATER if (velocity.y < -5.0 or diving) else EnvState.SURFACE
+			air_time = 0.0
+	else:
+		if submersion < breach_exit_submersion:
+			env_state = EnvState.AIRBORNE
+		elif env_state == EnvState.SURFACE:
+			if global_position.y < surf - 1.15 or (diving and global_position.y < surf - 0.68):
+				env_state = EnvState.UNDERWATER
+		else:
+			# underwater -> surface once near the top without fast breaching momentum
+			if not diving and global_position.y > surf - 0.62 and velocity.y > -2.0 and velocity.y < 3.2:
+				env_state = EnvState.SURFACE
+	at_surface = env_state == EnvState.SURFACE
+
+	if env_state == EnvState.AIRBORNE:
+		_airborne_physics(input_v, delta)
+		return
+
+	air_time = 0.0
+	var floating := env_state == EnvState.SURFACE and not diving
+
+	# --- swimming direction & propulsion (fades smoothly to zero as body leaves water)
+	var dir := swim_dir
+	var dir_speed_mult := 1.0
 	if floating:
-		var flat := Vector3(dir.x, 0.0, dir.z)
-		dir = flat.normalized() * minf(1.0, Vector2(input_v.x, input_v.y).length()) if flat.length() > 0.01 else Vector3.ZERO
+		var flat := Vector3(raw_dir.x, 0.0, raw_dir.z)
+		dir = flat.normalized() * minf(1.0, input_v.length()) if flat.length() > 0.01 else Vector3.ZERO
+		# front crawl is fastest forward; strafing and backward sculling are slower
+		var fwd_ratio := clampf(-input_v.y, -1.0, 1.0)
+		if input_v.length() > 0.05:
+			if fwd_ratio >= 0.0:
+				dir_speed_mult = lerpf(0.68, 0.86, fwd_ratio)
+			else:
+				dir_speed_mult = lerpf(0.68, 0.54, -fwd_ratio)
+		else:
+			dir_speed_mult = 0.85
+		_crawl_fwd_w = lerpf(_crawl_fwd_w, fwd_ratio if input_v.length() > 0.08 else 0.0, 1.0 - exp(-6.0 * delta))
+	else:
+		_crawl_fwd_w = lerpf(_crawl_fwd_w, 0.0, 1.0 - exp(-6.0 * delta))
+
 	var effort := dir.length()
-	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and effort > 0.1
-	var max_spd := SPRINT_SPEED if sprinting else SWIM_SPEED
+	var prop_water := smoothstep(0.26, 0.76, submersion)
+	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and effort > 0.1 and prop_water > 0.5
+	var max_spd := (SPRINT_SPEED if sprinting else SWIM_SPEED) * dir_speed_mult
+	var horiz_spd := Vector2(velocity.x, velocity.z).length()
+	var spd_ratio := clampf((horiz_spd if floating else velocity.length()) / maxf(max_spd, 0.5), 0.0, 1.2)
+
+	# stroke phase coupled to both effort and actual water speed
 	var prev_phase := swim_phase
-	if effort > 0.05:
-		swim_phase += delta * ((5.6 if sprinting else 3.9) if floating else (7.8 if sprinting else 5.2))
-		swim_effort = lerpf(swim_effort, effort, 1.0 - exp(-6.0 * delta))
+	if effort > 0.05 and prop_water > 0.25:
+		var base_rate := (5.4 if sprinting else 3.7) if floating else (7.6 if sprinting else 5.1)
+		var speed_scale := lerpf(0.78, 1.12, clampf(spd_ratio, 0.0, 1.0))
+		swim_phase += delta * base_rate * speed_scale * prop_water
+		swim_effort = lerpf(swim_effort, effort * prop_water, 1.0 - exp(-6.0 * delta))
 	else:
-		swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-3.0 * delta))
-		swim_phase += delta * 1.2   # idle sculling
-	if floating:
-		# front crawl: a hand enters the water twice per cycle
-		if effort > 0.05 and swim_effort > 0.3 and floor(prev_phase / PI) != floor(swim_phase / PI):
-			Audio.play("splash", -24.0 + (3.0 if sprinting else 0.0), 0.15)
-			Audio.play("swim", -18.0, 0.1)
-	elif effort > 0.05 and swim_effort > 0.3 and floor((prev_phase - 0.3) / TAU) != floor((swim_phase - 0.3) / TAU):
-		Audio.play("swim", lerpf(-16.0, -6.0, swim_effort) + (2.0 if sprinting else 0.0), 0.1)
-	# power phase of the stroke (arms sweeping back) gives most of the thrust
+		swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-3.5 * delta))
+		swim_phase += delta * 1.15 * prop_water   # calm sculling when submerged
+
+	# stroke SFX only when hands actually work in water
+	if prop_water > 0.55 and effort > 0.05 and swim_effort > 0.3:
+		if floating:
+			# hand water-entry splash on alternating crawl strokes (softer when sculling backward)
+			if floor(prev_phase / PI) != floor(swim_phase / PI):
+				var splash_db := (-23.0 if _crawl_fwd_w >= -0.2 else -28.0) + (3.0 if sprinting else 0.0)
+				Audio.play("splash", splash_db, 0.15)
+				Audio.play("swim", -18.5, 0.1)
+		elif floor((prev_phase - 0.3) / TAU) != floor((swim_phase - 0.3) / TAU):
+			Audio.play("swim", lerpf(-16.0, -6.0, swim_effort) + (2.0 if sprinting else 0.0), 0.1)
+
+	# thrust pulse (underwater breaststroke vs surface crawl/scull)
 	var pulse := 0.45 + 0.55 * maxf(0.0, sin(swim_phase))
-	if floating:   # crawl: alternating arms, a steadier push (and a bit slower)
-		pulse = 0.62 + 0.3 * absf(sin(swim_phase))
-		max_spd *= 0.85
+	if floating:
+		pulse = 0.66 + 0.26 * absf(sin(swim_phase))
 	var thrust := max_spd * (DRAG_LIN + DRAG_QUAD * max_spd) / 0.62
-	velocity += dir * thrust * pulse * delta
-	water_vel = Water.current_at(global_position)
+	velocity += dir * thrust * pulse * prop_water * delta
+
+	# water current & drag scale continuously with submersion (no water drag in air)
+	water_vel = Water.current_at(global_position) * submersion
 	var rel := velocity - water_vel
-	var k := minf(1.0, (DRAG_LIN + DRAG_QUAD * rel.length()) * delta)
-	velocity -= rel * k
-	# surface: float with the head out and ride the waves; otherwise heavy out
-	# of the water and gently buoyant just below it
-	if floating and global_position.y < surf + 0.3:
-		var want := surf - 0.22
-		velocity.y += ((want - global_position.y) * 18.0 - velocity.y * 5.0) * delta
-	elif global_position.y > surf - 0.45:
-		velocity.y -= 22.0 * delta
-	elif global_position.y > surf - 2.0 and Input.get_axis("swim_down", "swim_up") >= 0.0:
-		velocity.y += 4.0 * delta
+	var k_water := DRAG_LIN + DRAG_QUAD * rel.length()
+	var k_drag := minf(1.0, lerpf(air_drag, k_water, submersion) * delta)
+	velocity -= rel * k_drag
+
+	# --- vertical forces: continuous Archimedes buoyancy & gravity near/above surface
+	var planing := surface_swim_lift * clampf(horiz_spd / SWIM_SPEED, 0.0, 1.0) * maxf(0.0, _crawl_fwd_w)
+	var eq_offset := surface_float_offset - planing
+	var s_eq := clampf((eq_offset - BODY_BOTTOM_Y) / (BODY_TOP_Y - BODY_BOTTOM_Y), 0.5, 0.95)
+	if floating:
+		# continuous net vertical acceleration: -air_gravity at submersion=0, 0 at s_eq, buoyant lift below s_eq
+		var buoy := air_gravity * (submersion / s_eq)
+		if submersion > s_eq:
+			buoy += (submersion - s_eq) * 16.0 * surface_buoyancy_gain
+		velocity.y += (buoy - air_gravity) * delta
+		# wave-following vertical damping + entry cushion
+		var extra_damp := water_entry_damp * maxf(0.0, 1.0 - _water_entry_t / 0.45)
+		var vd := minf(1.0, (surface_vertical_damp + extra_damp) * submersion * delta)
+		velocity.y -= (velocity.y - water_vel.y) * vd
+		# tapping Space at the surface gives a brief natural bob/hop (cannot levitate)
+		if Input.is_action_just_pressed("swim_up") and submersion > 0.65 and stamina > 8.0 and velocity.y < 1.2:
+			velocity.y = maxf(velocity.y, surface_hop_speed)
+			stamina = maxf(0.0, stamina - 6.0)
+			Audio.play("splash", -14.0, 0.12)
+	elif submersion < 0.99:
+		# breaching upward or diving just under the film: real gravity minus partial buoyancy
+		var buoy := air_gravity * (submersion / s_eq)
+		var net_y := minf(buoy - air_gravity, 0.0)   # above s_eq gravity wins smoothly
+		velocity.y += net_y * delta
+		if _water_entry_t < 0.45:
+			var ed := minf(1.0, water_entry_damp * (1.0 - _water_entry_t / 0.45) * submersion * delta)
+			velocity.y -= velocity.y * ed
 	else:
-		velocity.y += 0.15 * delta   # almost neutral buoyancy
-	# at the surface, swimming into a low shore: haul yourself out
-	if global_position.y > surf - 1.0 and effort > 0.3:
+		# fully submerged underwater: gentle surface lift only in top 1.6 m when not diving,
+		# otherwise near-neutral 6-DOF buoyancy
+		if _water_entry_t < 0.45:
+			var ed := minf(1.0, water_entry_damp * (1.0 - _water_entry_t / 0.45) * delta)
+			velocity.y -= velocity.y * ed
+		if global_position.y > surf - 1.6 and not diving and vert_in >= 0.0:
+			var near_top := smoothstep(surf - 1.6, surf - 0.6, global_position.y)
+			velocity.y += lerpf(0.15, 2.8, near_top) * delta
+		else:
+			velocity.y += 0.15 * delta
+
+	# smooth beach / low-shore exit (steps smoothly along slope instead of launching into mid-air)
+	if global_position.y > surf - 1.0 and effort > 0.25 and not diving:
 		var fwd := -global_transform.basis.z
-		var ahead := global_position + Vector3(fwd.x, 0, fwd.z).normalized() * 0.9
+		var fwd_flat := Vector3(fwd.x, 0.0, fwd.z).normalized()
+		var ahead := global_position + fwd_flat * 0.9
 		var g := Terrain.height_at(ahead.x, ahead.z)
-		if g > surf - 0.6 and g < surf + 1.4:
-			velocity.y = maxf(velocity.y, 4.0)
-			velocity += Vector3(fwd.x, 0, fwd.z).normalized() * 2.0 * delta
+		if g > surf - 0.65 and g < surf + 1.15:
+			var want_y := g - BODY_BOTTOM_Y + 0.04
+			if global_position.y < want_y:
+				var climb_v := clampf((want_y - global_position.y) * 3.8, 0.6, 2.6)
+				velocity.y = lerpf(velocity.y, climb_v, 1.0 - exp(-8.0 * delta))
+			velocity += fwd_flat * 2.2 * delta
+	walk_amt = lerpf(walk_amt, 0.0, 1.0 - exp(-6.0 * delta))
+
+
+## Pure ballistic air physics when out of the water (breaching, cliff jump, fall):
+## full gravity, aerodynamic drag, preserved launch momentum, minimal air steering,
+## and smooth decay of aquatic swim effort.
+func _airborne_physics(input_v: Vector2, delta: float) -> void:
+	air_time += delta
+	sprinting = false
+	water_vel = Vector3.ZERO
+	# gravity (reduced only slightly if feet still graze the top wave crest)
+	var crest_buoy := air_gravity * submersion * 0.45
+	velocity.y -= (air_gravity - crest_buoy) * delta
+	# aerodynamic drag (preserves horizontal launch inertia)
+	var k_air := minf(1.0, (air_drag + 0.6 * submersion) * delta)
+	velocity.x -= velocity.x * k_air
+	velocity.z -= velocity.z * k_air
+	velocity.y -= velocity.y * minf(1.0, (air_drag * 0.5 + 1.2 * submersion) * delta)
+	# minimal horizontal air control (cannot swim or accelerate freely in air)
+	if input_v.length() > 0.05:
+		var flat := transform.basis * Vector3(input_v.x, 0.0, input_v.y)
+		flat.y = 0.0
+		if flat.length() > 0.01:
+			var wish := flat.normalized() * minf(1.0, input_v.length())
+			var hvel := Vector3(velocity.x, 0.0, velocity.z)
+			if hvel.dot(wish) < WALK_SPEED * 0.85:
+				velocity += wish * air_control * delta
+	# stop swim stroke immediately in mid-air
+	swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-9.0 * delta))
+	_crawl_fwd_w = lerpf(_crawl_fwd_w, 0.0, 1.0 - exp(-8.0 * delta))
 	walk_amt = lerpf(walk_amt, 0.0, 1.0 - exp(-6.0 * delta))
 
 
@@ -356,19 +529,26 @@ func _process(delta: float) -> void:
 		shake = maxf(0.0, shake - delta * 2.5)
 		sx = randf_range(-1, 1) * shake * 0.15
 		sy = randf_range(-1, 1) * shake * 0.15
-	var swim := not in_base and not dead and not on_land
+	var swim := (env_state == EnvState.UNDERWATER or env_state == EnvState.SURFACE) and not dead
+	var airborne := is_airborne() and not dead
 	var local_v := global_transform.basis.inverse() * velocity
-	_roll = lerpf(_roll, clampf(-local_v.x * 0.025, -0.12, 0.12) if swim else 0.0, 1.0 - exp(-3.0 * delta))
+	_roll = lerpf(_roll, clampf(-local_v.x * 0.025, -0.12, 0.12) if swim else 0.0, 1.0 - exp(-3.5 * delta))
 	head.rotation.z = _roll + (sin(Water.time() * 0.7) * 0.01 if swim else 0.0)
 	var bob := sin(swim_phase * 2.0) * 0.025 * swim_effort if swim else 0.0
 	if swim and at_surface:
-		# crawl: the head rolls a little toward each arm as it pulls
-		head.rotation.z += sin(swim_phase) * 0.035 * swim_effort
-		bob = absf(sin(swim_phase)) * 0.03 * swim_effort
+		# crawl: gentle head stabilization roll toward the pulling shoulder (scaled by forward crawl weight)
+		var crawl_w := maxf(0.0, _crawl_fwd_w)
+		head.rotation.z += sin(swim_phase) * 0.042 * swim_effort * crawl_w
+		bob = absf(sin(swim_phase)) * 0.024 * swim_effort
+	elif airborne:
+		bob = 0.0
+	# brief splashdown dip when plunging into the sea from air
+	if _water_entry_t < 0.8:
+		bob -= exp(-_water_entry_t * 5.0) * sin(_water_entry_t * 10.0) * 0.12 * _entry_impact
 	# surfacing: the head comes up and tips back for the first breath
 	var st := surfacing_t
 	surfacing_t += delta
-	if st < 2.0:
+	if st < 2.0 and not airborne:
 		var tip := sin(PI * clampf(st / 1.1, 0.0, 1.0)) * (0.06 + 0.1 * gasp)
 		head.rotation.x = _pitch + tip
 		bob += exp(-st * 3.5) * sin(st * 8.0) * 0.08
@@ -405,7 +585,8 @@ func _process(delta: float) -> void:
 			_breath.restart()
 			Audio.play("bubbles", -9.0, 0.08)
 	if head_above != _was_above and not in_base:
-		Audio.play("splash", -6.0 if head_above else -9.0, 0.1)
+		if _water_entry_t > 0.35:
+			Audio.play("splash", -6.0 if head_above else -9.0, 0.1)
 		if head_above and _under_t > 1.2 and not on_land:
 			_surfaced()
 	_under_t = 0.0 if head_above else _under_t + delta
@@ -550,4 +731,6 @@ func respawn(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	global_position = pos
 	dead = false
+	air_time = 0.0
+	_water_entry_t = 99.0
 	_since_damage = 99.0

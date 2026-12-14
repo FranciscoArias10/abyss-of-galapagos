@@ -98,10 +98,7 @@ The whole Galápagos archipelago is playable at 1:100 scale (about 4 × 4 km; Is
 - **HUD** (`scripts/hud.gd`), drawn as if inside the dive mask: the mask frame,
   a compass strip with depth and the clock, round oxygen / health / energy gauges,
   notification cards and control hints.
-- **At the surface** the diver floats with the head out and swims front crawl
-  (look down or press Ctrl to dive); still, the hands scull. Coming up from a dive
-  gives a breath (a gasp and panting when the air ran out), water running down
-  the mask and a hand wiping it. Test with `--surft=0.9 --wet=0.6 --hover`.
+- **At the surface & out of the water:** continuous Archimedes submersion (`Player.submersion`) transitions smoothly between underwater 6-DOF swimming, surface floating/front crawl (horizon-locked Catmull-Rom stroke with torso/clavicle roll and flutter kick; low sculling when moving backward), and ballistic airborne physics (full gravity, air drag, natural fall/breach posture instead of mid-air swimming). Coming up from a dive gives a breath (a gasp and panting when the air ran out), water running down the mask and a hand wiping it. Test with `--surft=0.9 --wet=0.6 --hover` or `--vel=0,7.5,-3`.
 
 ## The sea (Blender ocean bake)
 

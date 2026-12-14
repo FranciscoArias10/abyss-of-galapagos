@@ -586,6 +586,8 @@ func _apply_test_args() -> void:
 		var pp := _vec(args["pos"])
 		pp.y = maxf(pp.y, Terrain.height_at(pp.x, pp.z) + 6.0)
 		player.global_position = pp
+	if args.has("vel"):
+		player.velocity = _vec(args["vel"])
 	if args.has("look"):
 		var p := (args["look"] as String).split(",")
 		player.set_look(deg_to_rad(float(p[0])), deg_to_rad(float(p[1])))
@@ -726,7 +728,9 @@ func _print_status() -> void:
 		player.oxygen, player.stamina, player.in_base, player.inventory])
 	print("[Status] base modules=%d power=%.1f integrity=%.2f hull=%.0f state=%d" % [base.modules.size(), base.power, base.integrity, base.hull, base.state])
 	print("[Status] wraiths ", states)
-	print("[Status] on_land=%s chunks=%d worst_frame=%.1fms worst_chunk=%.1fms biome=%s" % [player.on_land, terrain.loaded_chunk_count(), _max_dt * 1000.0, terrain.worst_chunk_ms, Terrain.biome_at(player.global_position)])
+	print("[Status] on_land=%s env=%d sub=%.2f pose=%s chunks=%d worst_frame=%.1fms worst_chunk=%.1fms biome=%s" % [
+		player.on_land, int(player.env_state), player.submersion, player.body.current_pose,
+		terrain.loaded_chunk_count(), _max_dt * 1000.0, terrain.worst_chunk_ms, Terrain.biome_at(player.global_position)])
 	_max_dt = 0.0
 	if Audio.instance:
 		var a := Audio.instance

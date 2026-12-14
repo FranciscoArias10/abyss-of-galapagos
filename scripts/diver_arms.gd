@@ -16,33 +16,50 @@ const WATCH_AT := 0.8          # watch position along the forearm (0 elbow, 1 wr
 # where the watch face sits (camera space) when you look at it
 const LOOK_WATCH := Vector3(-0.03, -0.07, -0.25)
 const LOOK_DIR := Vector3(1.0, 0.06, -0.32)   # forearm nearly level across the view: the dial reads upright
-# swimming flat the breaststroke pulls under the chest, out of sight: the arms
-# turn up and in at the shoulder by these angles so it plays in front of you
+# swimming flat underwater the breaststroke pulls under the chest, out of sight:
+# the arms turn up and in at the shoulder by these angles so it plays in front of you
 const SWIM_LIFT := 0.5
 const SWIM_IN := 0.42
-# front crawl at the surface, RIGHT hand, camera space: [t, position, palm
-# roll, elbow high]. The hand enters the water ahead, pulls under the body,
-# leaves the water at the hip and swings forward over the water with the elbow
-# up; the left arm runs half a cycle behind. Swimming backward the cycle runs
-# in reverse. Positions are for a shoulder at CRAWL_SHOULDER.
-const CRAWL := [
-	[0.00, Vector3(0.1, -0.1, -0.62), 0.15, 0.5],
-	[0.14, Vector3(0.13, -0.3, -0.6), 0.0, 0.0],
-	[0.32, Vector3(0.17, -0.52, -0.4), 0.1, 0.0],
-	[0.48, Vector3(0.28, -0.64, -0.12), 0.5, 0.0],
-	[0.60, Vector3(0.4, -0.5, -0.02), 1.2, 0.8],
-	[0.80, Vector3(0.32, -0.02, -0.34), 1.0, 1.0],
-	[1.00, Vector3(0.1, -0.1, -0.62), 0.15, 0.5],
+# front crawl at the surface, RIGHT arm, relative to actual shoulder in body-horizon
+# space (units = fraction of full arm reach up + fore, so the elbow never hyper-locks).
+# 8 evenly spaced cyclic waypoints sampled with periodic Catmull-Rom (C1 smooth velocity):
+#   [offset_R, palm_roll_rad, elbow_high (0..1), wrist_flex_rad]
+const CRAWL_KEYS := [
+	[Vector3(-0.08, -0.04, -0.84), -0.30, 0.55, -0.16],   # 0.000 water entry: clean finger-first slice
+	[Vector3(-0.06, -0.32, -0.78),  0.05, 0.30, -0.24],   # 0.125 early catch: high-elbow anchor
+	[Vector3(-0.10, -0.64, -0.44),  0.15, 0.05, -0.20],   # 0.250 mid pull: bent-elbow insweep under chest
+	[Vector3( 0.08, -0.58, -0.06),  0.42, 0.15, -0.10],   # 0.375 push finish: accelerating past ribs/hip
+	[Vector3( 0.28, -0.24,  0.10),  0.75, 0.72,  0.16],   # 0.500 release/exit: edgewise slip out at hip
+	[Vector3( 0.34,  0.14, -0.16),  0.55, 1.00,  0.22],   # 0.625 early recovery: high-elbow lift
+	[Vector3( 0.26,  0.24, -0.50),  0.20, 0.92,  0.10],   # 0.750 mid recovery: sweeping forward over waves
+	[Vector3( 0.08,  0.16, -0.76), -0.18, 0.72, -0.06],   # 0.875 late recovery: extending into entry
 ]
-const CRAWL_REF := Vector3(0.22, -0.46, 0.2)      # shoulder the keys were designed for
-const CRAWL_SHOULDER := Vector3(0.18, -0.26, 0.16) # where that shoulder sits in view
-const CRAWL_SCALE := 0.8
+# backward surface swimming: controlled low sculling / reverse breaststroke push
+# (hands stay below chin height near the water surface, never swinging across the sky)
+const BACK_SCULL_KEYS := [
+	[Vector3( 0.02, -0.24, -0.42),  0.10, 0.10, -0.14],   # 0.000 gather in front of chest
+	[Vector3( 0.10, -0.12, -0.68),  0.22, 0.14, -0.24],   # 0.167 forward push against water
+	[Vector3( 0.28, -0.10, -0.66),  0.40, 0.16, -0.20],   # 0.333 outward sweep
+	[Vector3( 0.42, -0.22, -0.46),  0.55, 0.14, -0.06],   # 0.500 finish sweep at side
+	[Vector3( 0.34, -0.34, -0.24),  0.25, 0.08,  0.08],   # 0.667 feather edgewise back
+	[Vector3( 0.14, -0.32, -0.26),  0.08, 0.08,  0.00],   # 0.833 glide inward
+]
+
+@export_group("Surface & Airborne Animation")
+@export var crawl_torso_roll := 0.36           # total spine + chest roll amplitude in front crawl (rad)
+@export var crawl_clavicle_reach := 0.16       # clavicle forward protraction amplitude (rad)
+@export var crawl_clavicle_shrug := 0.12       # clavicle lift during high-elbow recovery (rad)
+@export var crawl_flutter_amp := 0.24          # hip pitch amplitude for surface flutter kick (rad)
+@export var crawl_blend_speed := 3.8           # transition speed into/out of surface crawl (1/s)
+@export var air_blend_speed := 5.5             # transition speed into airborne balance pose (1/s)
 
 var player: Player
 var body: DiverBody
 var watch_open := false
 var watch := 0.0               # 0 = arm in the clip, 1 = watch raised to the face
 var _arms := []                # per side: dictionary of bones, rest frames, watch pivot
+var _legs := []                # per side: thigh/shin/foot bone indices, lengths & rest frames
+var _torso := {}               # spine, chest, neck bone indices for crawl body roll
 var _face: Control
 var _vp: SubViewport
 var _screen: MeshInstance3D    # the dial's display (turns upright when the wrist is raised)
@@ -56,9 +73,11 @@ var _wipe := 0.0
 var _wipe_y := 0.0
 var _gw := 0.0
 var _drown := 0.0              # 0 .. 1: out of air, clawing for the surface
-var _crawl := 0.0              # 0 .. 1: swimming at the surface (front crawl)
-var _crawl_dir := 1.0          # 1 forward, -1 swimming backward
+var _crawl := 0.0              # 0 .. 1: forward surface front crawl
+var _back_swim := 0.0          # 0 .. 1: backward surface sculling
+var _air := 0.0                # 0 .. 1: airborne balance / fall brace (no mid-air swimming)
 var _curl := [0.45, 0.45]
+var _thumb_tuck := [0.0, 0.0]
 static var _mats := {}
 
 
@@ -151,6 +170,11 @@ func setup(p: Player) -> void:
 	player = p
 	body = p.body
 	var skel := body.character.skeleton
+	_torso = {
+		"spine": skel.find_bone("spine"),
+		"chest": skel.find_bone("chest"),
+		"neck": skel.find_bone("neck"),
+	}
 	for side in [-1.0, 1.0]:
 		var sfx := ".R" if side > 0.0 else ".L"
 		var arm := {"side": side, "sfx": sfx}
@@ -161,6 +185,9 @@ func setup(p: Player) -> void:
 		if side < 0.0:
 			_build_watch(piv)
 		_arms.append(arm)
+		var leg := {"side": side, "sfx": sfx}
+		_rig_leg(leg, skel)
+		_legs.append(leg)
 	# own render layer so the head-mounted flashlight does not blow it out
 	for mi in find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).layers = 2
@@ -192,6 +219,7 @@ func _rig_arm(arm: Dictionary, skel: Skeleton3D) -> void:
 		arm["bone_" + key[0]] = skel.find_bone(key[1] + sfx)
 		# bone pose relative to the segment frame
 		arm["rest_" + key[0]] = (frames[key[0]] as Transform3D).affine_inverse() * (rest.call(key[1]) as Transform3D)
+	arm["bone_clav"] = skel.find_bone("shoulder" + sfx)
 	var joints := []
 	var palm := Vector3(-side, 0, 0)
 	for fi in 5:
@@ -205,6 +233,28 @@ func _rig_arm(arm: Dictionary, skel: Skeleton3D) -> void:
 			var axis := g.basis.inverse() * d.normalized().cross(toward).normalized()
 			joints.append([i, skel.get_bone_rest(i).basis.get_rotation_quaternion(), axis.normalized(), f == "thumb", k, fi])
 	arm["joints"] = joints
+
+
+## Leg bone indices, rest lengths and sagittal-plane rest frames (for surface
+## flutter kick and airborne posture).
+func _rig_leg(leg: Dictionary, skel: Skeleton3D) -> void:
+	var sfx: String = leg["sfx"]
+	var rest := func(name: String) -> Transform3D: return skel.get_bone_global_rest(skel.find_bone(name + sfx))
+	var hip: Vector3 = rest.call("thigh").origin
+	var knee: Vector3 = rest.call("shin").origin
+	var ank: Vector3 = rest.call("foot").origin
+	var toe: Vector3 = rest.call("toe").origin
+	leg["len_thigh"] = hip.distance_to(knee)
+	leg["len_shin"] = knee.distance_to(ank)
+	leg["len_foot"] = ank.distance_to(toe)
+	var frames := {
+		"thigh": _frame(hip, knee, Vector3.RIGHT),
+		"shin": _frame(knee, ank, Vector3.RIGHT),
+		"foot": _frame(ank, toe, Vector3.RIGHT),
+	}
+	for key in ["thigh", "shin", "foot"]:
+		leg["bone_" + key] = skel.find_bone(key + sfx)
+		leg["rest_" + key] = (frames[key] as Transform3D).affine_inverse() * (rest.call(key) as Transform3D)
 
 
 static func _frame(a: Vector3, b: Vector3, up: Vector3) -> Transform3D:
@@ -294,17 +344,49 @@ func set_watch(on: bool) -> void:
 	Audio.play("ui_hover" if on else "ui_click", -12.0, 0.05)
 
 
-## Samples a key-pose cycle at t (0..1, wraps): [position, palm roll, elbow high].
-static func _sample(t: float, keys: Array) -> Array:
-	t = fposmod(t, 1.0)
-	for i in keys.size() - 1:
-		var a: Array = keys[i]
-		var b: Array = keys[i + 1]
-		if t <= float(b[0]):
-			var u := (t - float(a[0])) / (float(b[0]) - float(a[0]))
-			u = u * u * (3.0 - 2.0 * u)
-			return [(a[1] as Vector3).lerp(b[1], u), lerpf(a[2], b[2], u), lerpf(a[3], b[3], u)]
-	return [keys[0][1], keys[0][2], keys[0][3]]
+static func _catmull_v3(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * (
+		(2.0 * p1)
+		+ (-p0 + p2) * t
+		+ (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+		+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+	)
+
+
+static func _catmull_f(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
+	var t2 := t * t
+	var t3 := t2 * t
+	return 0.5 * (
+		(2.0 * p1)
+		+ (-p0 + p2) * t
+		+ (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+		+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+	)
+
+
+## Periodic Catmull-Rom spline over evenly spaced cyclic waypoints:
+## returns [offset_in_R, palm_roll, elbow_high, wrist_flex] with continuous
+## velocity (no pauses or hitches at keyframe boundaries).
+static func _sample_cyclic(u: float, keys: Array) -> Array:
+	var n := keys.size()
+	var s := fposmod(u, 1.0) * float(n)
+	var i1 := int(floorf(s)) % n
+	var t := s - floorf(s)
+	var i0 := (i1 - 1 + n) % n
+	var i2 := (i1 + 1) % n
+	var i3 := (i1 + 2) % n
+	var k0: Array = keys[i0]
+	var k1: Array = keys[i1]
+	var k2: Array = keys[i2]
+	var k3: Array = keys[i3]
+	return [
+		_catmull_v3(k0[0], k1[0], k2[0], k3[0], t),
+		_catmull_f(float(k0[1]), float(k1[1]), float(k2[1]), float(k3[1]), t),
+		clampf(_catmull_f(float(k0[2]), float(k1[2]), float(k2[2]), float(k3[2]), t), 0.0, 1.0),
+		_catmull_f(float(k0[3]), float(k1[3]), float(k2[3]), float(k3[3]), t),
+	]
 
 
 ## 0 before a, eases up to 1 by b, holds until c, eases back to 0 by d.
@@ -327,20 +409,27 @@ func _process(delta: float) -> void:
 		cam.fov = Settings.fov - 12.0 * _w   # focus on the wrist
 	if _face:
 		_face.queue_redraw()
-	# surfacing: the right hand comes up to the mask and wipes it top to bottom
+	var airborne := player.is_airborne()
+	# surfacing: the right hand comes up to the mask and wipes it top to bottom (not mid-air)
 	var st := player.surfacing_t
-	_wipe = _env(st, 0.4, 0.68, 1.3, 1.65) if not player.dead and not player.on_land else 0.0
+	_wipe = _env(st, 0.4, 0.68, 1.3, 1.65) if not player.dead and not player.on_land and not airborne else 0.0
 	_wipe_y = lerpf(0.07, -0.13, smoothstep(0.7, 1.35, st))
 	_gw = _env(_grab, 0.0, 0.16, 0.28, 0.6) if not player.dead else 0.0
-	var no_air := player.oxygen <= 0.0 and not player.on_land and not player.in_base and not player.at_surface and not player.dead
+	var no_air := player.oxygen <= 0.0 and player.env_state == Player.EnvState.UNDERWATER and not player.dead
 	_drown = move_toward(_drown, 1.0 if no_air else 0.0, delta * 2.5)
-	# at the surface, moving: the arms stroke over the water (front crawl),
-	# reversed when swimming backward
-	var lv := player.global_transform.basis.inverse() * player.velocity
-	var surf_swim := player.at_surface and not player.on_land and not player.in_base and not player.dead 			and player.swim_effort > 0.25 and Vector2(lv.x, lv.z).length() > 0.4
-	_crawl = move_toward(_crawl, 1.0 if surf_swim else 0.0, delta * 3.0)
-	if surf_swim:
-		_crawl_dir = move_toward(_crawl_dir, -1.0 if lv.z > 0.3 else 1.0, delta * 4.0)
+	var pose := body.current_pose if body else "stand"
+	_crawl = move_toward(_crawl, 1.0 if pose == "surface_crawl" and not player.dead else 0.0, delta * crawl_blend_speed)
+	_back_swim = move_toward(_back_swim, 1.0 if pose == "surface_back" and not player.dead else 0.0, delta * crawl_blend_speed)
+	_air = move_toward(_air, 1.0 if pose == "air" and not player.dead else 0.0, delta * (air_blend_speed if pose == "air" else 4.0))
+
+
+## Rotates a bone's global pose by an incremental rotation expressed in `ref_basis` space.
+static func _rotate_bone_in(skel: Skeleton3D, idx: int, ref_basis: Basis, axis: Vector3, angle: float) -> void:
+	if idx < 0 or absf(angle) < 0.0001:
+		return
+	var rs := ref_basis * Basis(axis, angle) * ref_basis.inverse()
+	var g := skel.get_bone_global_pose(idx)
+	skel.set_bone_global_pose(idx, Transform3D(rs * g.basis, g.origin))
 
 
 ## Called by the skeleton modifier once the clip has posed the body.
@@ -348,9 +437,44 @@ func _apply(delta: float) -> void:
 	var skel := body.character.skeleton
 	var T := skel.global_transform.affine_inverse() * global_transform   # camera -> skeleton
 	var Ti := T.affine_inverse()
-	var cl := 1.0 / T.basis.get_scale().x        # skeleton units -> camera metres
+	var cl := 1.0 / T.basis.get_scale().x        # skeleton units -> metres
 	var up_c := _upper * cl
 	var fo_c := _fore * cl
+	var reach := up_c + fo_c
+
+	# Body-horizontal reference frame at eye height (yaw-aligned with the player,
+	# level with the ocean horizon). Surface strokes and airborne arms use this
+	# space so looking up at the sky or cliffs never lifts the arms into mid-air.
+	var h_pitch := clampf(player._pitch * 0.14, -0.14, 0.03)
+	var H_world := Transform3D(player.global_transform.basis * Basis(Vector3.RIGHT, h_pitch), player.head.global_position)
+	var TH := skel.global_transform.affine_inverse() * H_world   # body-horizon -> skeleton
+	var THi := TH.affine_inverse()
+	var tb_h := TH.basis.orthonormalized()
+	var surf_y_h := clampf(player.surface_height - player.head.global_position.y, -0.44, -0.16)
+
+	# --- 1. Torso roll & clavicle protraction/shrug during surface front crawl
+	# Applied BEFORE reading shoulder positions S, so arm IK starts from the
+	# rolled, reaching shoulder joint in one unbroken anatomical chain.
+	if _crawl > 0.001:
+		var cw := _crawl * _crawl * (3.0 - 2.0 * _crawl)
+		var roll_wave := sin(player.swim_phase)
+		_rotate_bone_in(skel, _torso["spine"], tb_h, Vector3.BACK, -crawl_torso_roll * 0.42 * roll_wave * cw)
+		_rotate_bone_in(skel, _torso["chest"], tb_h, Vector3.BACK, -crawl_torso_roll * 0.58 * roll_wave * cw)
+		# vestibulo-ocular stabilization: keep neck/head steady toward the horizon
+		_rotate_bone_in(skel, _torso["neck"], tb_h, Vector3.BACK, crawl_torso_roll * 0.72 * roll_wave * cw)
+		for a in 2:
+			var arm: Dictionary = _arms[a]
+			var side: float = arm["side"]
+			var clav: int = arm["bone_clav"]
+			var arm_ph := player.swim_phase + (0.0 if side > 0.0 else PI)
+			# protract clavicle forward on entry/glide, elevate slightly on high-elbow recovery
+			var protract := cos(arm_ph) * crawl_clavicle_reach * cw
+			var shrug := maxf(0.0, -sin(arm_ph + 0.45)) * crawl_clavicle_shrug * cw
+			_rotate_bone_in(skel, clav, tb_h, Vector3.UP, side * protract)
+			_rotate_bone_in(skel, clav, tb_h, Vector3.BACK, side * shrug)
+
+	# --- 2. Arms: camera-space gestures (watch, mask wipe, grab, drown) and
+	# body-horizon biomechanical locomotion (front crawl, back scull, airborne brace)
 	for a in 2:
 		var arm: Dictionary = _arms[a]
 		var side: float = arm["side"]
@@ -358,7 +482,9 @@ func _apply(delta: float) -> void:
 		var i_f: int = arm["bone_fore"]
 		var ih: int = arm["bone_hand"]
 		var wt := 0.0
-		var curl := 0.45
+		var curl := 0.48
+		var tuck := 0.0
+		var use_horizon := false
 		var sv := body.swim_view
 		if sv > 0.001:
 			var rc := Basis(Vector3.RIGHT, SWIM_LIFT * sv) * Basis(Vector3.UP, SWIM_IN * sv * side)
@@ -385,8 +511,6 @@ func _apply(delta: float) -> void:
 			S = E - se.normalized() * up_c
 			hinge = se.normalized().cross(d).normalized() * side
 			var face := (-LOOK_WATCH).normalized()
-			# relaxed wrist: the hand drops slightly away from the face, with a
-			# small living motion while it is held up
 			hand_fwd = (d - face * 0.3).normalized()
 			hand_up = face
 			hand_fwd = hand_fwd.rotated(face, sin(_time * 0.8) * 0.05).normalized()
@@ -401,36 +525,21 @@ func _apply(delta: float) -> void:
 				tgt = Vector3(0.02, _wipe_y, -0.13)
 				hand_fwd = Vector3(-0.2, 1.0, 0.05).normalized()
 				hand_up = Vector3(0.1, 0.0, -1.0).normalized()
-				curl = 0.22
+				curl = 0.28
+				tuck = 0.5
 			else:
 				# a quick reach forward and down, then back with the catch
 				wt = _gw
 				tgt = Vector3(0.1, -0.26, -0.6)
 				hand_fwd = Vector3(0.12, -0.25, -1.0).normalized()
 				hand_up = Vector3.UP.rotated(hand_fwd, -0.25)
-				curl = lerpf(0.3, 0.95, _env(_grab, 0.12, 0.24, 0.4, 0.7))
+				curl = lerpf(0.35, 0.95, _env(_grab, 0.12, 0.24, 0.4, 0.7))
 			var res := _solve_elbow(S, tgt, side, up_c, fo_c)
 			E = res[0]
 			hinge = res[1]
 			H = E + (tgt - E).normalized() * fo_c
-		if _crawl > 0.001 and wt < 0.001:
-			wt = _crawl
-			var ph := player.swim_phase / TAU * (1.0 if _crawl_dir >= 0.0 else -1.0) + (0.0 if side > 0.0 else 0.5)
-			var smp := _sample(ph, CRAWL)
-			var key: Vector3 = smp[0]
-			var tgt := Vector3(CRAWL_SHOULDER.x * side, CRAWL_SHOULDER.y, CRAWL_SHOULDER.z) 					+ (Vector3(key.x * side, key.y, key.z) - Vector3(CRAWL_REF.x * side, CRAWL_REF.y, CRAWL_REF.z)) * CRAWL_SCALE
-			tgt.x = maxf(tgt.x * side, 0.12) * side   # hands never cross the midline
-			var res := _solve_elbow(S, tgt, side, up_c, fo_c, float(smp[2]))
-			E = res[0]
-			hinge = res[1]
-			H = E + (tgt - E).normalized() * fo_c
-			hand_fwd = (H - E).normalized().lerp(Vector3(side * 0.12, -0.05, -1.0).normalized(), 0.45).normalized()
-			hand_up = Vector3.UP.rotated(hand_fwd, -float(smp[1]) * side)
-			# flat, fingers together on the pull; relaxed on the recovery
-			var cp := fposmod(ph, 1.0)
-			curl = lerpf(0.42, 0.14, clampf(1.0 - absf(cp - 0.3) / 0.25, 0.0, 1.0))
-		if _drown > 0.001 and wt < 0.001:
-			# out of air: the hands claw upward toward the surface, out of time
+		elif _drown > 0.001:
+			# out of air underwater: hands claw upward toward the surface
 			wt = _drown
 			var ph := _time * (5.2 + side * 0.9) + side * 1.7
 			var tgt := Vector3((0.2 + 0.07 * sin(ph * 0.7)) * side, -0.04 + 0.18 * sin(ph), -0.34 + 0.08 * cos(ph * 0.8))
@@ -441,18 +550,105 @@ func _apply(delta: float) -> void:
 			hand_fwd = ((H - E).normalized() + Vector3(0, 0.8, 0)).normalized()
 			hand_up = Vector3(side * 0.3, 0.0, 1.0).normalized().rotated(hand_fwd, 0.6 * sin(ph * 1.3) * side)
 			curl = 0.78 + 0.18 * sin(_time * (9.0 + side))
+		elif _air > 0.001:
+			# airborne (breaching / jumping / falling): natural athletic forward
+			# balance & fall brace — elbows bent comfortably down, never T-posed or swimming
+			use_horizon = true
+			wt = _air * _air * (3.0 - 2.0 * _air)
+			S = THi * skel.get_bone_global_pose(iu).origin
+			var vy_n := clampf(player.velocity.y / 8.0, -1.0, 1.0)
+			var fall_w := clampf(-vy_n, 0.0, 1.0)
+			var sway := sin(_time * 4.2 + side * 1.3) * 0.025
+			var off_air := Vector3(
+				lerpf(0.14, 0.22, fall_w) * side,
+				lerpf(-0.46, -0.14, fall_w) + sway,
+				lerpf(-0.46, -0.58, fall_w)
+			) * reach
+			var tgt := S + off_air
+			tgt.x = maxf(tgt.x * side, 0.14) * side
+			var res := _solve_elbow(S, tgt, side, up_c, fo_c, 0.0)
+			E = res[0]
+			hinge = res[1]
+			H = E + (tgt - E).normalized() * fo_c
+			var fdir_a := (H - E).normalized()
+			hand_fwd = (fdir_a + Vector3(0.0, -0.08, -0.18)).normalized()
+			hand_up = Vector3(side * 0.3, 1.0, 0.1).normalized()
+			curl = 0.55 + 0.08 * fall_w
+			tuck = 0.15
+		elif _crawl > 0.001:
+			# surface front crawl in body-horizon space (anchored to rolled shoulder & water plane)
+			use_horizon = true
+			wt = _crawl * _crawl * (3.0 - 2.0 * _crawl)
+			S = THi * skel.get_bone_global_pose(iu).origin
+			var u := fposmod(player.swim_phase / TAU + (0.0 if side > 0.0 else 0.5), 1.0)
+			var smp := _sample_cyclic(u, CRAWL_KEYS)
+			var off_r: Vector3 = smp[0]
+			var palm_roll: float = smp[1]
+			var el_high: float = smp[2]
+			var wrist_flex: float = smp[3]
+			var tgt := S + Vector3(off_r.x * side, off_r.y, off_r.z) * reach
+			# keep the stroke anchored cleanly to the actual wave height (entry slices water,
+			# recovery skims cleanly above waves without climbing into the sky)
+			var water_anchor := surf_y_h + 0.08
+			tgt.y = lerpf(tgt.y, water_anchor + off_r.y * reach, 0.38)
+			tgt.y = minf(tgt.y, -0.07)   # stays cleanly below eye level (never blocks sky/horizon)
+			tgt.x = maxf(tgt.x * side, 0.10) * side   # hands never cross past midline
+			var res := _solve_elbow(S, tgt, side, up_c, fo_c, el_high)
+			E = res[0]
+			hinge = res[1]
+			H = E + (tgt - E).normalized() * fo_c
+			# ergonomic wrist: stays aligned with forearm + subtle catch flexion / recovery droop
+			var fdir_c := (H - E).normalized()
+			var bend_axis := hinge.normalized() * side
+			hand_fwd = fdir_c.rotated(bend_axis, wrist_flex).normalized()
+			var base_up := Vector3.UP
+			if absf(hand_fwd.dot(base_up)) > 0.92:
+				base_up = Vector3.FORWARD
+			hand_up = base_up.rotated(hand_fwd, -palm_roll * side)
+			# cupped flat swimmer's hand on pull (thumb tucked snugly alongside index); relaxed on recovery
+			var pull_w := clampf(1.0 - absf(u - 0.25) / 0.25, 0.0, 1.0)
+			curl = lerpf(0.52, 0.34, pull_w)
+			tuck = lerpf(0.55, 0.95, pull_w)
+		elif _back_swim > 0.001:
+			# backward surface swimming: low controlled forward-outward sculling push
+			use_horizon = true
+			wt = _back_swim * _back_swim * (3.0 - 2.0 * _back_swim)
+			S = THi * skel.get_bone_global_pose(iu).origin
+			var u := fposmod(player.swim_phase / TAU + (0.0 if side > 0.0 else 0.12), 1.0)
+			var smp := _sample_cyclic(u, BACK_SCULL_KEYS)
+			var off_r: Vector3 = smp[0]
+			var palm_roll: float = smp[1]
+			var el_high: float = smp[2]
+			var wrist_flex: float = smp[3]
+			var tgt := S + Vector3(off_r.x * side, off_r.y, off_r.z) * reach
+			tgt.y = minf(tgt.y, surf_y_h + 0.12)   # stays cleanly at water height, never across the face
+			tgt.x = maxf(tgt.x * side, 0.12) * side
+			var res := _solve_elbow(S, tgt, side, up_c, fo_c, el_high)
+			E = res[0]
+			hinge = res[1]
+			H = E + (tgt - E).normalized() * fo_c
+			var fdir_b := (H - E).normalized()
+			hand_fwd = fdir_b.rotated(hinge.normalized() * side, wrist_flex).normalized()
+			hand_up = Vector3.UP.rotated(hand_fwd, -palm_roll * side)
+			curl = 0.40
+			tuck = 0.85
+
 		if wt > 0.001:
+			var T_use := TH if use_horizon else T
 			var fdir := (H - E).normalized()
-			hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd)).normalized()
+			hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd))
+			if hand_up.length() < 0.001:
+				hand_up = Vector3.RIGHT * side
+			hand_up = hand_up.normalized()
 			if fore_up == Vector3.ZERO:
 				# the forearm takes half the wrist's twist (pronation), the hand the rest
 				var h_perp := (hinge - fdir * hinge.dot(fdir)).normalized()
 				var u_perp := (hand_up - fdir * hand_up.dot(fdir)).normalized()
 				fore_up = h_perp.slerp(u_perp, 0.5) if h_perp.dot(u_perp) > -0.95 else h_perp
-			var b := T.basis
-			var Ss := T * S
-			var Es := T * E
-			var Hs := T * H
+			var b := T_use.basis
+			var Ss := T_use * S
+			var Es := T_use * E
+			var Hs := T_use * H
 			var ik_u := _frame(Ss, Es, (b * hinge).normalized()) * (arm["rest_upper"] as Transform3D)
 			var ik_f := _frame(Es, Hs, (b * fore_up).normalized()) * (arm["rest_fore"] as Transform3D)
 			var ik_h := Transform3D(Basis.looking_at((b * hand_fwd).normalized(), (b * hand_up).normalized()), Hs) * (arm["rest_hand"] as Transform3D)
@@ -464,12 +660,19 @@ func _apply(delta: float) -> void:
 			skel.set_bone_global_pose(ih, an_h.interpolate_with(ik_h, wt))
 		# fingers
 		_curl[a] = lerpf(float(_curl[a]), curl, 1.0 - exp(-10.0 * delta))
+		_thumb_tuck[a] = lerpf(float(_thumb_tuck[a]), tuck, 1.0 - exp(-10.0 * delta))
 		if wt > 0.001:
-			_pose_fingers(arm, float(_curl[a]), wt, side)
+			_pose_fingers(arm, float(_curl[a]), float(_thumb_tuck[a]), wt, side)
 		# the watch rides on the forearm, whatever pose it ended in
 		if side < 0.0:
 			var fg := skel.get_bone_global_pose(i_f) * (arm["rest_fore"] as Transform3D).affine_inverse()
 			(arm["fore"] as Node3D).transform = Ti * fg
+
+	# --- 3. Legs: freestyle flutter kick at surface (replaces frog-kick) and
+	# natural upright airborne leg poise (replaces mid-air swimming/treading)
+	if _crawl > 0.001 or _air > 0.001:
+		_apply_legs(skel, TH, THi, cl)
+
 	# the hand passing over the mask clears the drops above it
 	if _wipe > 0.3 and Game.instance and Game.instance.hud:
 		var cam := get_parent() as Camera3D
@@ -489,19 +692,86 @@ func _apply(delta: float) -> void:
 		_screen.transform = _screen_base * Transform3D(Basis(Vector3(0, 0, 1), ang * _w), Vector3.ZERO)
 
 
-func _pose_fingers(arm: Dictionary, curl: float, wt: float, side: float) -> void:
+## Poses the legs in body-horizon space for surface front-crawl flutter kick or
+## upright airborne falling/jumping posture.
+func _apply_legs(skel: Skeleton3D, TH: Transform3D, THi: Transform3D, cl: float) -> void:
+	var right_s := (TH.basis * Vector3.RIGHT).normalized()
+	var vy_n := clampf(player.velocity.y / 8.0, -1.0, 1.0)
+	var fall_w := clampf(-vy_n, 0.0, 1.0)
+	for leg: Dictionary in _legs:
+		var side: float = leg["side"]
+		var it: int = leg["bone_thigh"]
+		var is_: int = leg["bone_shin"]
+		var if_: int = leg["bone_foot"]
+		if it < 0 or is_ < 0 or if_ < 0:
+			continue
+		var l_th: float = float(leg["len_thigh"]) * cl
+		var l_sh: float = float(leg["len_shin"]) * cl
+		var l_fo: float = float(leg["len_foot"]) * cl
+		var hip_h := THi * skel.get_bone_global_pose(it).origin
+		var wt := 0.0
+		var thigh_dir := Vector3.DOWN
+		var shin_dir := Vector3.DOWN
+		var foot_dir := Vector3.FORWARD
+		if _air >= _crawl and _air > 0.001:
+			# upright airborne stance: dynamic athletic jump/fall silhouette (asymmetric knee tuck)
+			wt = _air * _air * (3.0 - 2.0 * _air)
+			var lead := side < 0.0
+			var hip_fwd := (0.44 + 0.22 * fall_w) if lead else (0.14 + 0.12 * fall_w)
+			var knee_back := (0.72 + 0.30 * fall_w) if lead else (0.36 + 0.22 * fall_w)
+			thigh_dir = Vector3(side * 0.06, -cos(hip_fwd), -sin(hip_fwd)).normalized()
+			var shin_a := hip_fwd - knee_back
+			shin_dir = Vector3(side * 0.04, -cos(shin_a), -sin(shin_a)).normalized()
+			foot_dir = Vector3(side * 0.04, -0.38, -0.92).normalized()
+		elif _crawl > 0.001:
+			# 4-beat freestyle flutter kick trailing cleanly behind the hips under water
+			wt = _crawl * _crawl * (3.0 - 2.0 * _crawl)
+			var kph := player.swim_phase * 2.0 + (0.0 if side > 0.0 else PI)
+			# base downward trail (~14 deg) + alternating hip whip
+			var th_a := -0.24 + crawl_flutter_amp * sin(kph)
+			# flexible knee bend lagging behind the hip downbeat
+			var knee_flex := 0.14 + 0.34 * maxf(0.0, sin(kph - 0.85))
+			var sh_a := th_a - knee_flex
+			# streamlined plantar-flexed foot trailing along the kick
+			var fo_a := sh_a - 0.18 + 0.14 * sin(kph - 1.35)
+			thigh_dir = Vector3(side * 0.03, sin(th_a), cos(th_a)).normalized()
+			shin_dir = Vector3(side * 0.02, sin(sh_a), cos(sh_a)).normalized()
+			foot_dir = Vector3(side * 0.02, sin(fo_a), cos(fo_a)).normalized()
+		if wt > 0.001:
+			var knee_h := hip_h + thigh_dir * l_th
+			var ank_h := knee_h + shin_dir * l_sh
+			var toe_h := ank_h + foot_dir * l_fo
+			var hip_s := TH * hip_h
+			var knee_s := TH * knee_h
+			var ank_s := TH * ank_h
+			var toe_s := TH * toe_h
+			var ik_t := _frame(hip_s, knee_s, right_s) * (leg["rest_thigh"] as Transform3D)
+			var ik_s := _frame(knee_s, ank_s, right_s) * (leg["rest_shin"] as Transform3D)
+			var ik_f := _frame(ank_s, toe_s, right_s) * (leg["rest_foot"] as Transform3D)
+			skel.set_bone_global_pose(it, skel.get_bone_global_pose(it).interpolate_with(ik_t, wt))
+			skel.set_bone_global_pose(is_, skel.get_bone_global_pose(is_).interpolate_with(ik_s, wt))
+			skel.set_bone_global_pose(if_, skel.get_bone_global_pose(if_).interpolate_with(ik_f, wt))
+
+
+func _pose_fingers(arm: Dictionary, curl: float, tuck: float, wt: float, side: float) -> void:
 	var c := curl - 0.38   # the model's hands are already relaxed
 	var weights := [0.55, 1.0, 0.75]
 	var skel := body.character.skeleton
 	for j: Array in arm["joints"]:
 		var k: int = j[4]
 		var fo := 0.0
-		if side < 0.0:
-			# idle fidgeting while the hand is held up: a ripple across the
-			# fingers, the thumb rubbing the index
-			fo = 0.12 * sin(_time * 1.6 - int(j[5]) * 0.75) + 0.06 if not j[3] else 0.15 * sin(_time * 2.3)
-		var cf := c + fo
-		var ang := cf * 0.45 if j[3] else cf * float(weights[k]) * (1.15 if k > 0 else 1.0)
+		# idle watch fidgeting ONLY while reading the watch (never while swimming!)
+		if side < 0.0 and _w > 0.05:
+			var raw_fo := 0.12 * sin(_time * 1.6 - int(j[5]) * 0.75) + 0.06 if not j[3] else 0.15 * sin(_time * 2.3)
+			fo = raw_fo * _w
+		var ang := 0.0
+		if j[3]:
+			# thumb: gentle streamline alignment without hooking downward under the palm
+			var thumb_c := clampf((c + fo) * 0.35 + tuck * 0.12, -0.08, 0.26)
+			ang = thumb_c * (0.40 if k == 0 else 0.22)
+		else:
+			var cf := c + fo
+			ang = cf * float(weights[k]) * (1.15 if k > 0 else 1.0)
 		var q := (j[1] as Quaternion) * Quaternion(j[2], ang)
 		skel.set_bone_pose_rotation(j[0], skel.get_bone_pose_rotation(j[0]).slerp(q, wt))
 

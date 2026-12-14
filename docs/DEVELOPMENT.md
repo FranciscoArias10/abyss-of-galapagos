@@ -90,24 +90,30 @@ nada.
 - `resource_node.gd`: menas recolectables (E).
 
 ### Jugador y personaje (primera persona "real")
-- `player.gd` (`Player`): física de nado 6-DOF por brazadas, caminar,
-  flotar en la superficie, salir del agua, oxígeno/salud/estamina, peligros.
-  Cámara en `head` (a `EYE_Y` = 0.72 m sobre el centro de la cápsula).
-  Variables que leen otros sistemas: `swim_phase`, `swim_effort`,
-  `at_surface`, `on_land`, `in_base`, `surfacing_t`, `dead`, `oxygen`.
+- `player.gd` (`Player`): física unificada agua / superficie / aire (`EnvState`:
+  `LAND`, `IN_BASE`, `UNDERWATER`, `SURFACE`, `AIRBORNE`) con fracción continua
+  de inmersión (`submersion` 0..1), flotabilidad de Arquímedes en la superficie,
+  gravedad real e inercia balística en el aire (sin nadar en el aire),
+  amortiguación de impacto al caer al mar, nado 6-DOF por brazadas, caminar y
+  salir a la costa, oxígeno/salud/estamina y peligros. Cámara en `head` (a
+  `EYE_Y` = 0.72 m sobre el centro de la cápsula). Variables que leen otros
+  sistemas: `env_state`, `submersion`, `surface_height`, `is_airborne()`,
+  `swim_phase`, `swim_effort`, `at_surface`, `on_land`, `in_base`,
+  `surfacing_t`, `dead`, `oxygen`. Parámetros ajustables con `@export_group`.
 - `diver_character.gd` (`DiverCharacter`): el modelo `diver.glb` (cuerpo +
   prendas como mallas separadas sobre el mismo esqueleto), ropa
   (`wear`/`take_off`), regiones ocultas, y el `AnimationPlayer` con los clips
   de `anims.glb` (`play(clip, blend, speed)`).
 - `diver_body.gd` (`DiverBody`): **el jugador está dentro de este cuerpo**.
-  Elige el clip según el estado (idle, walk, run, run_back, swim, tread,
-  struggle, die, pick_up, stand_up_alt) y lo coloca de modo que los ojos del
-  modelo queden en la cámara (en tierra los pies se quedan en el suelo; al
-  nadar plano, los hombros quedan bajo/tras la cámara y el tronco y piernas se
-  ocultan). `cam_follow` hace que la cámara caiga con el cuerpo al morir.
-- `diver_arms.gd` (`DiverArms`, hijo de la cámara): **gestos de manos sobre la
-  animación** con un `SkeletonModifier3D` (`_ArmPose`) que resuelve IK de dos
-  huesos en espacio de cámara y lo mezcla con el brazo animado:
+  Elige el clip y la postura (`current_pose`: `stand`, `air`, `float`,
+  `surface_crawl`, `surface_back`, `swim`) según `env_state` y velocidad real,
+  y lo coloca de modo que los ojos del modelo queden en la cámara (en tierra los
+  pies se quedan en el suelo; en el aire se mantiene erguido; al nadar plano,
+  los hombros quedan bajo/tras la cámara y el tronco y piernas se ocultan).
+  `cam_follow` hace que la cámara caiga con el cuerpo al morir.
+- `diver_arms.gd` (`DiverArms`, hijo de la cámara): **gestos y biomecánica
+  procedural sobre los clips** con un `SkeletonModifier3D` (`_ArmPose`) que
+  resuelve IK de dos huesos y la mezcla sobre el esqueleto:
   - Tab / I: reloj de buceo en la muñeca izquierda, cruzado delante de los
     ojos, mientras el resto del cuerpo sigue nadando/caminando. La pantalla del
     reloj es un `SubViewport` (`_WatchFace`) que se pone derecha sola.
@@ -115,8 +121,12 @@ nada.
     abajo (`HUD.wipe_mask` borra las gotas por donde pasa la palma).
   - Recolectar: la mano derecha se estira y se cierra.
   - Sin aire: ambas manos arañan hacia arriba.
-  - Nadando en la superficie: **crol** (poses clave `CRAWL`), al revés si
-    nadas hacia atrás.
+  - Nadando en la superficie (espacio horizontal del cuerpo, nunca hacia el
+    cielo al mirar arriba): **crol** con spline Catmull-Rom periódico
+    (`CRAWL_KEYS`), rotación de torso/clavículas y patada de crol (flutter
+    kick) en las piernas; hacia atrás, remado bajo de control (`BACK_SCULL_KEYS`).
+  - En el aire (`air`, saltos / brechas): postura atlética de equilibrio y
+    recepción en brazos y piernas, sin brazadas en el aire.
   - Nadando bajo el agua: la braza capturada se gira hacia arriba/dentro en el
     hombro (`SWIM_LIFT`, `SWIM_IN`) para que el deslizamiento se vea delante.
 - Shader `shaders/character.gdshader`: regiones del cuerpo en `UV2.x` (0
@@ -245,6 +255,7 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--nomenu --nohelp` | sin menú inicial ni ayuda |
 | `--nomouse` | el ratón/teclado reales no afectan (capturas en movimiento) |
 | `--pos=x,y,z --look=yaw,pitch` | posición y mirada (grados); la y se eleva sobre el terreno |
+| `--vel=vx,vy,vz` | velocidad inicial del jugador (p. ej. probar saltos o brechas al salir del agua) |
 | `--swim` / `--swimback` | mantener W / S pulsadas |
 | `--hover` | congela la física del jugador (cámara fija) |
 | `--watch` | reloj levantado |
