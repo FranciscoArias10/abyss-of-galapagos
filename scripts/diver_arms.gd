@@ -3,12 +3,16 @@ extends Node3D
 ## First-person diver arms (child of the camera). Each arm is a two-bone
 ## chain solved with IK toward a hand target that follows a breaststroke
 ## cycle driven by Player.swim_phase, so the visible stroke matches the
-## thrust pulses of the swim physics. Wet-neoprene suit, gloves with
-## articulated fingers, and a dive computer on the left wrist: Tab / I raises
+## thrust pulses of the swim physics. The arm is a skinned model built in
+## Blender (tools/blender/make_arms.py: one continuous suit + glove mesh with
+## an armature down to every finger joint); the IK frames drive its bones and
+## the left arm is the same model mirrored. Fingers curl through the bones, and a dive computer on the left wrist: Tab / I raises
 ## the wrist to the face and the watch shows the inventory.
 
 const UPPER := 0.36
-const FORE := 0.36
+const FORE := 0.345
+const ARM_SCENE := preload("res://assets/models/diver_arms.glb")
+const FINGER_NAMES := ["index", "middle", "ring", "pinky"]
 const SHOULDER := Vector3(0.22, -0.46, 0.2)
 const WATCH_AT := 0.8          # watch position along the forearm (0 elbow, 1 wrist)
 # breaststroke key poses for the RIGHT hand: [t, position, palm roll]
@@ -124,25 +128,20 @@ func setup(p: Player) -> void:
 	player = p
 	for side in [-1.0, 1.0]:
 		var arm := {"side": side, "curl": 0.5}
-		# bones are unscaled pivots; only their tube mesh is stretched
-		for b in [["upper", 0.054, 0.046], ["fore", 0.047, 0.034]]:
+		# IK frames (unscaled pivots, also carry the watch) ...
+		for b in ["upper", "fore", "hand"]:
 			var piv := Node3D.new()
 			add_child(piv)
-			var tube := _mesh(piv, _bone_mesh(b[1], b[2]), "suit")
-			tube.set_instance_shader_parameter("side", side)
-			arm[b[0]] = piv
-			arm[b[0] + "_mesh"] = tube
-		var elbow := SphereMesh.new()
-		elbow.radius = 0.048
-		elbow.height = 0.092
-		arm["elbow"] = _mesh(self, elbow, "suit")
-		(arm["elbow"] as MeshInstance3D).set_instance_shader_parameter("side", side)
-		# elbow pad on the outside of the joint
-		var pad := SphereMesh.new()
-		pad.radius = 0.5
-		pad.height = 1.0
-		arm["pad"] = _mesh(arm["elbow"], pad, "pad", Vector3(0.012 * side, -0.02, 0.0), Vector3.ZERO, Vector3(0.07, 0.06, 0.08))
-		_build_hand(arm)
+			arm[b] = piv
+		# ... drive the bones of the skinned arm (mirrored for the left side)
+		var mount := Node3D.new()
+		mount.scale = Vector3(side, 1, 1)
+		add_child(mount)
+		var model := ARM_SCENE.instantiate() as Node3D
+		mount.add_child(model)
+		_rig_arm(arm, model)
+		for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			mi.material_override = _arm_material()
 		if side < 0.0:
 			_build_watch(arm["fore"])
 		_arms.append(arm)
@@ -152,55 +151,62 @@ func setup(p: Player) -> void:
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-func _build_hand(arm: Dictionary) -> void:
-	var side: float = arm["side"]
-	var hand := Node3D.new()
-	add_child(hand)
-	arm["hand"] = hand
-	# glove cuff over the end of the suit sleeve, with an orange seal ring
-	_mesh(hand, _bone_mesh(0.041, 0.037, 0.0), "glove", Vector3(0, 0, 0.05), Vector3.ZERO, Vector3(1, 1, 0.055))
-	_mesh(hand, _bone_mesh(0.0425, 0.0425, 0.0), "stripe", Vector3(0, 0, 0.052), Vector3.ZERO, Vector3(1, 1, 0.009))
-	var parts := Node3D.new()
-	parts.scale = Vector3(side, 1, 1)   # mirror the left glove
-	hand.add_child(parts)
-	var sph := SphereMesh.new()
-	sph.radius = 0.5
-	sph.height = 1.0
-	sph.radial_segments = 24
-	sph.rings = 12
-	# palm and back of the hand
-	_mesh(parts, sph, "glove", Vector3(0, 0, -0.045), Vector3.ZERO, Vector3(0.084, 0.032, 0.1))
-	_mesh(parts, sph, "glove", Vector3(0.004, 0.007, -0.05), Vector3.ZERO, Vector3(0.072, 0.024, 0.08))
-	# fingers: 3 phalanges each, joints rotate to curl
-	var fingers := []
-	var xs := [-0.026, -0.009, 0.008, 0.024]
-	var lens := [[0.036, 0.024, 0.019], [0.04, 0.026, 0.02], [0.037, 0.025, 0.019], [0.029, 0.019, 0.016]]
-	var rads := [0.0098, 0.0102, 0.0096, 0.0085]
-	for f in 4:
-		fingers.append(_finger(parts, Vector3(xs[f], -0.002, -0.088), Vector3(0, (f - 1.5) * 0.07, 0), lens[f], rads[f]))
-	arm["fingers"] = fingers
-	arm["thumb"] = _finger(parts, Vector3(-0.034, -0.01, -0.03), Vector3(-0.25, 0.8, 0.35), [0.032, 0.027], 0.011)
+static func _arm_material() -> Material:
+	_m("suit")   # fills the shared material table first
+	if not _mats.has("arm"):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/diver_arm.gdshader")
+		m.set_shader_parameter("albedo_tex", load("res://assets/models/arm_albedo.png"))
+		m.set_shader_parameter("normal_tex", load("res://assets/models/arm_normal.png"))
+		m.set_shader_parameter("rough_tex", load("res://assets/models/arm_rough.png"))
+		_mats["arm"] = m
+	return _mats["arm"]
 
 
-func _finger(parent: Node3D, pos: Vector3, rot: Vector3, lens: Array, r: float) -> Array:
+## Bone indices and rest frames of the skinned arm, and the curl axis of
+## every finger joint expressed in that bone's own frame.
+func _rig_arm(arm: Dictionary, model: Node3D) -> void:
+	var skel := model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	arm["skel"] = skel
+	# mount space -> skeleton space (identity unless the importer adds a root)
+	var rel := Transform3D.IDENTITY
+	var n: Node = skel
+	while n != model.get_parent():
+		rel = (n as Node3D).transform * rel
+		n = n.get_parent()
+	arm["to_skel"] = rel.affine_inverse()
+	var rest := func(name: String) -> Transform3D: return skel.get_bone_global_rest(skel.find_bone(name))
+	var segs := {"upper": "fore", "fore": "hand", "hand": "middle_1"}
+	for b in segs:
+		var i := skel.find_bone(b)
+		var o: Vector3 = rest.call(b).origin
+		arm["bone_" + b] = i
+		arm["rest_" + b] = _frame(o, (rest.call(segs[b]) as Transform3D).origin, Vector3.UP).affine_inverse() * skel.get_bone_global_rest(i)
 	var joints := []
-	var at := parent
-	for i in lens.size():
-		var j := Node3D.new()
-		j.position = pos if i == 0 else Vector3(0, 0, -float(lens[i - 1]))
-		j.rotation = rot if i == 0 else Vector3.ZERO
-		j.set_meta("base", j.rotation)
-		at.add_child(j)
-		var cap := CapsuleMesh.new()
-		var rr := r * (1.0 - 0.07 * i)
-		cap.radius = rr
-		cap.height = float(lens[i]) + rr * 2.0
-		cap.radial_segments = 12
-		cap.rings = 4
-		_mesh(j, cap, "glove", Vector3(0, 0, -float(lens[i]) * 0.5), Vector3(PI * 0.5, 0, 0))
-		joints.append(j)
-		at = j
-	return joints
+	for f in FINGER_NAMES + ["thumb"]:
+		var toward := Vector3.DOWN if f != "thumb" else Vector3(0.7, -1.0, 0.0).normalized()
+		for k in 3:
+			var i := skel.find_bone("%s_%d" % [f, k + 1])
+			var g := skel.get_bone_global_rest(i)
+			var nxt := skel.find_bone("%s_%d" % [f, k + 2])
+			var d := (skel.get_bone_global_rest(nxt).origin - g.origin) if nxt >= 0 else g.basis.y
+			var axis := g.basis.inverse() * d.normalized().cross(toward).normalized()
+			joints.append([i, skel.get_bone_rest(i).basis.get_rotation_quaternion(), axis.normalized(), f == "thumb", k])
+	arm["joints"] = joints
+
+
+static func _frame(a: Vector3, b: Vector3, up: Vector3) -> Transform3D:
+	var dir := (b - a).normalized()
+	if absf(dir.dot(up.normalized())) > 0.95:
+		up = Vector3.BACK
+	return Transform3D(Basis.looking_at(dir, up), a)
+
+
+## Moves bone `b` so its segment follows the camera-space frame `f`.
+func _pose(arm: Dictionary, b: String, f: Transform3D) -> void:
+	var m := Transform3D(Basis.from_scale(Vector3(arm["side"], 1, 1)), Vector3.ZERO)
+	var fm: Transform3D = arm["to_skel"] * (m * f * m)
+	(arm["skel"] as Skeleton3D).set_bone_global_pose(arm["bone_" + b], fm * (arm["rest_" + b] as Transform3D))
 
 
 ## Dive computer on the left forearm. Its screen is a SubViewport drawn by
@@ -337,11 +343,13 @@ func _process(delta: float) -> void:
 			fore_up = Vector3.UP.lerp(face, w).normalized()
 			hand_fwd = hand_fwd.lerp(d, w).normalized()
 			hand_up = hand_up.lerp(face, w).normalized()
-		_place_bone(arm["upper"], arm["upper_mesh"], S, E, Vector3.UP)
-		_place_bone(arm["fore"], arm["fore_mesh"], E, H, fore_up)
-		(arm["elbow"] as Node3D).transform = Transform3D((arm["fore"] as Node3D).basis, E)
+		(arm["upper"] as Node3D).transform = _frame(S, E, Vector3.UP)
+		(arm["fore"] as Node3D).transform = _frame(E, H, fore_up)
 		hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd)).normalized()
 		(arm["hand"] as Node3D).transform = Transform3D(Basis.looking_at(hand_fwd, hand_up), H)
+		_pose(arm, "upper", (arm["upper"] as Node3D).transform)
+		_pose(arm, "fore", (arm["fore"] as Node3D).transform)
+		_pose(arm, "hand", (arm["hand"] as Node3D).transform)
 		# finger curl: flat and together on the power stroke, relaxed otherwise
 		var power := clampf(1.0 - absf(fposmod(t, 1.0) - 0.33) / 0.22, 0.0, 1.0)
 		var curl := lerpf(0.5, lerpf(0.42, 0.12, power), eff)
@@ -351,17 +359,14 @@ func _process(delta: float) -> void:
 
 
 func _curl(arm: Dictionary) -> void:
-	var c: float = arm["curl"]
+	# the model's rest pose is already relaxed (~0.15 rad per joint)
+	var c: float = arm["curl"] - 0.15
 	var weights := [0.55, 1.0, 0.75]
-	for f: Array in arm["fingers"]:
-		for i in f.size():
-			var j := f[i] as Node3D
-			var base: Vector3 = j.get_meta("base")
-			j.rotation = Vector3(base.x - c * float(weights[i]) * (1.15 if i > 0 else 1.0), base.y, base.z)
-	for i in (arm["thumb"] as Array).size():
-		var j := arm["thumb"][i] as Node3D
-		var base: Vector3 = j.get_meta("base")
-		j.rotation = Vector3(base.x - c * 0.45, base.y, base.z)
+	var skel := arm["skel"] as Skeleton3D
+	for j: Array in arm["joints"]:
+		var k: int = j[4]
+		var ang := c * 0.45 if j[3] else c * float(weights[k]) * (1.15 if k > 0 else 1.0)
+		skel.set_bone_pose_rotation(j[0], (j[1] as Quaternion) * Quaternion(j[2], ang))
 
 
 func _solve_elbow(S: Vector3, H: Vector3, side: float) -> Vector3:
@@ -373,18 +378,6 @@ func _solve_elbow(S: Vector3, H: Vector3, side: float) -> Vector3:
 	var pole := Vector3(side, -0.6, 0.15)
 	pole = (pole - dir * pole.dot(dir)).normalized()
 	return S + dir * x + pole * h
-
-
-static func _place_bone(piv: Node3D, mesh: MeshInstance3D, a: Vector3, b: Vector3, up: Vector3) -> void:
-	var v := b - a
-	var L := v.length()
-	if L < 0.001:
-		return
-	var dir := v / L
-	if absf(dir.dot(up.normalized())) > 0.95:
-		up = Vector3.BACK
-	piv.transform = Transform3D(Basis.looking_at(dir, up), a)
-	mesh.scale = Vector3(1, 1, L)
 
 
 class _WatchFace extends Control:
