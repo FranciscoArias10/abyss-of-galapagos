@@ -14,7 +14,7 @@ const WALK_SPEED := 4.0
 const RUN_SPEED := 7.0
 const GRAVITY := 16.0
 const STAND_DEPTH := 1.0     # water shallower than this: feet on the bottom, walking
-const SWIM_DEPTH := 1.45     # deeper than this: back to swimming
+const SWIM_DEPTH := 1.32     # deeper than this: back to swimming
 const MOUSE_SENS := 0.0022
 const EYE_Y := 0.72           # eyes above the capsule centre (1.52 m above the feet)
 const MAX_OXYGEN := 75.0
@@ -240,18 +240,21 @@ func _compute_submersion(y: float, surf: float) -> float:
 
 ## Standing water depth at the diver (surface minus ground), with hysteresis
 ## between walking (shallows, beaches, islands) and ocean states.
+## Never allows walking underwater when deeply submerged or plunging fast into the sea.
 func _update_land_state() -> void:
 	if in_base:
 		on_land = false
 		return
 	var p := global_position
 	var ground := Terrain.height_at(p.x, p.z)
-	var water := surface_height * 0.5 - ground
+	var water := surface_height - ground
 	var feet := p.y + BODY_BOTTOM_Y
 	if on_land:
-		if water > SWIM_DEPTH or (feet > ground + 3.0 and water > STAND_DEPTH):
+		# leave land immediately if water is chest-deep, body is deeply submerged,
+		# or the diver jumped off a shore/rock over swimmable water
+		if water > SWIM_DEPTH or submersion > 0.80 or (not is_on_floor() and water > STAND_DEPTH) or (feet > ground + 2.5 and water > 0.6):
 			on_land = false
-	elif water < STAND_DEPTH and feet < ground + 0.6 and velocity.y <= 1.5:
+	elif water < STAND_DEPTH and submersion < 0.68 and feet < ground + 0.45 and velocity.y <= 1.5 and (water < 0.25 or velocity.y > -4.0):
 		on_land = true
 		velocity.y = minf(velocity.y, 0.0)
 

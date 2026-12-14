@@ -52,6 +52,7 @@ const BACK_SCULL_KEYS := [
 @export var crawl_flutter_amp := 0.24          # hip pitch amplitude for surface flutter kick (rad)
 @export var crawl_blend_speed := 3.8           # transition speed into/out of surface crawl (1/s)
 @export var air_blend_speed := 5.5             # transition speed into airborne balance pose (1/s)
+@export var finger_motion := 1.0               # organic finger cascade & wave articulation while swimming / airborne
 
 var player: Player
 var body: DiverBody
@@ -484,6 +485,8 @@ func _apply(delta: float) -> void:
 		var wt := 0.0
 		var curl := 0.48
 		var tuck := 0.0
+		var finger_mode := ""
+		var finger_u := 0.0
 		var use_horizon := false
 		var sv := body.swim_view
 		if sv > 0.001:
@@ -575,6 +578,7 @@ func _apply(delta: float) -> void:
 			hand_up = Vector3(side * 0.3, 1.0, 0.1).normalized()
 			curl = 0.55 + 0.08 * fall_w
 			tuck = 0.15
+			finger_mode = "air"
 		elif _crawl > 0.001:
 			# surface front crawl in body-horizon space (anchored to rolled shoulder & water plane)
 			use_horizon = true
@@ -605,10 +609,13 @@ func _apply(delta: float) -> void:
 			if absf(hand_fwd.dot(base_up)) > 0.92:
 				base_up = Vector3.FORWARD
 			hand_up = base_up.rotated(hand_fwd, -palm_roll * side)
-			# cupped flat swimmer's hand on pull (thumb tucked snugly alongside index); relaxed on recovery
-			var pull_w := clampf(1.0 - absf(u - 0.25) / 0.25, 0.0, 1.0)
-			curl = lerpf(0.52, 0.34, pull_w)
-			tuck = lerpf(0.55, 0.95, pull_w)
+			# streamlined flat/cupped swimmer's hand on entry & pull; relaxed cascade on aerial recovery
+			var rec_w := smoothstep(0.46, 0.64, u) * (1.0 - smoothstep(0.84, 0.98, u))
+			var entry_w := clampf(1.0 - minf(u, 1.0 - u) / 0.14, 0.0, 1.0)
+			curl = lerpf(lerpf(0.38, 0.28, entry_w), 0.62, rec_w)
+			tuck = lerpf(0.85, 0.30, rec_w)
+			finger_mode = "crawl"
+			finger_u = u
 		elif _back_swim > 0.001:
 			# backward surface swimming: low controlled forward-outward sculling push
 			use_horizon = true
@@ -630,8 +637,11 @@ func _apply(delta: float) -> void:
 			var fdir_b := (H - E).normalized()
 			hand_fwd = fdir_b.rotated(hinge.normalized() * side, wrist_flex).normalized()
 			hand_up = Vector3.UP.rotated(hand_fwd, -palm_roll * side)
-			curl = 0.40
-			tuck = 0.85
+			var push_w := smoothstep(0.05, 0.22, u) * (1.0 - smoothstep(0.42, 0.60, u))
+			curl = lerpf(0.60, 0.34, push_w)
+			tuck = lerpf(0.35, 0.85, push_w)
+			finger_mode = "back"
+			finger_u = u
 
 		if wt > 0.001:
 			var T_use := TH if use_horizon else T
@@ -659,10 +669,10 @@ func _apply(delta: float) -> void:
 			skel.set_bone_global_pose(i_f, an_f.interpolate_with(ik_f, wt))
 			skel.set_bone_global_pose(ih, an_h.interpolate_with(ik_h, wt))
 		# fingers
-		_curl[a] = lerpf(float(_curl[a]), curl, 1.0 - exp(-10.0 * delta))
-		_thumb_tuck[a] = lerpf(float(_thumb_tuck[a]), tuck, 1.0 - exp(-10.0 * delta))
+		_curl[a] = lerpf(float(_curl[a]), curl, 1.0 - exp(-12.0 * delta))
+		_thumb_tuck[a] = lerpf(float(_thumb_tuck[a]), tuck, 1.0 - exp(-12.0 * delta))
 		if wt > 0.001:
-			_pose_fingers(arm, float(_curl[a]), float(_thumb_tuck[a]), wt, side)
+			_pose_fingers(arm, float(_curl[a]), float(_thumb_tuck[a]), wt, side, finger_mode, finger_u)
 		# the watch rides on the forearm, whatever pose it ended in
 		if side < 0.0:
 			var fg := skel.get_bone_global_pose(i_f) * (arm["rest_fore"] as Transform3D).affine_inverse()
@@ -753,21 +763,51 @@ func _apply_legs(skel: Skeleton3D, TH: Transform3D, THi: Transform3D, cl: float)
 			skel.set_bone_global_pose(if_, skel.get_bone_global_pose(if_).interpolate_with(ik_f, wt))
 
 
-func _pose_fingers(arm: Dictionary, curl: float, tuck: float, wt: float, side: float) -> void:
+func _pose_fingers(arm: Dictionary, curl: float, tuck: float, wt: float, side: float, mode := "", u := 0.0) -> void:
 	var c := curl - 0.38   # the model's hands are already relaxed
 	var weights := [0.55, 1.0, 0.75]
+	var cascade := [0.0, 0.08, 0.17, 0.27]   # natural anatomical curl increase from index to pinky
 	var skel := body.character.skeleton
+	var arm_ph := u * TAU
+	var rec_w := smoothstep(0.45, 0.65, u) * (1.0 - smoothstep(0.84, 0.98, u)) if mode == "crawl" else 0.0
 	for j: Array in arm["joints"]:
 		var k: int = j[4]
+		var fi: int = j[5]
 		var fo := 0.0
-		# idle watch fidgeting ONLY while reading the watch (never while swimming!)
+		# idle watch fidgeting while reading the watch
 		if side < 0.0 and _w > 0.05:
-			var raw_fo := 0.12 * sin(_time * 1.6 - int(j[5]) * 0.75) + 0.06 if not j[3] else 0.15 * sin(_time * 2.3)
-			fo = raw_fo * _w
+			var raw_fo := 0.12 * sin(_time * 1.6 - fi * 0.75) + 0.06 if not j[3] else 0.15 * sin(_time * 2.3)
+			fo += raw_fo * _w
+		# organic finger articulation during surface swimming & airborne balance
+		if finger_motion > 0.001 and _w < 0.5:
+			if mode == "crawl":
+				if j[3]:
+					fo += sin(arm_ph - 0.5) * 0.08 * finger_motion
+				else:
+					# fingers curl loosely in a pinky-led cascade over the water during recovery,
+					# then unfurl wave-like from index to pinky as the hand slices into the sea
+					var wave := sin(arm_ph * 2.0 - fi * 0.65) * 0.12 + sin(arm_ph - fi * 0.48) * 0.10
+					var casc := float(cascade[mini(fi, 3)]) * lerpf(0.28, 1.0, rec_w)
+					var tip_loosen := 0.08 * float(k) * rec_w
+					fo += (wave + casc + tip_loosen) * finger_motion
+			elif mode == "back":
+				if j[3]:
+					fo += sin(arm_ph) * 0.07 * finger_motion
+				else:
+					var wave := sin(arm_ph - fi * 0.55) * 0.14
+					var casc := float(cascade[mini(fi, 3)]) * 0.65
+					fo += (wave + casc) * finger_motion
+			elif mode == "air":
+				if j[3]:
+					fo += sin(_time * 3.8 + side) * 0.06 * finger_motion
+				else:
+					var wave := sin(_time * 4.4 + side * 1.1 - fi * 0.55) * 0.11
+					var casc := float(cascade[mini(fi, 3)]) * 0.75
+					fo += (wave + casc) * finger_motion
 		var ang := 0.0
 		if j[3]:
 			# thumb: gentle streamline alignment without hooking downward under the palm
-			var thumb_c := clampf((c + fo) * 0.35 + tuck * 0.12, -0.08, 0.26)
+			var thumb_c := clampf((c + fo) * 0.35 + tuck * 0.12, -0.08, 0.28)
 			ang = thumb_c * (0.40 if k == 0 else 0.22)
 		else:
 			var cf := c + fo
