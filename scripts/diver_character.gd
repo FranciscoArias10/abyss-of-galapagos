@@ -1,0 +1,126 @@
+class_name DiverCharacter
+extends Node3D
+## The diver: a skinned body (tools/blender/make_character.py) and clothing
+## items that are separate meshes on the same skeleton, so they can be put on
+## and taken off independently. Each item covers some body regions; covered
+## skin is not drawn so it never pokes through the clothes. In first person
+## only the arms (and whatever is worn on them) are drawn.
+##
+## Adding clothing later: model it in make_character.py (or any mesh skinned
+## to the same bone names) as a new mesh in diver.glb, then add it to ITEMS.
+
+enum Region { HEAD, TORSO, UPPER_ARM, FOREARM, HAND, THIGH, SHIN, FOOT }
+
+const SCENE := preload("res://assets/characters/diver/diver.glb")
+const TEX_DIR := "res://assets/characters/diver/"
+## id -> mesh node in diver.glb, wardrobe slot, body regions it covers,
+## material tweaks
+const ITEMS := {
+	"shorts": {"mesh": "Shorts", "slot": "underwear", "covers": [], "name": "Bañador"},
+	"wetsuit": {"mesh": "Wetsuit", "slot": "suit", "name": "Traje de neopreno 5 mm",
+			"covers": [Region.TORSO, Region.UPPER_ARM, Region.FOREARM, Region.THIGH, Region.SHIN]},
+	"gloves": {"mesh": "Gloves", "slot": "hands", "covers": [Region.HAND], "name": "Guantes de neopreno"},
+	"boots": {"mesh": "Boots", "slot": "feet", "covers": [Region.FOOT], "name": "Escarpines"},
+}
+const DEFAULT_OUTFIT := ["shorts", "wetsuit", "gloves", "boots"]
+const FIRST_PERSON_HIDDEN := [Region.HEAD, Region.TORSO, Region.THIGH, Region.SHIN, Region.FOOT]
+
+signal outfit_changed
+
+var skeleton: Skeleton3D
+var worn := {}                 # slot -> item id
+var first_person := false: set = set_first_person
+var _parts := {}               # mesh node name -> MeshInstance3D
+static var _mats := {}         # mesh node name -> ShaderMaterial (shared look)
+
+
+func _init() -> void:
+	var model := SCENE.instantiate() as Node3D
+	add_child(model)
+	skeleton = model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		_parts[String(mi.name)] = mi
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mi.name == "Eyes":
+			var em := StandardMaterial3D.new()
+			em.albedo_texture = load(TEX_DIR + "eyes_albedo.png")
+			em.roughness = 0.15
+			mi.material_override = em
+		else:
+			# per-instance material: hidden regions differ between characters
+			mi.material_override = _material(String(mi.name)).duplicate()
+	for id in DEFAULT_OUTFIT:
+		wear(id)
+
+
+static func _material(part: String) -> ShaderMaterial:
+	if not _mats.has(part):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/character.gdshader")
+		var base := TEX_DIR + part.to_lower()
+		m.set_shader_parameter("albedo_tex", load(base + "_albedo.png"))
+		m.set_shader_parameter("normal_tex", load(base + "_normal.png"))
+		m.set_shader_parameter("rough_tex", load(base + "_rough.png"))
+		# the baked neoprene / rubber read too light under water
+		m.set_shader_parameter("brightness", {"Wetsuit": 0.6, "Gloves": 0.85, "Boots": 0.85, "Body": 0.8}.get(part, 1.0))
+		if part == "Body":
+			m.set_shader_parameter("subsurface", 0.1)
+			m.set_shader_parameter("specular_amount", 0.35)
+			m.set_shader_parameter("rim_amount", 0.05)
+		_mats[part] = m
+	return _mats[part]
+
+
+## Puts on an item (replacing whatever was in its slot).
+func wear(id: String) -> void:
+	if not ITEMS.has(id):
+		push_warning("unknown clothing item " + id)
+		return
+	var slot: String = ITEMS[id]["slot"]
+	worn[slot] = id
+	_refresh()
+
+
+## Takes off whatever is in a slot ("suit", "hands", "feet", "underwear").
+func take_off(slot: String) -> void:
+	worn.erase(slot)
+	_refresh()
+
+
+func is_worn(id: String) -> bool:
+	return worn.values().has(id)
+
+
+func set_first_person(on: bool) -> void:
+	first_person = on
+	_refresh()
+
+
+func part(mesh_name: String) -> MeshInstance3D:
+	return _parts.get(mesh_name)
+
+
+func _mask(regions: Array) -> int:
+	var m := 0
+	for r in regions:
+		m |= 1 << int(r)
+	return m
+
+
+func _refresh() -> void:
+	var fp := _mask(FIRST_PERSON_HIDDEN) if first_person else 0
+	var covered := 0
+	for slot in worn:
+		covered |= _mask(ITEMS[worn[slot]]["covers"])
+	for id in ITEMS:
+		var mi: MeshInstance3D = _parts.get(ITEMS[id]["mesh"])
+		if mi == null:
+			continue
+		mi.visible = is_worn(id)
+		(mi.material_override as ShaderMaterial).set_shader_parameter("hidden_regions", fp)
+	var body: MeshInstance3D = _parts.get("Body")
+	if body:
+		(body.material_override as ShaderMaterial).set_shader_parameter("hidden_regions", covered | fp)
+	if _parts.has("Eyes"):
+		(_parts["Eyes"] as MeshInstance3D).visible = not first_person
+	outfit_changed.emit()

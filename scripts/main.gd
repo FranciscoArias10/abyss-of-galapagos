@@ -99,6 +99,13 @@ func _ready() -> void:
 		player.set_physics_process(false)
 	if args.has("watch"):
 		player.arms.set_watch(true)
+	if args.has("outfit"):
+		# --outfit=shorts,gloves : wear exactly these items (wardrobe test)
+		var ch := player.arms.character
+		for slot in ch.worn.keys():
+			ch.take_off(slot)
+		for id in String(args["outfit"]).split(","):
+			ch.wear(id)
 
 # ------------------------------------------------------------------ input
 

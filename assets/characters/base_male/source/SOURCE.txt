@@ -1,0 +1,3 @@
+Generic male base mesh (.blend mesh with UVs + normal map + eye texture).
+Source: user-supplied download (open3dmodel.com re-upload of a Sketchfab model, id 77853).
+No licence file was included: confirm the original Sketchfab licence before distributing.

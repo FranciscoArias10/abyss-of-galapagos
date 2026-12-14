@@ -3,17 +3,20 @@ extends Node3D
 ## First-person diver arms (child of the camera). Each arm is a two-bone
 ## chain solved with IK toward a hand target that follows a breaststroke
 ## cycle driven by Player.swim_phase, so the visible stroke matches the
-## thrust pulses of the swim physics. The arm is a skinned model built in
-## Blender (tools/blender/make_arms.py: one continuous suit + glove mesh with
-## an armature down to every finger joint); the IK frames drive its bones and
-## the left arm is the same model mirrored. Fingers curl through the bones, and a dive computer on the left wrist: Tab / I raises
-## the wrist to the face and the watch shows the inventory.
+## thrust pulses of the swim physics. The arms are the diver character's own
+## (DiverCharacter, built in Blender): the IK frames drive its skeleton and
+## only the arm regions are drawn, so whatever the diver wears shows here.
+## Fingers curl through the bones, and a dive computer on the left wrist:
+## Tab / I raises the wrist to the face and the watch shows the inventory.
 
-const UPPER := 0.36
-const FORE := 0.345
-const ARM_SCENE := preload("res://assets/models/diver_arms.glb")
 const FINGER_NAMES := ["index", "middle", "ring", "pinky"]
-const SHOULDER := Vector3(0.22, -0.46, 0.2)
+# the stroke key poses below were designed for this shoulder and arm length;
+# they are rescaled to the character's real arms
+const SHOULDER_REF := Vector3(0.22, -0.46, 0.2)
+const REACH_REF := 0.705
+# swimming view: shoulders sit a little lower / further back than anatomy so
+# the hands enter the view from below
+const FP_DROP := Vector3(0.0, -0.15, 0.06)
 const WATCH_AT := 0.8          # watch position along the forearm (0 elbow, 1 wrist)
 # breaststroke key poses for the RIGHT hand: [t, position, palm roll]
 const KEYS := [
@@ -36,6 +39,10 @@ var _land := 0.0               # 0 swimming, 1 walking
 var _arms := []                # per side: dictionary of nodes
 var _face: Control
 var _vp: SubViewport
+var character: DiverCharacter
+var _to_skel := Transform3D.IDENTITY   # this node's space -> skeleton space
+var _upper := 0.3
+var _fore := 0.24
 static var _mats := {}
 
 
@@ -126,22 +133,24 @@ static func _mesh(parent: Node3D, mesh: Mesh, mat: String, pos := Vector3.ZERO, 
 
 func setup(p: Player) -> void:
 	player = p
+	character = DiverCharacter.new()
+	character.first_person = true
+	add_child(character)
+	var skel := character.skeleton
+	# eyes of the model at the camera
+	var eyes := character.part("Eyes")
+	if eyes:
+		character.position = -(_rel(eyes) * eyes.get_aabb().get_center())
+	_to_skel = _rel(skel).affine_inverse()
 	for side in [-1.0, 1.0]:
-		var arm := {"side": side, "curl": 0.5}
-		# IK frames (unscaled pivots, also carry the watch) ...
+		var sfx := ".R" if side > 0.0 else ".L"
+		var arm := {"side": side, "curl": 0.5, "sfx": sfx}
+		# IK frames (unscaled pivots, also carry the watch)
 		for b in ["upper", "fore", "hand"]:
 			var piv := Node3D.new()
 			add_child(piv)
 			arm[b] = piv
-		# ... drive the bones of the skinned arm (mirrored for the left side)
-		var mount := Node3D.new()
-		mount.scale = Vector3(side, 1, 1)
-		add_child(mount)
-		var model := ARM_SCENE.instantiate() as Node3D
-		mount.add_child(model)
-		_rig_arm(arm, model)
-		for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-			mi.material_override = _arm_material()
+		_rig_arm(arm, skel)
 		if side < 0.0:
 			_build_watch(arm["fore"])
 		_arms.append(arm)
@@ -151,69 +160,73 @@ func setup(p: Player) -> void:
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-static func _arm_material() -> Material:
-	_m("suit")   # fills the shared material table first
-	if not _mats.has("arm"):
-		var m := ShaderMaterial.new()
-		m.shader = load("res://shaders/diver_arm.gdshader")
-		m.set_shader_parameter("albedo_tex", load("res://assets/models/arm_albedo.png"))
-		m.set_shader_parameter("normal_tex", load("res://assets/models/arm_normal.png"))
-		m.set_shader_parameter("rough_tex", load("res://assets/models/arm_rough.png"))
-		_mats["arm"] = m
-	return _mats["arm"]
+## Transform of a descendant node relative to this node.
+func _rel(n: Node3D) -> Transform3D:
+	var tr := Transform3D.IDENTITY
+	var at: Node = n
+	while at != self and at != null:
+		tr = (at as Node3D).transform * tr
+		at = at.get_parent()
+	return tr
 
 
-## Bone indices and rest frames of the skinned arm, and the curl axis of
-## every finger joint expressed in that bone's own frame.
-func _rig_arm(arm: Dictionary, model: Node3D) -> void:
-	var skel := model.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	arm["skel"] = skel
-	# mount space -> skeleton space (identity unless the importer adds a root)
-	var rel := Transform3D.IDENTITY
-	var n: Node = skel
-	while n != model.get_parent():
-		rel = (n as Node3D).transform * rel
-		n = n.get_parent()
-	arm["to_skel"] = rel.affine_inverse()
-	var rest := func(name: String) -> Transform3D: return skel.get_bone_global_rest(skel.find_bone(name))
-	var segs := {"upper": "fore", "fore": "hand", "hand": "middle_1"}
-	for b in segs:
-		var i := skel.find_bone(b)
-		var o: Vector3 = rest.call(b).origin
-		arm["bone_" + b] = i
-		arm["rest_" + b] = _frame(o, (rest.call(segs[b]) as Transform3D).origin, Vector3.UP).affine_inverse() * skel.get_bone_global_rest(i)
+## Bone indices, rest frames (camera space) and finger curl axes of one arm.
+## Rest frames: segment direction + elbow hinge axis (arm hangs in the A-pose,
+## elbow flexes forward), so IK frames built the same way map onto them.
+func _rig_arm(arm: Dictionary, skel: Skeleton3D) -> void:
+	var sfx: String = arm["sfx"]
+	var side: float = arm["side"]
+	var to_cam := _to_skel.affine_inverse()
+	var rest := func(name: String) -> Transform3D: return to_cam * skel.get_bone_global_rest(skel.find_bone(name + sfx))
+	var sh: Vector3 = rest.call("upper_arm").origin
+	var el: Vector3 = rest.call("forearm").origin
+	var wr: Vector3 = rest.call("hand").origin
+	var kn: Vector3 = rest.call("middle_1").origin
+	arm["S_rest"] = sh
+	_upper = sh.distance_to(el)
+	_fore = el.distance_to(wr)
+	var hinge := (el - sh).normalized().cross(Vector3.FORWARD).normalized()
+	var back := Vector3(side, 0, 0)    # back of the hand faces outward in the A-pose
+	var frames := {"upper": _frame(sh, el, hinge), "fore": _frame(el, wr, hinge), "hand": _frame(wr, kn, back)}
+	for key in [["upper", "upper_arm"], ["fore", "forearm"], ["hand", "hand"]]:
+		var i := skel.find_bone(key[1] + sfx)
+		arm["bone_" + key[0]] = i
+		# bone pose relative to the segment frame (camera space)
+		arm["rest_" + key[0]] = (frames[key[0]] as Transform3D).affine_inverse() * (rest.call(key[1]) as Transform3D)
+	arm["bone_shoulder"] = skel.find_bone("shoulder" + sfx)
 	var joints := []
+	var palm := Vector3(-side, 0, 0)
 	for f in FINGER_NAMES + ["thumb"]:
-		var toward := Vector3.DOWN if f != "thumb" else Vector3(0.7, -1.0, 0.0).normalized()
+		var toward := palm if f != "thumb" else Vector3(-side * 0.4, 0.0, 1.0).normalized()
 		for k in 3:
-			var i := skel.find_bone("%s_%d" % [f, k + 1])
+			var i := skel.find_bone("%s_%d%s" % [f, k + 1, sfx])
 			var g := skel.get_bone_global_rest(i)
-			var nxt := skel.find_bone("%s_%d" % [f, k + 2])
+			var nxt := skel.find_bone("%s_%d%s" % [f, k + 2, sfx])
 			var d := (skel.get_bone_global_rest(nxt).origin - g.origin) if nxt >= 0 else g.basis.y
-			var axis := g.basis.inverse() * d.normalized().cross(toward).normalized()
+			var tw := _to_skel.basis * toward
+			var axis := g.basis.inverse() * d.normalized().cross(tw).normalized()
 			joints.append([i, skel.get_bone_rest(i).basis.get_rotation_quaternion(), axis.normalized(), f == "thumb", k])
 	arm["joints"] = joints
 
 
 static func _frame(a: Vector3, b: Vector3, up: Vector3) -> Transform3D:
 	var dir := (b - a).normalized()
-	if absf(dir.dot(up.normalized())) > 0.95:
-		up = Vector3.BACK
-	return Transform3D(Basis.looking_at(dir, up), a)
+	up = (up - dir * up.dot(dir))
+	if up.length() < 0.001:
+		up = Vector3.BACK - dir * dir.z
+	return Transform3D(Basis.looking_at(dir, up.normalized()), a)
 
 
 ## Moves bone `b` so its segment follows the camera-space frame `f`.
 func _pose(arm: Dictionary, b: String, f: Transform3D) -> void:
-	var m := Transform3D(Basis.from_scale(Vector3(arm["side"], 1, 1)), Vector3.ZERO)
-	var fm: Transform3D = arm["to_skel"] * (m * f * m)
-	(arm["skel"] as Skeleton3D).set_bone_global_pose(arm["bone_" + b], fm * (arm["rest_" + b] as Transform3D))
+	character.skeleton.set_bone_global_pose(arm["bone_" + b], _to_skel * f * (arm["rest_" + b] as Transform3D))
 
 
 ## Dive computer on the left forearm. Its screen is a SubViewport drawn by
 ## _WatchFace: depth / oxygen while swimming, the inventory when raised.
 func _build_watch(fore: Node3D) -> void:
 	var w := Node3D.new()
-	w.position = Vector3(0, 0, -FORE * WATCH_AT)
+	w.position = Vector3(0, 0, -_fore * WATCH_AT)
 	fore.add_child(w)
 	var ry := 0.031   # forearm radius (vertical) at the watch
 	# strap around the wrist
@@ -311,6 +324,8 @@ func _process(delta: float) -> void:
 	_land = move_toward(_land, 1.0 if player.on_land else 0.0, delta * 3.0)
 	var eff := clampf(player.swim_effort * 1.2, 0.0, 1.0) * (1.0 - w * 0.7) * (1.0 - _land)
 	var t := player.swim_phase / TAU
+	var k := (_upper + _fore) / REACH_REF
+	var skel := character.skeleton
 	for arm in _arms:
 		var side: float = arm["side"]
 		var smp := _sample(t)
@@ -323,61 +338,82 @@ func _process(delta: float) -> void:
 			target = target.lerp(Vector3(0.27, -0.6 + 0.03 * absf(sw), -0.3 - 0.1 * sw), _land)
 		# hands never cross the midline: keep a gap between the gloves
 		target.x = maxf(target.x, 0.14) * side
-		var roll: float = lerpf(0.3, float(smp[1]), eff) * side
-		var S := Vector3(SHOULDER.x * side, SHOULDER.y, SHOULDER.z)
 		if side > 0.0:
 			# right arm drops out of the way while reading the watch
 			target = target.lerp(Vector3(0.3, -0.6, -0.28), w)
-		var E := _solve_elbow(S, target, side)
-		var H := E + (target - E).normalized() * FORE
-		var fore_up := Vector3.UP
-		var hand_fwd := (H - E).normalized().lerp(Vector3(side * 0.12, -0.05, -1.0).normalized(), 0.45).normalized()
-		var hand_up := Vector3.UP.rotated(hand_fwd, -roll)
-		if side < 0.0 and w > 0.0:
+		var roll: float = lerpf(0.3, float(smp[1]), eff) * side
+		var S_rest: Vector3 = arm["S_rest"]
+		var S := S_rest + FP_DROP
+		# designed poses -> this character's shoulder and arm length
+		target = S + (target - Vector3(SHOULDER_REF.x * side, SHOULDER_REF.y, SHOULDER_REF.z)) * k
+		var lw := w if side < 0.0 else 0.0
+		S = S.lerp(S_rest, lw)   # the watch arm lifts its shoulder
+		var hand_fwd: Vector3
+		var hand_up: Vector3
+		var res := _solve_elbow(S, target, side)
+		var E: Vector3 = res[0]
+		var hinge: Vector3 = res[1]
+		var H := E + (target - E).normalized() * _fore
+		hand_fwd = (H - E).normalized().lerp(Vector3(side * 0.12, -0.05, -1.0).normalized(), 0.45).normalized()
+		hand_up = Vector3.UP.rotated(hand_fwd, -roll)
+		if lw > 0.0:
 			var d := LOOK_DIR.normalized()
-			var lE := LOOK_WATCH - d * FORE * WATCH_AT
-			var lH := LOOK_WATCH + d * FORE * (1.0 - WATCH_AT)
-			E = E.lerp(lE, w)
-			H = H.lerp(lH, w)
+			var lH := LOOK_WATCH + d * _fore * (1.0 - WATCH_AT)
+			var wres := _solve_elbow(S, lH, side)
+			var wE: Vector3 = wres[0]
+			E = E.lerp(wE, lw)
+			H = H.lerp(wE + (lH - wE).normalized() * _fore, lw)
+			hinge = hinge.slerp(wres[1], lw)
 			var face := (-LOOK_WATCH).normalized()
-			fore_up = Vector3.UP.lerp(face, w).normalized()
-			hand_fwd = hand_fwd.lerp(d, w).normalized()
-			hand_up = hand_up.lerp(face, w).normalized()
-		(arm["upper"] as Node3D).transform = _frame(S, E, Vector3.UP)
-		(arm["fore"] as Node3D).transform = _frame(E, H, fore_up)
+			hand_fwd = hand_fwd.lerp((H - E).normalized(), lw).normalized()
+			hand_up = hand_up.lerp(face, lw).normalized()
+		var fdir := (H - E).normalized()
 		hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd)).normalized()
+		# forearm takes half the wrist's twist (pronation), the hand the rest
+		var h_perp := (hinge - fdir * hinge.dot(fdir)).normalized()
+		var u_perp := (hand_up - fdir * hand_up.dot(fdir)).normalized()
+		var fore_up := h_perp.slerp(u_perp, 0.5) if h_perp.dot(u_perp) > -0.95 else h_perp
+		if lw > 0.0:
+			fore_up = fore_up.lerp((-LOOK_WATCH).normalized(), lw).normalized()
+		(arm["upper"] as Node3D).transform = _frame(S, E, hinge)
+		(arm["fore"] as Node3D).transform = _frame(E, H, fore_up)
 		(arm["hand"] as Node3D).transform = Transform3D(Basis.looking_at(hand_fwd, hand_up), H)
+		# the clavicle follows the shoulder offset
+		var sb: int = arm["bone_shoulder"]
+		var off := _to_skel.basis * (S - S_rest)
+		skel.set_bone_global_pose(sb, Transform3D(Basis.IDENTITY, off) * skel.get_bone_global_rest(sb))
 		_pose(arm, "upper", (arm["upper"] as Node3D).transform)
 		_pose(arm, "fore", (arm["fore"] as Node3D).transform)
 		_pose(arm, "hand", (arm["hand"] as Node3D).transform)
 		# finger curl: flat and together on the power stroke, relaxed otherwise
 		var power := clampf(1.0 - absf(fposmod(t, 1.0) - 0.33) / 0.22, 0.0, 1.0)
 		var curl := lerpf(0.5, lerpf(0.42, 0.12, power), eff)
-		curl = lerpf(curl, 0.55 if side < 0.0 else 0.75, w)
+		curl = lerpf(curl, 0.45 if side < 0.0 else 0.75, w)
 		arm["curl"] = lerpf(float(arm["curl"]), curl, 1.0 - exp(-10.0 * delta))
 		_curl(arm)
 
 
 func _curl(arm: Dictionary) -> void:
-	# the model's rest pose is already relaxed (~0.15 rad per joint)
-	var c: float = arm["curl"] - 0.15
+	var c: float = arm["curl"] - 0.38   # the model's hands are already relaxed
 	var weights := [0.55, 1.0, 0.75]
-	var skel := arm["skel"] as Skeleton3D
+	var skel := character.skeleton
 	for j: Array in arm["joints"]:
 		var k: int = j[4]
 		var ang := c * 0.45 if j[3] else c * float(weights[k]) * (1.15 if k > 0 else 1.0)
 		skel.set_bone_pose_rotation(j[0], (j[1] as Quaternion) * Quaternion(j[2], ang))
 
 
-func _solve_elbow(S: Vector3, H: Vector3, side: float) -> Vector3:
+## Elbow position for a shoulder S and wrist target H, plus the elbow's hinge
+## axis (the elbow points down / out, the forearm folds forward).
+func _solve_elbow(S: Vector3, H: Vector3, side: float) -> Array:
 	var to := H - S
-	var d := clampf(to.length(), 0.05, UPPER + FORE - 0.002)
+	var d := clampf(to.length(), 0.05, _upper + _fore - 0.002)
 	var dir := to.normalized()
-	var x := (UPPER * UPPER - FORE * FORE + d * d) / (2.0 * d)
-	var h := sqrt(maxf(UPPER * UPPER - x * x, 0.0))
+	var x := (_upper * _upper - _fore * _fore + d * d) / (2.0 * d)
+	var h := sqrt(maxf(_upper * _upper - x * x, 0.0))
 	var pole := Vector3(side, -0.6, 0.15)
 	pole = (pole - dir * pole.dot(dir)).normalized()
-	return S + dir * x + pole * h
+	return [S + dir * x + pole * h, pole.cross(dir).normalized()]
 
 
 class _WatchFace extends Control:

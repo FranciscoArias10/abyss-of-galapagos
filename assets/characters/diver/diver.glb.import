@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ciaqqfexwhxci"
-path="res://.godot/imported/diver_arms.glb-14fe1d596ff6bb71838dfe8bfa5a7489.scn"
+uid="uid://rlg784e3e6nu"
+path="res://.godot/imported/diver.glb-d2a6d76c752695e3f8b2d1b3d64b6674.scn"
 
 [deps]
 
-source_file="res://assets/models/diver_arms.glb"
-dest_files=["res://.godot/imported/diver_arms.glb-14fe1d596ff6bb71838dfe8bfa5a7489.scn"]
+source_file="res://assets/characters/diver/diver.glb"
+dest_files=["res://.godot/imported/diver.glb-d2a6d76c752695e3f8b2d1b3d64b6674.scn"]
 
 [params]
 

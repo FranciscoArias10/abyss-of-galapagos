@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bqkq1cqep6wt0"
-path="res://.godot/imported/arm_normal.png-de3e5545f8340edf1b1d325f7442db3f.ctex"
+uid="uid://wl01qx15p2g"
+path="res://.godot/imported/wetsuit_normal.png-a54e572c6a49f626230093d37e149ad8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/models/arm_normal.png"
-dest_files=["res://.godot/imported/arm_normal.png-de3e5545f8340edf1b1d325f7442db3f.ctex"]
+source_file="res://assets/characters/diver/wetsuit_normal.png"
+dest_files=["res://.godot/imported/wetsuit_normal.png-a54e572c6a49f626230093d37e149ad8.ctex"]
 
 [params]
 

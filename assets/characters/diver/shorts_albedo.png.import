@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dvr6vn4g1fjqv"
-path="res://.godot/imported/arm_rough.png-8b9c5433d017775af250e917ed72240c.ctex"
+uid="uid://db182xi7h6qul"
+path="res://.godot/imported/shorts_albedo.png-742e877a29c516b5cd08009d1b7e3582.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/models/arm_rough.png"
-dest_files=["res://.godot/imported/arm_rough.png-8b9c5433d017775af250e917ed72240c.ctex"]
+source_file="res://assets/characters/diver/shorts_albedo.png"
+dest_files=["res://.godot/imported/shorts_albedo.png-742e877a29c516b5cd08009d1b7e3582.ctex"]
 
 [params]
 
