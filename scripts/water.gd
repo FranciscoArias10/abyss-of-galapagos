@@ -4,26 +4,62 @@ extends RefCounted
 ## surface waves, a slowly veering ocean current that weakens with depth,
 ## wave surge near the surface and hot plumes rising from the vents.
 
+# Gerstner waves, same as shaders/waves.gdshaderinc:
+# direction (x, z), wavelength m, amplitude m
 const WAVES := [
-	# direction (x, z), wavelength m, amplitude m, speed m/s
-	[Vector2(0.8, 0.6), 22.0, 0.22, 5.2],
-	[Vector2(-0.3, 0.95), 11.0, 0.11, 3.6],
-	[Vector2(0.95, -0.3), 6.5, 0.05, 2.8],
+	[Vector2(0.80, 0.60), 44.0, 0.30],
+	[Vector2(0.95, 0.31), 22.0, 0.17],
+	[Vector2(-0.30, 0.95), 11.0, 0.085],
+	[Vector2(0.70, -0.71), 6.5, 0.045],
+	[Vector2(0.20, 0.98), 3.7, 0.022],
 ]
+const WAVE_ORBIT := 2.2
 
 
 static func time() -> float:
 	return Time.get_ticks_msec() * 0.001
 
 
+## Gerstner displacement (x, y, z) of the surface point resting at p.
+static func displacement(p: Vector2, t: float) -> Vector3:
+	var d := Vector3.ZERO
+	for w in WAVES:
+		var dir: Vector2 = (w[0] as Vector2).normalized()
+		var k := TAU / float(w[1])
+		var om := sqrt(9.81 * k)
+		var A := float(w[2])
+		var th := k * dir.dot(p) - om * t
+		var c := cos(th)
+		d.x += dir.x * A * WAVE_ORBIT * c
+		d.z += dir.y * A * WAVE_ORBIT * c
+		d.y += A * sin(th)
+	return d
+
+
 ## Height of the sea surface above y = 0 at (x, z).
 static func wave_height(x: float, z: float, t := time()) -> float:
-	var h := 0.0
+	var target := Vector2(x, z)
+	var p := target
+	for i in 3:
+		var d := displacement(p, t)
+		p = target - Vector2(d.x, d.z)
+	return displacement(p, t).y
+
+
+## Horizontal + vertical velocity of the water particles at the surface
+## (wave orbits), fading with depth.
+static func orbital_velocity(p: Vector3, t: float) -> Vector3:
+	var v := Vector3.ZERO
+	var depth := maxf(0.0, -p.y)
 	for w in WAVES:
-		var d: Vector2 = w[0]
+		var dir: Vector2 = (w[0] as Vector2).normalized()
 		var k := TAU / float(w[1])
-		h += float(w[2]) * sin((d.x * x + d.y * z) * k - t * float(w[3]) * k)
-	return h
+		var om := sqrt(9.81 * k)
+		var A := float(w[2])
+		var th := k * dir.dot(Vector2(p.x, p.z)) - om * t
+		var e := exp(-k * depth)
+		v += Vector3(dir.x * sin(th), -cos(th), dir.y * sin(th)) * (A * om * e)
+	return v
 
 
 ## Velocity of the water itself at a point (m/s).
@@ -33,12 +69,8 @@ static func current_at(p: Vector3, t := time()) -> Vector3:
 	var ang := 0.7 + sin(t * 0.021 + p.x * 0.004) * 0.6 + cos(p.z * 0.006) * 0.3
 	var strength := 0.32 * exp(-depth / 45.0) + 0.06
 	var c := Vector3(cos(ang), 0.0, sin(ang)) * strength
-	# surge: water moves back and forth under passing waves
-	var w0: Vector2 = WAVES[0][0]
-	var k := TAU / float(WAVES[0][1])
-	var ph := (w0.x * p.x + w0.y * p.z) * k - t * float(WAVES[0][3]) * k
-	var surge := exp(-depth / 7.0) * 0.55
-	c += Vector3(w0.x, 0.0, w0.y) * cos(ph) * surge + Vector3(0, sin(ph) * surge * 0.5, 0)
+	# surge: the water moves in the waves' orbits (strongest at the surface)
+	c += orbital_velocity(p, t) * 0.8
 	# vent plumes: hot water rises
 	if Game.instance:
 		for v in Game.instance.vents:

@@ -38,12 +38,13 @@ float tri_tex(sampler2D t, vec3 p, vec3 w, float s) {
 	return texture(t, p.zy * s).r * w.x + texture(t, p.xz * s).r * w.y + texture(t, p.xy * s).r * w.z;
 }
 
-float caustic(vec2 p, float t) {
-	vec2 q = p + 0.7 * vec2(sin(p.y * 1.3 + t), sin(p.x * 1.1 - t * 1.2));
-	float a = sin(q.x) * sin(q.y);
-	vec2 r = p * 1.7 + 0.6 * vec2(sin(p.y * 0.9 - t * 1.1), sin(p.x * 1.4 + t));
-	float b = sin(r.x + 1.3) * sin(r.y - 0.7);
-	return pow(1.0 - clamp(abs(a + b) * 0.5, 0.0, 1.0), 14.0);
+// caustics: the light network baked in Blender by refracting sunlight through
+// the ocean simulation; two copies drift across each other so it moves
+global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
+float caustic_at(vec2 p, float t) {
+	float a = texture(caustics_tex, p / 7.0 + vec2(0.031, 0.017) * t).r;
+	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 9.0 - vec2(0.019, 0.027) * t).r;
+	return min(a, b) * 2.6 + a * b * 1.5;
 }
 
 void fragment() {
@@ -75,7 +76,7 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(nw, wn, d * 0.6)), 0.0)).xyz);
 	float dist = length(wp - CAMERA_POSITION_WORLD);
 	float ct = TIME * 0.7;
-	caus = (caustic(wp.xz * 1.1, ct) * 0.7 + caustic(wp.xz * 0.6 + 13.0, ct * 0.8) * 0.5)
+	caus = (caustic_at(wp.xz, TIME))
 		* exp(-max(-wp.y, 0.0) / 22.0) * smoothstep(0.2, 0.8, wn.y) * (1.0 - smoothstep(30.0, 70.0, dist));
 }
 

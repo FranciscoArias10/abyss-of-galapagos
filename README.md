@@ -86,6 +86,24 @@ All music and sound effects are synthesised by `tools/gen_audio.py` (pure Python
 The whole Galápagos archipelago is playable at 1:100 scale (about 4 × 4 km; Isabela is ~1.3 km long, Isabela→Santa Cruz is ~500 m of swimming). `tools/gen_world.py` turns the real coastlines into a signed distance field to the coast (`assets/data/world_sdf.bin`), a nearest-island grid, landmark positions and the map chart. `scripts/terrain.gd` builds beaches, reef shelves, drop-offs and volcanic islands from it, streaming 64 m chunks (mesh, collision, rocks and flora) around the diver, with a coarse mesh of the whole archipelago for the horizon. Every island's coast has fish schools, turtles, rays, sharks and resource deposits. Open ocean (health drain) starts ~120 m past the outermost islands.
 
 
+## The sea (Blender ocean bake)
+
+`tools/blender/make_water.py` runs Blender's FFT Ocean modifier headless and bakes
+tileable maps into `assets/textures/water/`: detail normals, foam (crest foam +
+a lace pattern for the shoreline) and caustics, made by refracting sunlight through
+the simulated surface onto a floor 6 m below.
+
+```
+blender --background --factory-startup --python tools/blender/make_water.py [-- --depth 6]
+```
+
+The surface itself is five Gerstner waves (`shaders/waves.gdshaderinc`, mirrored in
+`Water.WAVES` so the diver floats on exactly what is drawn) on a radial patch that
+follows the player. From above it refracts and absorbs the floor by depth
+(turquoise shallows, navy depths), reflects the sky by Fresnel and foams at the
+shore; from below it shows Snell's window. Floor and rocks share the caustics
+texture through the `caustics_tex` global shader parameter.
+
 ## The diver character and wardrobe (Blender)
 
 The diver is a skinned human built by `tools/blender/make_character.py` (Blender 5.3, headless) from a base body mesh (`assets/characters/base_male/source`, see `SOURCE.txt` for its origin). The script measures the joints from the mesh, builds a 51-bone armature (fingers included) with automatic weights, and creates each clothing item as a separate mesh on the same skeleton: shorts, a 5 mm wetsuit, gloves and boots, each with baked albedo / normal / roughness maps. Every vertex carries its body region (UV2), so `scripts/diver_character.gd` hides the skin under whatever is worn and, in first person, everything but the arms. `scripts/diver_arms.gd` drives that skeleton's arms with the swim / walk / watch IK, so the first-person view always shows the current outfit. New clothing = a new mesh in the script + an entry in `DiverCharacter.ITEMS`. Test with `--outfit=shorts,gloves`. Rebuild with:

@@ -187,13 +187,12 @@ func _build_surface() -> void:
 	var water := MeshInstance3D.new()
 	water_node = water
 	call_deferred("_build_far_sea")
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(700, 700)
-	pm.subdivide_width = 260
-	pm.subdivide_depth = 260
-	water.mesh = pm
+	water.mesh = _sea_patch_mesh(330.0)
+	water.extra_cull_margin = 4.0
 	water_mat = ShaderMaterial.new()
 	water_mat.shader = load("res://shaders/water_surface.gdshader")
+	water_mat.set_shader_parameter("normal_map", load("res://assets/textures/water/water_normal.png"))
+	water_mat.set_shader_parameter("foam_map", load("res://assets/textures/water/water_foam.png"))
 	water.material_override = water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -210,6 +209,45 @@ func _build_surface() -> void:
 	bl.name = "BeaconLight"
 	beacon.add_child(bl)
 	beacon_light = bl
+
+
+## Wave patch around the diver: rings growing geometrically from ~20 cm
+## spacing under the camera to a few metres at the rim, so short waves stay
+## smooth nearby without millions of vertices.
+static func _sea_patch_mesh(radius: float) -> ArrayMesh:
+	var seg := 192
+	var rings: Array[float] = [0.0]
+	var r := 0.6
+	while r < radius:
+		rings.append(r)
+		r *= 1.0 + TAU / seg
+	rings.append(radius)
+	var verts := PackedVector3Array()
+	var idx := PackedInt32Array()
+	verts.append(Vector3.ZERO)
+	for i in range(1, rings.size()):
+		for s in seg:
+			var a := TAU * s / seg
+			verts.append(Vector3(cos(a) * rings[i], 0.0, sin(a) * rings[i]))
+	for s in seg:   # centre fan
+		idx.append_array([0, 1 + s, 1 + (s + 1) % seg])
+	for i in range(1, rings.size() - 1):
+		var b0 := 1 + (i - 1) * seg
+		var b1 := 1 + i * seg
+		for s in seg:
+			var s1 := (s + 1) % seg
+			idx.append_array([b0 + s, b1 + s, b0 + s1, b0 + s1, b1 + s, b1 + s1])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	var nrm := PackedVector3Array()
+	nrm.resize(verts.size())
+	nrm.fill(Vector3.UP)
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
 
 
 ## Flat sea out to the horizon around the moving wave patch (which fades its
@@ -347,10 +385,9 @@ func _process(delta: float) -> void:
 	if far_sea_mat:
 		far_sea_mat.set_shader_parameter("wave_time", Water.time())
 	if water_node and player:
-		# the surface follows the diver (snapped to its vertex grid so the waves don't swim)
-		var cell := 700.0 / 261.0
-		water_node.global_position.x = snappedf(player.global_position.x, cell)
-		water_node.global_position.z = snappedf(player.global_position.z, cell)
+		# the surface follows the diver (snapped so its far vertices don't shimmer)
+		water_node.global_position.x = snappedf(player.global_position.x, 0.5)
+		water_node.global_position.z = snappedf(player.global_position.z, 0.5)
 	_update_atmosphere(delta)
 	for i in vent_lights.size():
 		vent_lights[i].light_energy = 2.2 + sin(_t * 7.0 + i * 1.7) * 0.4 + sin(_t * 13.0 + i) * 0.25
@@ -362,8 +399,10 @@ func _process(delta: float) -> void:
 func _update_atmosphere(delta: float) -> void:
 	if player == null:
 		return
-	var cam_y := player.camera.global_position.y
-	var d := maxf(0.0, -cam_y)
+	var cp := player.camera.global_position
+	# above or below the actual wave at the camera, not just y = 0
+	var cam_y := cp.y - Water.wave_height(cp.x, cp.z)
+	var d := maxf(0.0, -cp.y)
 	var k := clampf(d / 180.0, 0.0, 1.0)
 	var shallow := Color(0.04, 0.3, 0.38)
 	var mid := Color(0.01, 0.1, 0.17)
@@ -386,6 +425,13 @@ func _update_atmosphere(delta: float) -> void:
 		env.ambient_light_color = Color(0.82, 0.83, 0.82)
 		env.ambient_light_energy = 0.75
 	sun.light_energy = lerpf(1.3, 0.0, clampf(d / 110.0, 0.0, 1.0))
+	if water_mat:
+		var under := c if cam_y <= 0.0 else Color(0.04, 0.3, 0.38)
+		var sd := sun.global_transform.basis.z
+		for m in [water_mat, far_sea_mat]:
+			if m:
+				m.set_shader_parameter("underwater_color", under)
+				m.set_shader_parameter("sun_dir", sd)
 
 
 func _on_player_died(cause: String) -> void:

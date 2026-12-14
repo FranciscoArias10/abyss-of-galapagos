@@ -35,3 +35,7 @@ water_current={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+caustics_tex={
+"type": "sampler2D",
+"value": "res://assets/textures/water/water_caustics.png"
+}

@@ -1,75 +1,133 @@
-// Sea surface seen from above and (mostly) from below. Same waves as
-// scripts/water.gd so the diver bobs with what is drawn.
+// Sea surface, seen from above and from below.
+// Geometry: Gerstner waves (waves.gdshaderinc, the same ones the diver floats
+// on). Detail: normal / foam maps baked from Blender's ocean simulation
+// (tools/blender/make_water.py), scrolled at two scales.
+// Above: the floor seen through the water (refracted, absorbed with depth, so
+// shallows are turquoise and deep water navy), sky reflection by Fresnel, sun
+// glint from the lighting, foam on the shore and on wave crests.
+// Below: Snell's window (the sky squeezed into a cone overhead) and total
+// internal reflection outside it.
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+render_mode cull_disabled, depth_draw_always, diffuse_burley, specular_schlick_ggx;
 
-uniform vec4 deep_color : source_color = vec4(0.05, 0.32, 0.4, 1.0);
-uniform vec4 sky_color : source_color = vec4(0.7, 0.9, 1.0, 1.0);
+#include "res://shaders/waves.gdshaderinc"
+
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D foam_map : hint_default_black, filter_linear_mipmap, repeat_enable;
+
+uniform vec3 absorb = vec3(0.32, 0.065, 0.05);     // per metre of water (R, G, B)
+uniform vec3 scatter_color : source_color = vec3(0.02, 0.16, 0.22);
+uniform vec3 sky_horizon : source_color = vec3(0.72, 0.84, 0.93);
+uniform vec3 sky_zenith : source_color = vec3(0.30, 0.55, 0.86);
+uniform vec3 underwater_color : source_color = vec3(0.03, 0.25, 0.32);
+uniform vec3 sun_dir = vec3(0.3, 0.88, 0.36);       // towards the sun
 uniform float wave_time = 0.0;   // driven from scripts (matches Water.time())
 uniform bool far_plane = false;  // flat horizon sea around the moving wave patch
+uniform float patch_radius = 330.0;
 global uniform vec3 player_pos;
 
 varying vec3 wp;
-
-float wave(vec2 p, vec2 d, float L, float A, float S) {
-	float k = 6.2831853 / L;
-	return A * sin(dot(d, p) * k - wave_time * S * k);
-}
-float dwave(vec2 p, vec2 d, float L, float A, float S, out vec2 grad) {
-	float k = 6.2831853 / L;
-	float c = cos(dot(d, p) * k - wave_time * S * k);
-	grad = d * A * k * c;
-	return 0.0;
-}
+varying float crest;
+varying float rim;
 
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vec2 p = w.xz;
-	float h = wave(p, vec2(0.8, 0.6), 22.0, 0.22, 5.2) + wave(p, vec2(-0.3, 0.95), 11.0, 0.11, 3.6)
-		+ wave(p, vec2(0.95, -0.3), 6.5, 0.05, 2.8);
 	// the patch follows the diver: waves die out at its rim to meet the flat far sea
-	float rim = far_plane ? 0.0 : 1.0 - smoothstep(250.0, 330.0, max(abs(VERTEX.x), abs(VERTEX.z)));
-	h *= rim;
-	VERTEX.y += h;
-	vec2 g1; vec2 g2; vec2 g3;
-	dwave(p, vec2(0.8, 0.6), 22.0, 0.22, 5.2, g1);
-	dwave(p, vec2(-0.3, 0.95), 11.0, 0.11, 3.6, g2);
-	dwave(p, vec2(0.95, -0.3), 6.5, 0.05, 2.8, g3);
-	vec2 g = (g1 + g2 + g3) * rim;
-	NORMAL = normalize(vec3(-g.x, 1.0, -g.y));
-	wp = w + vec3(0.0, h, 0.0);
+	rim = far_plane ? 0.0 : 1.0 - smoothstep(patch_radius * 0.75, patch_radius, length(VERTEX.xz));
+	vec3 n;
+	vec3 d = gerstner(w.xz, wave_time, rim, n);
+	VERTEX += d;     // the patch is never rotated or scaled
+	NORMAL = n;
+	wp = w + d;
+	crest = d.y;
+}
+
+vec3 sky(vec3 dir) {
+	return mix(sky_horizon, sky_zenith, sqrt(clamp(dir.y, 0.0, 1.0)));
 }
 
 void fragment() {
-	if (far_plane) {
-		vec2 dd = abs(wp.xz - player_pos.xz);
-		if (max(dd.x, dd.y) < 348.0) { discard; }
+	if (far_plane && length(wp.xz - player_pos.xz) < patch_radius - 6.0) {
+		discard;
 	}
-	// small ripples
-	// non-axis-aligned ripple directions (no visible grid), fading with distance
-	vec2 p = wp.xz;
-	float t = wave_time;
-	vec2 r = vec2(0.0);
-	r += vec2(0.83, 0.55) * cos(dot(p, vec2(0.83, 0.55)) * 1.9 + t * 2.1);
-	r += vec2(-0.37, 0.93) * cos(dot(p, vec2(-0.37, 0.93)) * 2.7 - t * 1.7);
-	r += vec2(0.97, -0.24) * cos(dot(p, vec2(0.97, -0.24)) * 3.4 + t * 2.6);
-	r += vec2(-0.71, -0.7) * cos(dot(p, vec2(-0.71, -0.7)) * 1.3 + t * 1.3);
-	float fade = 1.0 - smoothstep(15.0, 60.0, length(wp - CAMERA_POSITION_WORLD));
-	r *= 0.035 * fade;
-	vec3 n = normalize(NORMAL + (VIEW_MATRIX * vec4(r.x, 0.0, r.y, 0.0)).xyz);
-	NORMAL = FRONT_FACING ? n : -n;
-	float fres = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 4.0);
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	// geometric normal (upward, world space; Godot flips NORMAL on back faces)
+	vec3 n_geo = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz * (FRONT_FACING ? 1.0 : -1.0);
+	// detail: two scrolling samples of the baked ocean, fading with distance
+	float detail = 1.0 - smoothstep(40.0, 260.0, dist);
+	vec2 uv1 = wp.xz / 9.0 + vec2(0.021, 0.013) * wave_time;
+	vec2 uv2 = (mat2(vec2(0.8, -0.6), vec2(0.6, 0.8)) * wp.xz) / 23.0 - vec2(0.008, 0.017) * wave_time;
+	vec3 t1 = texture(normal_map, uv1).xyz * 2.0 - 1.0;
+	vec3 t2 = texture(normal_map, uv2).xyz * 2.0 - 1.0;
+	vec2 slope = (t1.xy / max(t1.z, 0.2) * 0.55 + t2.xy / max(t2.z, 0.2) * 0.45) * 0.3 * detail;
+	vec3 n = normalize(normalize(n_geo) + vec3(slope.x, 0.0, slope.y));
+	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - wp);   // towards the eye
+
 	if (FRONT_FACING) {
-		ALBEDO = mix(deep_color.rgb, sky_color.rgb, fres * 0.6);
-		ALPHA = 0.72 + fres * 0.25;
-		ROUGHNESS = 0.04;
-		EMISSION = deep_color.rgb * 0.25;
+		// ---------- from above
+		float ndv = clamp(dot(n, view_dir), 0.0, 1.0);
+		float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+		float surf_d = -VERTEX.z;
+		// water behind this pixel: view-space distance from the surface to the floor
+		float raw = texture(depth_tex, SCREEN_UV).r;
+		vec4 vp = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
+		float floor_d = -vp.z / vp.w;
+		float thick = max(floor_d - surf_d, 0.0);
+		// refraction: bend the view by the slope, never pick up things in front
+		vec2 off = n.xz * 0.05 * clamp(thick / 2.0, 0.0, 1.0) / max(1.0, surf_d * 0.05);
+		vec2 ruv = clamp(SCREEN_UV + off, vec2(0.001), vec2(0.999));
+		float raw2 = texture(depth_tex, ruv).r;
+		vec4 vp2 = INV_PROJECTION_MATRIX * vec4(ruv * 2.0 - 1.0, raw2, 1.0);
+		float floor2 = -vp2.z / vp2.w;
+		if (floor2 < surf_d) {
+			ruv = SCREEN_UV;
+			floor2 = floor_d;
+		}
+		float path = max(floor2 - surf_d, 0.0);
+		vec3 behind = textureLod(screen_tex, ruv, 0.0).rgb;
+		vec3 trans = exp(-absorb * path);
+		vec3 water = behind * trans + scatter_color * (1.0 - trans.g);
+		water = mix(water, scatter_color, 1.0 - exp(-path * 0.045));
+		vec3 col = mix(water, sky(reflect(-view_dir, n)), fres);
+		// foam: lace on the shoreline (thin water), patches on the sharpest crests
+		float vthick = thick * clamp(abs(view_dir.y), 0.15, 1.0);
+		vec4 fm = texture(foam_map, wp.xz / 6.0 + vec2(0.01, 0.02) * wave_time);
+		vec4 fm2 = texture(foam_map, wp.xz / 13.0 - vec2(0.015, 0.006) * wave_time);
+		float shore = 1.0 - smoothstep(0.0, 1.1, vthick);
+		float surge = 0.6 + 0.4 * sin(wave_time * 1.3 + wp.x * 0.15 + wp.z * 0.11);
+		float lace = fm.g * 0.7 + fm2.g * 0.5;
+		float shore_foam = smoothstep(1.0 - shore * surge, 1.0 - shore * surge + 0.25, lace) * shore;
+		float crest_foam = smoothstep(0.55, 0.9, fm2.r * 0.6 + fm.r * 0.4) * smoothstep(0.3, 0.5, crest) * rim;
+		float foam = clamp(max(shore_foam * 1.2, crest_foam), 0.0, 1.0) * detail;
+		ALBEDO = vec3(0.9) * foam;
+		EMISSION = col * (1.0 - foam);
+		ROUGHNESS = mix(0.04, 0.85, foam);
+		SPECULAR = mix(0.5, 0.2, foam);
+		NORMAL = (VIEW_MATRIX * vec4(n, 0.0)).xyz;
+		// a soft edge where the water meets the sand
+		ALPHA = smoothstep(0.0, 0.1, vthick);
 	} else {
-		// from below: bright Snell's window overhead, mirror-like teal at grazing angles
-		float window = smoothstep(0.55, 0.85, abs(dot(NORMAL, VIEW)));
+		// ---------- from below: the ray from the eye goes up through the surface
+		vec3 ray = -view_dir;
+		float c = clamp(dot(n, ray), 0.0, 1.0);
+		// Snell's window: rays within ~48.6 deg of the normal leave the water
+		float window = smoothstep(0.58, 0.72, c);
+		vec3 out_ray = refract(ray, -n, 1.333);
+		// less light gets out near the window's rim (Fresnel), and the sky is
+		// seen through the water between the eye and the surface
+		vec3 sky_in = sky(vec3(out_ray.x, abs(out_ray.y), out_ray.z)) * mix(0.35, 0.95, smoothstep(0.62, 0.9, c));
+		float glare = pow(clamp(dot(normalize(out_ray + vec3(0.0, 1e-4, 0.0)), normalize(sun_dir)), 0.0, 1.0), 600.0) * 4.0;
+		vec3 tir = underwater_color * 0.7;     // total internal reflection: the sea below
+		vec3 col = mix(tir, sky_in + glare, window);
+		vec3 trans = exp(-absorb * 0.6 * dist);
+		col = col * trans + underwater_color * (1.0 - trans.g);
 		ALBEDO = vec3(0.0);
-		EMISSION = mix(deep_color.rgb * 0.6, sky_color.rgb * 1.4, window);
-		ALPHA = mix(0.95, 0.55, window);
-		ROUGHNESS = 0.1;
+		EMISSION = col;
+		ROUGHNESS = 0.3;
+		SPECULAR = 0.0;
+		NORMAL = (VIEW_MATRIX * vec4(-n, 0.0)).xyz;
+		ALPHA = 1.0;
 	}
 }
