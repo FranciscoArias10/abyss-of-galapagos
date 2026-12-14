@@ -185,7 +185,9 @@ func _rig_arm(arm: Dictionary, skel: Skeleton3D) -> void:
 	arm["S_rest"] = sh
 	_upper = sh.distance_to(el)
 	_fore = el.distance_to(wr)
-	var hinge := (el - sh).normalized().cross(Vector3.FORWARD).normalized()
+	# hinge axis pointing outward on both arms (a plain cross product flips
+	# sign on the mirrored left arm, which twisted its forearm against the hand)
+	var hinge := (el - sh).normalized().cross(Vector3.FORWARD).normalized() * side
 	var back := Vector3(side, 0, 0)    # back of the hand faces outward in the A-pose
 	var frames := {"upper": _frame(sh, el, hinge), "fore": _frame(el, wr, hinge), "hand": _frame(wr, kn, back)}
 	for key in [["upper", "upper_arm"], ["fore", "forearm"], ["hand", "hand"]]:
@@ -365,7 +367,8 @@ func _process(delta: float) -> void:
 			H = H.lerp(wE + (lH - wE).normalized() * _fore, lw)
 			hinge = hinge.slerp(wres[1], lw)
 			var face := (-LOOK_WATCH).normalized()
-			hand_fwd = hand_fwd.lerp((H - E).normalized(), lw).normalized()
+			# relaxed wrist: the hand drops slightly away from the face
+			hand_fwd = hand_fwd.lerp(((H - E).normalized() - face * 0.3).normalized(), lw).normalized()
 			hand_up = hand_up.lerp(face, lw).normalized()
 		var fdir := (H - E).normalized()
 		hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd)).normalized()
@@ -413,7 +416,7 @@ func _solve_elbow(S: Vector3, H: Vector3, side: float) -> Array:
 	var h := sqrt(maxf(_upper * _upper - x * x, 0.0))
 	var pole := Vector3(side, -0.6, 0.15)
 	pole = (pole - dir * pole.dot(dir)).normalized()
-	return [S + dir * x + pole * h, pole.cross(dir).normalized()]
+	return [S + dir * x + pole * h, pole.cross(dir).normalized() * side]
 
 
 class _WatchFace extends Control:
