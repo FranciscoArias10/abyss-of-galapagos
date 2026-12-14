@@ -95,7 +95,8 @@ void fragment() {
 		float vthick = thick * clamp(abs(view_dir.y), 0.15, 1.0);
 		vec4 fm = texture(foam_map, wp.xz / 6.0 + vec2(0.01, 0.02) * wave_time);
 		vec4 fm2 = texture(foam_map, wp.xz / 13.0 - vec2(0.015, 0.006) * wave_time);
-		float shore = 1.0 - smoothstep(0.0, 1.1, vthick);
+		// (not right under the camera: that thin water is over the diver's own hands)
+		float shore = (1.0 - smoothstep(0.0, 1.1, vthick)) * smoothstep(2.5, 5.0, dist);
 		float surge = 0.6 + 0.4 * sin(wave_time * 1.3 + wp.x * 0.15 + wp.z * 0.11);
 		float lace = fm.g * 0.7 + fm2.g * 0.5;
 		float shore_foam = smoothstep(1.0 - shore * surge, 1.0 - shore * surge + 0.25, lace) * shore;

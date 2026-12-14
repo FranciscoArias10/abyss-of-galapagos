@@ -53,6 +53,13 @@ var on_land := false        # walking on an island / in the shallows
 var walk_phase := 0.0
 var walk_amt := 0.0
 var _step_side := 0
+var at_surface := false     # swimming with the head out of the water
+var surfacing_t := 99.0     # seconds since the head broke the surface after a dive
+var gasp := 0.0             # how desperate that breath was (0 calm .. 1 out of air)
+var _under_t := 0.0         # time spent with the head under water
+var _gasp_left := 0         # follow-up breaths after a desperate gasp
+var _gasp_timer := 0.0
+var _stroke_side := 0
 
 
 func _ready() -> void:
@@ -157,7 +164,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var base := Game.instance.base
 	in_base = base.is_point_inside(global_position)
-	_snow.visible = not in_base and not on_land
+	_snow.visible = not in_base and not on_land and not _was_above
 	var input_v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	_update_land_state()
 	if in_base or on_land:
@@ -198,6 +205,7 @@ func _update_land_state() -> void:
 ## wading through water. Also used inside the habitat.
 func _walk_physics(input_v: Vector2, delta: float) -> void:
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
+	at_surface = false
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
 	var dir := transform.basis * Vector3(input_v.x, 0, input_v.y)
@@ -240,29 +248,53 @@ func _swim_physics(input_v: Vector2, delta: float) -> void:
 	dir += Vector3.UP * Input.get_axis("swim_down", "swim_up")
 	if dir.length() > 1.0:
 		dir = dir.normalized()
+	var surf := Water.wave_height(global_position.x, global_position.z)
+	# floating at the surface: head out, swimming flat (front crawl) until you
+	# look down and swim, or press dive, to go under
+	if at_surface:
+		if global_position.y < surf - 1.4:
+			at_surface = false
+	elif global_position.y > surf - 0.55 and velocity.y > -1.5:
+		at_surface = true
+	var diving := Input.is_action_pressed("swim_down") or dir.y < -0.4
+	var floating := at_surface and not diving
+	if floating:
+		var flat := Vector3(dir.x, 0.0, dir.z)
+		dir = flat.normalized() * minf(1.0, Vector2(input_v.x, input_v.y).length()) if flat.length() > 0.01 else Vector3.ZERO
 	var effort := dir.length()
 	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and effort > 0.1
 	var max_spd := SPRINT_SPEED if sprinting else SWIM_SPEED
 	var prev_phase := swim_phase
 	if effort > 0.05:
-		swim_phase += delta * (7.8 if sprinting else 5.2)
+		swim_phase += delta * ((5.6 if sprinting else 3.9) if floating else (7.8 if sprinting else 5.2))
 		swim_effort = lerpf(swim_effort, effort, 1.0 - exp(-6.0 * delta))
 	else:
 		swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-3.0 * delta))
 		swim_phase += delta * 1.2   # idle sculling
-	if effort > 0.05 and swim_effort > 0.3 and floor((prev_phase - 0.3) / TAU) != floor((swim_phase - 0.3) / TAU):
+	if floating:
+		# front crawl: a hand enters the water twice per cycle
+		if effort > 0.05 and swim_effort > 0.3 and floor(prev_phase / PI) != floor(swim_phase / PI):
+			Audio.play("splash", -24.0 + (3.0 if sprinting else 0.0), 0.15)
+			Audio.play("swim", -18.0, 0.1)
+	elif effort > 0.05 and swim_effort > 0.3 and floor((prev_phase - 0.3) / TAU) != floor((swim_phase - 0.3) / TAU):
 		Audio.play("swim", lerpf(-16.0, -6.0, swim_effort) + (2.0 if sprinting else 0.0), 0.1)
 	# power phase of the stroke (arms sweeping back) gives most of the thrust
 	var pulse := 0.45 + 0.55 * maxf(0.0, sin(swim_phase))
+	if floating:   # crawl: alternating arms, a steadier push (and a bit slower)
+		pulse = 0.62 + 0.3 * absf(sin(swim_phase))
+		max_spd *= 0.85
 	var thrust := max_spd * (DRAG_LIN + DRAG_QUAD * max_spd) / 0.62
 	velocity += dir * thrust * pulse * delta
 	water_vel = Water.current_at(global_position)
 	var rel := velocity - water_vel
 	var k := minf(1.0, (DRAG_LIN + DRAG_QUAD * rel.length()) * delta)
 	velocity -= rel * k
-	# surface: heavy out of the water, gentle buoyancy just below it
-	var surf := Water.wave_height(global_position.x, global_position.z)
-	if global_position.y > surf - 0.45:
+	# surface: float with the head out and ride the waves; otherwise heavy out
+	# of the water and gently buoyant just below it
+	if floating and global_position.y < surf + 0.3:
+		var want := surf - 0.22
+		velocity.y += ((want - global_position.y) * 18.0 - velocity.y * 5.0) * delta
+	elif global_position.y > surf - 0.45:
 		velocity.y -= 22.0 * delta
 	elif global_position.y > surf - 2.0 and Input.get_axis("swim_down", "swim_up") >= 0.0:
 		velocity.y += 4.0 * delta
@@ -317,6 +349,21 @@ func _process(delta: float) -> void:
 	_roll = lerpf(_roll, clampf(-local_v.x * 0.025, -0.12, 0.12) if swim else 0.0, 1.0 - exp(-3.0 * delta))
 	head.rotation.z = _roll + (sin(Water.time() * 0.7) * 0.01 if swim else 0.0)
 	var bob := sin(swim_phase * 2.0) * 0.025 * swim_effort if swim else 0.0
+	if swim and at_surface:
+		# crawl: the head rolls a little toward each arm as it pulls
+		head.rotation.z += sin(swim_phase) * 0.035 * swim_effort
+		bob = absf(sin(swim_phase)) * 0.03 * swim_effort
+	# surfacing: the head comes up and tips back for the first breath
+	var st := surfacing_t
+	surfacing_t += delta
+	if st < 2.0:
+		var tip := sin(PI * clampf(st / 1.1, 0.0, 1.0)) * (0.06 + 0.1 * gasp)
+		head.rotation.x = _pitch + tip
+		bob += exp(-st * 3.5) * sin(st * 8.0) * 0.08
+		if st < 1.0 and surfacing_t >= 1.0 and Game.instance.hud:
+			Game.instance.hud.wet *= 0.3   # the hand wiped the mask
+	elif absf(head.rotation.x - _pitch) > 0.0001:
+		head.rotation.x = _pitch
 	if on_land or in_base:
 		bob = -absf(sin(walk_phase)) * 0.055 * walk_amt
 		sx += sin(walk_phase) * 0.025 * walk_amt
@@ -345,7 +392,16 @@ func _process(delta: float) -> void:
 			Audio.play("bubbles", -9.0, 0.08)
 	if head_above != _was_above and not in_base:
 		Audio.play("splash", -6.0 if head_above else -9.0, 0.1)
+		if head_above and _under_t > 1.2 and not on_land:
+			_surfaced()
+	_under_t = 0.0 if head_above else _under_t + delta
 	_was_above = head_above
+	if _gasp_left > 0:
+		_gasp_timer -= delta
+		if _gasp_timer <= 0.0:
+			_gasp_left -= 1
+			_gasp_timer = 1.5
+			Audio.play("inhale", -6.0, 0.08)
 	if oxygen < MAX_OXYGEN * 0.25 and not head_above and not base_air:
 		_alarm_t -= delta
 		if _alarm_t <= 0.0:
@@ -390,6 +446,20 @@ func _process(delta: float) -> void:
 
 	if oxygen > 15.0 and health < 100.0 and _since_damage > 5.0:
 		health = minf(100.0, health + 1.2 * delta)
+
+
+## The head just broke the surface after a dive: a breath (a desperate gasp
+## and panting when the air ran out), water on the mask, and the arms'
+## surfacing animation (DiverArms reads surfacing_t / gasp).
+func _surfaced() -> void:
+	surfacing_t = 0.0
+	gasp = clampf(1.0 - oxygen / (MAX_OXYGEN * 0.4), 0.0, 1.0)
+	Audio.play("inhale", lerpf(-8.0, 0.0, gasp), 0.05)
+	if gasp > 0.5:
+		_gasp_left = 2
+		_gasp_timer = 1.3
+	if Game.instance.hud:
+		Game.instance.hud.splash_mask(1.0)
 
 
 func take_damage(amount: float, cause: String, flash := true) -> void:

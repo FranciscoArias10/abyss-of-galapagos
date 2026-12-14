@@ -1,13 +1,17 @@
 class_name HUD
 extends CanvasLayer
-## Diver heads-up display: vitals, depth/biome, hazards, inventory, habitat
-## status, build menu, interaction prompts, message log and screen effects.
+## Diver heads-up display, drawn as if on the inside of the dive mask:
+## the mask's frame, a compass strip with depth and the time of day on top,
+## round vitals gauges (oxygen, health, energy) bottom-left, notification
+## cards, control hints, hazards, habitat status, build menu, and screen
+## effects (water running down the glass after surfacing, damage flash).
 
 const INFO := 0
 const GOOD := 1
 const WARN := 2
 const DANGER := 3
 const MSG_COLORS := [Color(0.8, 0.9, 1.0), Color(0.5, 1.0, 0.6), Color(1.0, 0.8, 0.3), Color(1.0, 0.3, 0.25)]
+const ACCENT := Color(0.45, 0.9, 1.0)
 
 const VIGNETTE_SHADER := """
 shader_type canvas_item;
@@ -18,6 +22,75 @@ void fragment() {
 	float d = distance(UV, vec2(0.5));
 	float v = smoothstep(inner, 0.85, d);
 	COLOR = vec4(tint.rgb, clamp(v * strength, 0.0, 1.0));
+}
+"""
+
+# the dive mask: dark rubber frame in the corners, a bright rim where the
+# glass meets it, darkening near the rim and a faint reflection on the glass
+const MASK_SHADER := """
+shader_type canvas_item;
+uniform float strength = 1.0;
+uniform float aspect = 1.7778;
+void fragment() {
+	vec2 q = abs(UV - 0.5) * 2.0;
+	float n = 4.2;
+	float r = pow(pow(q.x / 1.04, n) + pow(q.y / 1.1, n), 1.0 / n);
+	float frame = smoothstep(0.985, 1.0, r);
+	float rim = exp(-pow((r - 0.975) / 0.008, 2.0));
+	float shade = smoothstep(0.78, 0.985, r) * 0.35;
+	// reflection streak across the upper-left glass
+	float streak = exp(-pow((UV.x * 0.8 + UV.y - 0.42) / 0.035, 2.0)) * smoothstep(0.55, 0.1, UV.y) * 0.06;
+	vec3 rubber = vec3(0.012, 0.02, 0.026) + vec3(0.03, 0.06, 0.07) * smoothstep(1.06, 1.0, r);
+	vec3 col = mix(vec3(0.0, 0.02, 0.03), rubber, frame);
+	col = mix(col, vec3(0.55, 0.85, 0.95), rim * 0.35 * (1.0 - frame));
+	col = mix(col, vec3(0.8, 0.95, 1.0), streak);
+	float a = max(max(frame, shade), max(rim * 0.35, streak));
+	COLOR = vec4(col, a * strength);
+}
+"""
+
+# water left on the mask after surfacing: a blurry film that clears, beads
+# and drops running down the glass, each refracting what is behind it
+const WET_SHADER := """
+shader_type canvas_item;
+uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
+uniform float wet = 0.0;
+uniform float t = 0.0;
+uniform float aspect = 1.7778;
+vec2 h2(vec2 p) {
+	return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
+}
+void fragment() {
+	vec2 p = UV * vec2(aspect, 1.0) * 14.0;
+	vec2 off = vec2(0.0);
+	float cover = 0.0;
+	// beads stuck to the glass
+	vec2 g = p * 1.8;
+	vec2 id = floor(g);
+	vec2 r = h2(id);
+	vec2 d = fract(g) - 0.5 - (r - 0.5) * 0.5;
+	float rad = 0.1 + r.x * 0.16;
+	float m = smoothstep(rad, rad * 0.5, length(d)) * step(0.35, r.y) * smoothstep(0.0, 0.5, wet - r.y * 0.4);
+	off += d / rad * 0.01 * m;
+	cover = max(cover, m);
+	// drops running down, each with a thin trail
+	for (int k = 0; k < 2; k++) {
+		vec2 pp = p * (k == 0 ? 1.0 : 1.6) + vec2(float(k) * 0.37, 0.0);
+		float ci = floor(pp.x);
+		vec2 rr = h2(vec2(ci, float(k) * 7.0));
+		float y = (fract(t * (0.12 + rr.y * 0.25) + rr.x) * 1.4 - 0.2) * 14.0 * (k == 0 ? 1.0 : 1.6);
+		vec2 c = vec2(ci + 0.5 + (rr.x - 0.5) * 0.5, y);
+		vec2 dd = pp - c;
+		float drop = smoothstep(0.24, 0.1, length(dd * vec2(1.0, 0.75)));
+		float trail = smoothstep(0.07, 0.02, abs(dd.x)) * step(dd.y, 0.0) * smoothstep(-2.5, 0.0, dd.y) * 0.6;
+		float on = step(0.4, rr.y) * smoothstep(0.1, 0.6, wet);
+		off += (dd * 0.012 * drop + vec2(dd.x, 0.0) * 0.03 * trail) * on;
+		cover = max(cover, max(drop, trail) * on);
+	}
+	float film = smoothstep(0.55, 1.0, wet);
+	vec3 col = textureLod(screen, SCREEN_UV + off, film * 3.0 * (1.0 - cover * 0.7)).rgb;
+	col += vec3(0.06, 0.08, 0.09) * cover;
+	COLOR = vec4(col, max(film, cover) * clamp(wet * 3.0, 0.0, 1.0));
 }
 """
 
@@ -32,14 +105,7 @@ Below 160 m your suit is crushed. Vents scald. Your flashlight attracts the [col
 [b]GOAL[/b]  Gather Titanium, Copper and Quartz, build a habitat with a hatch,
 power it (solar in the shallows, thermal by the vents) and reinforce its hull."""
 
-var health_bar: ProgressBar
-var oxygen_bar: ProgressBar
-var stamina_bar: ProgressBar
-var oxygen_text: Label
-var depth_label: Label
-var biome_label: Label
 var hazard_label: Label
-var inv_label: Label
 var prompt_label: Label
 var base_label: Label
 var base_panel: PanelContainer
@@ -48,23 +114,28 @@ var build_slots: Array[PanelContainer] = []
 var build_reason: Label
 var msg_box: VBoxContainer
 var mask_mat: ShaderMaterial
+var frame_mat: ShaderMaterial
+var wet_mat: ShaderMaterial
+var wet_rect: ColorRect
 var danger_mat: ShaderMaterial
 var death_rect: ColorRect
 var death_label: Label
 var help_panel: PanelContainer
 var title_label: Label
-var crosshair: Label
+var crosshair: Control
+var compass: _Compass
+var vitals: _Vitals
+var hints: Label
+var biome_label: Label
+var light_icon: TextureRect
 
+var wet := 0.0                 # water on the mask glass (0 dry .. 1 just surfaced)
 var _messages: Array = []
 var _flash := 0.0
 var _t := 0.0
+var _frame_vis := 1.0
 var show_fps := false
 var _fps_label: Label
-var health_text: Label
-var stamina_text: Label
-var hazard_icon: TextureRect
-var light_icon: TextureRect
-var inv_counts := {}
 
 
 func _ready() -> void:
@@ -78,142 +149,102 @@ func _label(text: String, size := 16, color := Color.WHITE) -> Label:
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_constant_override("outline_size", 5)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
 
-func _bar(color: Color) -> ProgressBar:
-	var b := ProgressBar.new()
-	b.custom_minimum_size = Vector2(250, 14)
-	b.show_percentage = false
-	b.max_value = 100.0
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.5)
-	bg.set_corner_radius_all(3)
-	bg.set_border_width_all(1)
-	bg.border_color = Color(1, 1, 1, 0.15)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = color
-	fg.set_corner_radius_all(3)
-	b.add_theme_stylebox_override("background", bg)
-	b.add_theme_stylebox_override("fill", fg)
-	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return b
-
-
-## Icon + (name ... value) + bar. Returns [bar, value_label].
-func _vital_row(parent: Control, icon: String, title: String, tcol: Color, bcol: Color) -> Array:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 9)
-	parent.add_child(row)
-	var ic := HudIcons.rect(icon, 30)
-	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(ic)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 2)
-	row.add_child(col)
-	var top := HBoxContainer.new()
-	col.add_child(top)
-	var name_l := _label(title, 13, tcol)
-	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(name_l)
-	var val := _label("", 13, Color(1, 1, 1, 0.9))
-	top.add_child(val)
-	var bar := _bar(bcol)
-	bar.custom_minimum_size = Vector2(230, 12)
-	col.add_child(bar)
-	return [bar, val]
-
-
 func _panel_style(alpha := 0.45) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.0, 0.05, 0.08, alpha)
-	s.set_corner_radius_all(6)
+	s.bg_color = Color(0.02, 0.1, 0.14, alpha)
+	s.set_corner_radius_all(10)
 	s.set_content_margin_all(10)
 	s.set_border_width_all(1)
-	s.border_color = Color(0.4, 0.8, 1.0, 0.25)
+	s.border_color = Color(0.45, 0.85, 1.0, 0.3)
 	return s
 
 
-func _overlay(shader_tint: Color, inner: float) -> ShaderMaterial:
+func _overlay(code: String) -> ShaderMaterial:
 	var r := ColorRect.new()
 	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sh := Shader.new()
-	sh.code = VIGNETTE_SHADER
+	sh.code = code
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
-	mat.set_shader_parameter("tint", shader_tint)
-	mat.set_shader_parameter("inner", inner)
 	r.material = mat
 	add_child(r)
 	return mat
 
 
 func _build() -> void:
-	mask_mat = _overlay(Color(0, 0.02, 0.04), 0.38)
-	danger_mat = _overlay(Color(0.7, 0.0, 0.0), 0.2)
+	wet_mat = _overlay(WET_SHADER)
+	wet_rect = get_child(get_child_count() - 1)
+	mask_mat = _overlay(VIGNETTE_SHADER)
+	mask_mat.set_shader_parameter("tint", Color(0, 0.02, 0.04))
+	mask_mat.set_shader_parameter("inner", 0.42)
+	danger_mat = _overlay(VIGNETTE_SHADER)
+	danger_mat.set_shader_parameter("tint", Color(0.7, 0.0, 0.0))
+	danger_mat.set_shader_parameter("inner", 0.2)
+	frame_mat = _overlay(MASK_SHADER)
 
-	# vitals (top-left): icon + name/value + bar per row
-	var vit := VBoxContainer.new()
-	vit.position = Vector2(22, 18)
-	vit.add_theme_constant_override("separation", 8)
-	add_child(vit)
-	var hv := _vital_row(vit, "health", "SALUD", Color(1, 0.6, 0.55), Color(0.85, 0.2, 0.18))
-	health_bar = hv[0]
-	health_text = hv[1]
-	var ov := _vital_row(vit, "oxygen", "OXÍGENO", Color(0.55, 0.9, 1.0), Color(0.2, 0.75, 1.0))
-	oxygen_bar = ov[0]
-	oxygen_text = ov[1]
-	var sv := _vital_row(vit, "stamina", "ENERGÍA", Color(1, 0.9, 0.55), Color(0.95, 0.8, 0.25))
-	stamina_bar = sv[0]
-	stamina_text = sv[1]
-	var hz := HBoxContainer.new()
-	hz.add_theme_constant_override("separation", 8)
-	hazard_icon = HudIcons.rect("warning", 26)
-	hz.add_child(hazard_icon)
-	hazard_label = _label("", 18, Color(1, 0.35, 0.25))
-	hz.add_child(hazard_label)
-	vit.add_child(hz)
+	# compass + depth + clock (top centre)
+	compass = _Compass.new()
+	compass.hud = self
+	compass.anchor_left = 0.5
+	compass.anchor_right = 0.5
+	compass.offset_left = -330
+	compass.offset_right = 330
+	compass.offset_top = 14
+	compass.offset_bottom = 120
+	compass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(compass)
 
-	# depth (top-right)
-	var dep := VBoxContainer.new()
-	dep.anchor_left = 1.0
-	dep.anchor_right = 1.0
-	dep.offset_left = -360
-	dep.offset_right = -24
-	dep.offset_top = 18
-	add_child(dep)
-	var drow := HBoxContainer.new()
-	drow.alignment = BoxContainer.ALIGNMENT_END
-	drow.add_theme_constant_override("separation", 10)
-	dep.add_child(drow)
-	drow.add_child(HudIcons.rect("depth", 34))
-	depth_label = _label("0 m", 30, Color(0.7, 0.95, 1.0))
-	depth_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	drow.add_child(depth_label)
-	var brow := HBoxContainer.new()
-	brow.alignment = BoxContainer.ALIGNMENT_END
-	brow.add_theme_constant_override("separation", 6)
-	dep.add_child(brow)
-	brow.add_child(HudIcons.rect("biome", 20))
-	biome_label = _label("", 16, Color(0.6, 0.85, 0.9))
-	brow.add_child(biome_label)
-	var sep := Control.new()
-	sep.custom_minimum_size = Vector2(10, 0)
-	brow.add_child(sep)
+	# hazards under the compass
+	hazard_label = _label("", 19, Color(1, 0.4, 0.3))
+	hazard_label.anchor_left = 0.0
+	hazard_label.anchor_right = 1.0
+	hazard_label.offset_top = 124
+	hazard_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(hazard_label)
+
+	# vitals gauges (bottom-left)
+	vitals = _Vitals.new()
+	vitals.hud = self
+	vitals.anchor_top = 1.0
+	vitals.anchor_bottom = 1.0
+	vitals.offset_left = 100
+	vitals.offset_right = 380
+	vitals.offset_top = -250
+	vitals.offset_bottom = -84
+	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(vitals)
+
+	# biome + flashlight (top-right, inside the mask)
+	var tr := HBoxContainer.new()
+	tr.anchor_left = 1.0
+	tr.anchor_right = 1.0
+	tr.offset_left = -420
+	tr.offset_right = -70
+	tr.offset_top = 40
+	tr.alignment = BoxContainer.ALIGNMENT_END
+	tr.add_theme_constant_override("separation", 8)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(tr)
+	tr.add_child(HudIcons.rect("biome", 20))
+	biome_label = _label("", 16, Color(0.7, 0.92, 1.0))
+	tr.add_child(biome_label)
 	light_icon = HudIcons.rect("flashlight", 22)
-	brow.add_child(light_icon)
+	tr.add_child(light_icon)
 
 	# habitat status (right)
 	base_panel = PanelContainer.new()
 	base_panel.add_theme_stylebox_override("panel", _panel_style())
 	base_panel.anchor_left = 1.0
 	base_panel.anchor_right = 1.0
-	base_panel.offset_left = -300
-	base_panel.offset_right = -24
-	base_panel.offset_top = 110
+	base_panel.offset_left = -330
+	base_panel.offset_right = -70
+	base_panel.offset_top = 80
 	base_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(base_panel)
 	var bh := HBoxContainer.new()
@@ -226,45 +257,14 @@ func _build() -> void:
 	bh.add_child(base_label)
 	base_panel.visible = false
 
-	# inventory (bottom-left)
-	var invp := PanelContainer.new()
-	invp.add_theme_stylebox_override("panel", _panel_style())
-	invp.anchor_top = 1.0
-	invp.anchor_bottom = 1.0
-	invp.offset_left = 24
-	invp.offset_top = -150
-	invp.offset_bottom = -24
-	invp.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	invp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	invp.visible = false   # the inventory now lives on the dive watch (Tab)
-	add_child(invp)
-	var ivb := VBoxContainer.new()
-	ivb.add_theme_constant_override("separation", 5)
-	invp.add_child(ivb)
-	ivb.add_child(_label("INVENTARIO", 13, Color(0.6, 0.85, 0.95)))
-	for item in [["titanium", "Titanio"], ["copper", "Cobre"], ["quartz", "Cuarzo"]]:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		row.add_child(HudIcons.rect(item[0], 24))
-		var nl := _label(item[1], 15)
-		nl.custom_minimum_size = Vector2(70, 0)
-		row.add_child(nl)
-		var cl := _label("0", 16, Color(1, 1, 0.85))
-		cl.custom_minimum_size = Vector2(28, 0)
-		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		row.add_child(cl)
-		inv_counts[item[0]] = cl
-		ivb.add_child(row)
-
-	# crosshair + prompt
-	crosshair = _label("+", 22, Color(1, 1, 1, 0.7))
+	# crosshair: a small ring
+	crosshair = _Reticle.new()
 	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	crosshair.offset_left = -20
-	crosshair.offset_right = 20
-	crosshair.offset_top = -16
-	crosshair.offset_bottom = 16
+	crosshair.offset_left = -12
+	crosshair.offset_right = 12
+	crosshair.offset_top = -12
+	crosshair.offset_bottom = 12
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(crosshair)
 	prompt_label = _label("", 18, Color(1, 1, 0.85))
 	prompt_label.anchor_left = 0.0
@@ -275,11 +275,23 @@ func _build() -> void:
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(prompt_label)
 
-	# messages (left middle)
+	# notification cards (left middle)
 	msg_box = VBoxContainer.new()
-	msg_box.position = Vector2(24, 250)
+	msg_box.position = Vector2(56, 300)
+	msg_box.add_theme_constant_override("separation", 6)
 	msg_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(msg_box)
+
+	# control hints (bottom centre)
+	hints = _label("Reloj (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)", 14, Color(0.85, 0.95, 1.0, 0.85))
+	hints.anchor_left = 0.0
+	hints.anchor_right = 1.0
+	hints.anchor_top = 1.0
+	hints.anchor_bottom = 1.0
+	hints.offset_top = -78
+	hints.offset_bottom = -52
+	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(hints)
 
 	# build bar (bottom centre)
 	var bwrap := VBoxContainer.new()
@@ -289,8 +301,8 @@ func _build() -> void:
 	bwrap.anchor_bottom = 1.0
 	bwrap.offset_left = -560
 	bwrap.offset_right = 560
-	bwrap.offset_top = -140
-	bwrap.offset_bottom = -20
+	bwrap.offset_top = -170
+	bwrap.offset_bottom = -64
 	bwrap.alignment = BoxContainer.ALIGNMENT_END
 	bwrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bwrap)
@@ -320,7 +332,7 @@ func _build() -> void:
 	help_panel.anchor_right = 0.5
 	help_panel.offset_left = -430
 	help_panel.offset_right = 430
-	help_panel.offset_top = 90
+	help_panel.offset_top = 150
 	help_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var rt := RichTextLabel.new()
 	rt.bbcode_enabled = true
@@ -335,7 +347,8 @@ func _build() -> void:
 	title_label = _label("ABYSS OF GALÁPAGOS", 48, Color(0.75, 0.95, 1.0))
 	title_label.anchor_left = 0.0
 	title_label.anchor_right = 1.0
-	title_label.offset_top = 20
+	title_label.anchor_top = 0.68
+	title_label.anchor_bottom = 0.68
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(title_label)
 
@@ -353,17 +366,35 @@ func _build() -> void:
 	death_rect.add_child(death_label)
 
 
+## A notification card: coloured accent on the left, text on a dark glass.
 func message(text: String, kind := INFO) -> void:
-	var l := _label(text, 17, MSG_COLORS[kind])
-	msg_box.add_child(l)
-	_messages.append([l, 6.0])
-	while _messages.size() > 7:
-		var old: Label = _messages.pop_front()[0]
+	var card := PanelContainer.new()
+	var st := _panel_style(0.55)
+	st.border_width_left = 4
+	st.border_color = MSG_COLORS[kind]
+	st.content_margin_left = 14
+	st.content_margin_top = 7
+	st.content_margin_bottom = 7
+	card.add_theme_stylebox_override("panel", st)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := _label(text, 15, MSG_COLORS[kind].lerp(Color.WHITE, 0.45))
+	l.add_theme_constant_override("outline_size", 0)
+	card.add_child(l)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	msg_box.add_child(card)
+	_messages.append([card, 7.0])
+	while _messages.size() > 5:
+		var old: Control = _messages.pop_front()[0]
 		old.queue_free()
 
 
 func flash_damage(amount: float) -> void:
 	_flash = clampf(_flash + amount, 0.0, 1.2)
+
+
+## Water on the glass (called when the diver's head breaks the surface).
+func splash_mask(amount := 1.0) -> void:
+	wet = maxf(wet, amount)
 
 
 func show_death(cause: String) -> void:
@@ -387,32 +418,17 @@ func _process(delta: float) -> void:
 		return
 	if show_fps and _fps_label == null:
 		_fps_label = _label("", 15, Color(0.7, 1.0, 0.8))
-		_fps_label.position = Vector2(24, 150)
+		_fps_label.position = Vector2(70, 40)
 		add_child(_fps_label)
 	if _fps_label:
 		_fps_label.visible = show_fps
 		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	var pl := g.player
-	health_bar.value = pl.health
-	oxygen_bar.value = pl.oxygen / Player.MAX_OXYGEN * 100.0
-	oxygen_text.text = "%ds" % int(pl.oxygen)
-	health_text.text = "%d" % int(ceil(pl.health))
-	stamina_text.text = "%d%%" % int(pl.stamina)
-	stamina_bar.value = pl.stamina
-	var depth := pl.get_depth()
-	depth_label.text = "%d m" % int(depth)
-	var dc := Color(0.7, 0.95, 1.0)
-	if depth > Player.CRUSH_DEPTH:
-		dc = Color(1, 0.25, 0.2) if fmod(_t, 0.5) < 0.25 else Color(1, 0.8, 0.3)
-	elif depth > Player.CRUSH_DEPTH - 20.0:
-		dc = Color(1, 0.75, 0.3)
-	depth_label.add_theme_color_override("font_color", dc)
+	compass.queue_redraw()
+	vitals.queue_redraw()
 	biome_label.text = "HABITAT INTERIOR" if pl.in_base else Terrain.biome_at(pl.global_position)
 	light_icon.modulate = Color(1, 1, 1, 1) if pl.flashlight_on else Color(0.5, 0.5, 0.5, 0.45)
-	hazard_label.text = "\n".join(pl.hazards) if fmod(_t, 0.8) < 0.6 else ""
-	hazard_icon.visible = not pl.hazards.is_empty() and fmod(_t, 0.8) < 0.6
-	for k in inv_counts:
-		(inv_counts[k] as Label).text = str(pl.inventory[k])
+	hazard_label.text = "   ·   ".join(pl.hazards) if not pl.hazards.is_empty() and fmod(_t, 0.8) < 0.6 else ""
 
 	# interaction prompt
 	if pl.interact_target != null and is_instance_valid(pl.interact_target) and not pl.builder.active:
@@ -435,6 +451,7 @@ func _process(delta: float) -> void:
 	var b := pl.builder
 	build_box.visible = b.active
 	build_reason.visible = b.active
+	hints.visible = not b.active
 	if b.active:
 		for i in build_slots.size():
 			var s := build_slots[i].get_theme_stylebox("panel") as StyleBoxFlat
@@ -445,19 +462,33 @@ func _process(delta: float) -> void:
 		build_reason.text = ("Ready — click to build" if pv.get("valid", false) else str(pv.get("reason", ""))) if not pv.is_empty() else ""
 		build_reason.add_theme_color_override("font_color", Color(0.5, 1, 0.6) if pv.get("valid", false) else Color(1, 0.7, 0.35))
 
-	# messages fade
+	# notification cards fade
 	for i in range(_messages.size() - 1, -1, -1):
 		var e: Array = _messages[i]
 		e[1] -= delta
-		var l: Label = e[0]
-		l.modulate.a = clampf(e[1], 0.0, 1.0)
+		var c: Control = e[0]
+		c.modulate.a = clampf(e[1], 0.0, 1.0)
 		if e[1] <= 0.0:
-			l.queue_free()
+			c.queue_free()
 			_messages.remove_at(i)
 
 	# screen fx
-	var underwater := pl.camera.global_position.y < 0.0 and not pl.in_base
-	mask_mat.set_shader_parameter("strength", 0.75 if underwater else 0.25)
+	var underwater := pl.camera.global_position.y < Water.wave_height(pl.camera.global_position.x, pl.camera.global_position.z) and not pl.in_base
+	mask_mat.set_shader_parameter("strength", 0.55 if underwater else 0.15)
+	# the mask frame: while in the water (not walking on land or in the habitat)
+	_frame_vis = move_toward(_frame_vis, 0.0 if (pl.on_land or pl.in_base or pl.dead) else 1.0, delta * 2.0)
+	frame_mat.set_shader_parameter("strength", _frame_vis)
+	var vs := get_viewport().get_visible_rect().size
+	frame_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
+	# the glass drains: fast at first, the last drops linger
+	wet = maxf(0.0, wet - delta * (0.18 + wet * 0.25))
+	if underwater:
+		wet = 0.0
+	wet_rect.visible = wet > 0.005
+	if wet_rect.visible:
+		wet_mat.set_shader_parameter("wet", wet)
+		wet_mat.set_shader_parameter("t", _t)
+		wet_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	_flash = maxf(0.0, _flash - delta * 1.5)
 	var low := clampf((40.0 - pl.health) / 40.0, 0.0, 1.0) * (0.6 + 0.3 * sin(_t * 4.0))
 	var o2 := clampf((15.0 - pl.oxygen) / 15.0, 0.0, 1.0) * 0.5
@@ -465,3 +496,131 @@ func _process(delta: float) -> void:
 	title_label.modulate.a = clampf(6.0 - _t, 0.0, 1.0)
 	if _t > 20.0 and _t < 20.5 and help_panel.visible:
 		help_panel.visible = false
+
+
+## Compass strip: headings slide past the centre marker; depth and the clock
+## sit underneath.
+class _Compass extends Control:
+	var hud: HUD
+	const NAMES := {0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SO", 270: "O", 315: "NO"}
+
+	func _draw() -> void:
+		var g := Game.instance
+		if g == null or g.player == null:
+			return
+		var pl := g.player
+		var font := ThemeDB.fallback_font
+		var w := size.x
+		var cx := w * 0.5
+		var fwd := -pl.global_transform.basis.z
+		var heading := fposmod(rad_to_deg(atan2(fwd.x, -fwd.z)), 360.0)
+		var span := 150.0      # degrees shown across the strip
+		var y0 := 22.0
+		# soft band, fading at the ends
+		for i in 24:
+			var a := 1.0 - absf((i + 0.5) / 24.0 - 0.5) * 2.0
+			draw_rect(Rect2(w * i / 24.0, 4, w / 24.0 + 1, 34), Color(0.0, 0.08, 0.12, 0.38 * a * a))
+		var start := int(floor((heading - span * 0.5) / 5.0)) * 5
+		for deg in range(start, int(heading + span * 0.5) + 5, 5):
+			var x := cx + (deg - heading) / span * w
+			var a := clampf(1.0 - absf(x - cx) / (w * 0.5), 0.0, 1.0)
+			if a <= 0.0:
+				continue
+			var d := posmod(deg, 360)
+			var col := Color(0.85, 0.97, 1.0, a)
+			if NAMES.has(d):
+				var s: String = NAMES[d]
+				var fs := 22 if s.length() == 1 else 17
+				var sw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+				draw_string(font, Vector2(x - sw * 0.5, y0 + 8), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1.0, 0.85, 0.45, a) if d == 0 else col)
+			elif d % 15 == 0:
+				var s := str(d)
+				var sw := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+				draw_string(font, Vector2(x - sw * 0.5, y0 + 5), s, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(col, a * 0.75))
+			else:
+				draw_line(Vector2(x, y0 - 4), Vector2(x, y0 + 2), Color(col, a * 0.5), 1.0)
+		# centre marker
+		draw_colored_polygon(PackedVector2Array([Vector2(cx - 7, 0), Vector2(cx + 7, 0), Vector2(cx, 8)]), HUD.ACCENT)
+		draw_line(Vector2(w * 0.12, 40), Vector2(w * 0.88, 40), Color(0.6, 0.9, 1.0, 0.25), 1.0)
+		# depth (big) with an arc beneath, clock beside it
+		var depth := pl.get_depth()
+		var dc := Color(0.85, 0.97, 1.0)
+		if depth > Player.CRUSH_DEPTH:
+			dc = Color(1, 0.25, 0.2) if fmod(hud._t, 0.5) < 0.25 else Color(1, 0.8, 0.3)
+		elif depth > Player.CRUSH_DEPTH - 20.0:
+			dc = Color(1, 0.75, 0.3)
+		var ds := "%d m" % int(depth)
+		var dw := font.get_string_size(ds, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+		draw_string_outline(font, Vector2(cx - dw * 0.5, 78), ds, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, 4, Color(0, 0, 0, 0.5))
+		draw_string(font, Vector2(cx - dw * 0.5, 78), ds, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, dc)
+		draw_arc(Vector2(cx, 58), 46.0, deg_to_rad(35), deg_to_rad(145), 24, Color(HUD.ACCENT, 0.7), 2.5, true)
+		# clock: sun or moon symbol + time
+		var day := g.daylight > 0.5
+		var ix := cx + 86.0
+		if day:
+			draw_circle(Vector2(ix, 66), 6.0, Color(1.0, 0.85, 0.4))
+			for k in 8:
+				var a := TAU * k / 8.0
+				draw_line(Vector2(ix, 66) + Vector2(cos(a), sin(a)) * 8.5, Vector2(ix, 66) + Vector2(cos(a), sin(a)) * 11.0, Color(1.0, 0.85, 0.4), 1.5)
+		else:
+			draw_circle(Vector2(ix, 66), 7.0, Color(0.8, 0.88, 1.0))
+			draw_circle(Vector2(ix + 3.5, 63.5), 6.0, Color(0.02, 0.06, 0.1))
+		var ct := g.clock_text()
+		draw_string_outline(font, Vector2(ix + 16, 72), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.5))
+		draw_string(font, Vector2(ix + 16, 72), ct, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.85, 0.95, 1.0, 0.9))
+
+
+## Round gauges: a large oxygen dial and smaller health / energy rings.
+class _Vitals extends Control:
+	var hud: HUD
+
+	func _ring(c: Vector2, r: float, v: float, col: Color, width: float) -> void:
+		draw_circle(c, r + width * 0.5 + 3.0, Color(0.0, 0.06, 0.09, 0.55))
+		draw_arc(c, r, 0.0, TAU, 48, Color(col, 0.18), width, true)
+		if v > 0.001:
+			draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(v, 0.0, 1.0), 64, col, width, true)
+
+	func _text(font: Font, s: String, center: Vector2, fs: int, col: Color) -> void:
+		var sz := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		draw_string(font, Vector2(center.x - sz.x * 0.5, center.y + fs * 0.35), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+
+	func _draw() -> void:
+		var g := Game.instance
+		if g == null or g.player == null:
+			return
+		var pl := g.player
+		var font := ThemeDB.fallback_font
+		var t := hud._t
+		# health and energy: small rings stacked on the left
+		var hc := Vector2(36, 50)
+		var hv := pl.health / 100.0
+		var hcol := Color(0.95, 0.3, 0.28) if hv > 0.35 or fmod(t, 0.6) < 0.4 else Color(1, 0.7, 0.6)
+		_ring(hc, 27.0, hv, hcol, 5.0)
+		var hi := HudIcons.tex("health", 24)
+		if hi:
+			draw_texture_rect(hi, Rect2(hc - Vector2(12, 12), Vector2(24, 24)), false)
+		var sc := Vector2(36, 128)
+		_ring(sc, 27.0, pl.stamina / 100.0, Color(0.98, 0.82, 0.3), 5.0)
+		var si := HudIcons.tex("stamina", 24)
+		if si:
+			draw_texture_rect(si, Rect2(sc - Vector2(12, 12), Vector2(24, 24)), false)
+		# oxygen dial
+		var oc := Vector2(146, 88)
+		var o2 := pl.oxygen / Player.MAX_OXYGEN
+		var ocol := Color(0.35, 0.88, 1.0) if o2 > 0.25 else (Color(1.0, 0.35, 0.25) if fmod(t, 0.5) < 0.3 else Color(1.0, 0.75, 0.4))
+		_ring(oc, 60.0, o2, ocol, 9.0)
+		# tick marks around the dial
+		for i in 20:
+			var a := -PI * 0.5 + TAU * i / 20.0
+			var d := Vector2(cos(a), sin(a))
+			draw_line(oc + d * 47.0, oc + d * 51.0, Color(0.7, 0.95, 1.0, 0.35), 1.5)
+		_text(font, "O₂", oc + Vector2(0, -20), 20, Color(0.75, 0.95, 1.0, 0.85))
+		_text(font, str(int(ceil(pl.oxygen))), oc + Vector2(0, 12), 34, Color(1, 1, 1))
+		_text(font, "s", oc + Vector2(0, 36), 13, Color(0.75, 0.95, 1.0, 0.6))
+
+
+class _Reticle extends Control:
+	func _draw() -> void:
+		var c := size * 0.5
+		draw_arc(c, 7.0, 0.0, TAU, 32, Color(1, 1, 1, 0.55), 1.5, true)
+		draw_circle(c, 1.5, Color(1, 1, 1, 0.7))

@@ -1,6 +1,6 @@
 class_name Game
 extends Node3D
-## Abyss of GalÃ¡pagos â€” game bootstrap. Builds the world procedurally,
+## Abyss of GalÃƒÂ¡pagos Ã¢â‚¬â€ game bootstrap. Builds the world procedurally,
 ## drives the depth-based underwater atmosphere and handles death/respawn.
 ##
 ## Test flags (after `--` on the command line):
@@ -32,6 +32,15 @@ var _frame := 0
 var _t := 0.0
 var _resource_root: Node3D
 var beacon_light: OmniLight3D
+# day / night: hours 0..24. A day lasts DAY_SECONDS of play, the night runs faster
+const DAY_SECONDS := 1200.0
+const NIGHT_SPEED := 2.0
+var time_of_day := 9.0
+var sky_mat: ShaderMaterial
+var sun_dir := Vector3.UP       # towards the sun
+var moon_dir := Vector3.DOWN
+var daylight := 1.0             # 0 night .. 1 full day
+var _light_energy := 1.3        # sun / moon light before depth attenuation
 
 
 func _init() -> void:
@@ -149,6 +158,7 @@ func _build_environment() -> void:
 	env.fog_light_color = Color(0.03, 0.25, 0.32)
 	env.fog_light_energy = 1.0
 	env.fog_density = 0.025
+	env.fog_sky_affect = 0.0
 	env.glow_enabled = true
 	env.glow_intensity = 0.9
 	env.glow_bloom = 0.08
@@ -165,6 +175,13 @@ func _build_environment() -> void:
 	env.volumetric_fog_ambient_inject = 0.15
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.1
+	sky_mat = ShaderMaterial.new()
+	sky_mat.shader = load("res://shaders/sky.gdshader")
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	env.sky = sky
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -388,12 +405,65 @@ func _process(delta: float) -> void:
 		# the surface follows the diver (snapped so its far vertices don't shimmer)
 		water_node.global_position.x = snappedf(player.global_position.x, 0.5)
 		water_node.global_position.z = snappedf(player.global_position.z, 0.5)
+	if args.has("swim") and not Input.is_action_pressed("move_forward"):
+		Input.action_press("move_forward")   # test: keep swimming even without window focus
+	if args.has("surft") and player:
+		# test: hold the surfacing animation at T seconds (--wet=0..1 water on the mask)
+		player.surfacing_t = float(args["surft"])
+		player.gasp = 1.0
+		hud.wet = float(args.get("wet", "0"))
+	_update_daylight(delta)
 	_update_atmosphere(delta)
 	for i in vent_lights.size():
 		vent_lights[i].light_energy = 2.2 + sin(_t * 7.0 + i * 1.7) * 0.4 + sin(_t * 13.0 + i) * 0.25
 	if beacon_light:
 		beacon_light.light_energy = 2.5 if fmod(_t, 1.5) < 0.3 else 0.2
 	_check_test_exit()
+
+
+## Sun and moon across the sky. The archipelago sits on the equator, so the
+## sun climbs almost straight overhead, rising in the east (+x).
+func _update_daylight(delta: float) -> void:
+	var night := time_of_day < 6.0 or time_of_day > 18.0
+	time_of_day = fposmod(time_of_day + delta * 24.0 / DAY_SECONDS * (NIGHT_SPEED if night else 1.0), 24.0)
+	var a := (time_of_day - 6.0) / 12.0 * PI     # 0 sunrise, PI/2 noon, PI sunset
+	sun_dir = Vector3(cos(a), sin(a), 0.32 * sin(a) + 0.2).normalized()
+	moon_dir = Vector3(-cos(a) * 0.9, -sin(a), -0.25).normalized()
+	daylight = smoothstep(-0.12, 0.22, sun_dir.y)
+	var dusk := clampf(1.0 - absf(sun_dir.y - 0.02) / 0.22, 0.0, 1.0)
+	var sun_up := smoothstep(-0.03, 0.12, sun_dir.y)
+	var moon_up := smoothstep(-0.02, 0.15, moon_dir.y) * (1.0 - daylight)
+	# one directional light: the sun by day, the moon (weak, blue) by night;
+	# it changes over while both sit on the horizon and give no light
+	var dir := sun_dir if sun_dir.y > -0.04 else moon_dir
+	sun.global_transform.basis = Basis.looking_at(-dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.BACK)
+	if sun_dir.y > -0.04:
+		_light_energy = 1.3 * sun_up
+		sun.light_color = Color(1.0, 0.62, 0.35).lerp(Color(0.85, 0.96, 1.0), smoothstep(0.05, 0.4, sun_dir.y))
+	else:
+		_light_energy = 0.26 * moon_up
+		sun.light_color = Color(0.55, 0.7, 1.0)
+	if sky_mat:
+		sky_mat.set_shader_parameter("sun_dir", sun_dir)
+		sky_mat.set_shader_parameter("moon_dir", moon_dir)
+		sky_mat.set_shader_parameter("day", daylight)
+		sky_mat.set_shader_parameter("dusk", dusk)
+
+
+## Sky colours seen at the horizon / overhead right now (for fog and the sea's
+## reflection), matching shaders/sky.gdshader.
+func sky_colors() -> Array:
+	var hor := Color(0.02, 0.04, 0.08).lerp(Color(0.68, 0.82, 0.94), daylight)
+	var zen := Color(0.005, 0.01, 0.03).lerp(Color(0.22, 0.47, 0.84), daylight)
+	var dusk := clampf(1.0 - absf(sun_dir.y - 0.02) / 0.22, 0.0, 1.0)
+	hor = hor.lerp(Color(1.0, 0.55, 0.3), dusk * 0.45)
+	return [hor, zen]
+
+
+## Clock text for the HUD, e.g. "14:05".
+func clock_text() -> String:
+	var m := int(time_of_day * 60.0) % (24 * 60)
+	return "%02d:%02d" % [m / 60, m % 60]
 
 
 func _update_atmosphere(delta: float) -> void:
@@ -408,11 +478,16 @@ func _update_atmosphere(delta: float) -> void:
 	var mid := Color(0.01, 0.1, 0.17)
 	var deep := Color(0.0, 0.012, 0.025)
 	var c := shallow.lerp(mid, k / 0.35) if k < 0.35 else mid.lerp(deep, (k - 0.35) / 0.65)
+	# the sea gets dark at night (a little moonlight stays in the shallows)
+	var lum := lerpf(0.12, 1.0, daylight)
+	c = Color(c.r * lum, c.g * lum, c.b * lum)
+	var skyc := sky_colors()
 	var density := lerpf(0.024, 0.05, k)
 	# above water the whole archipelago is visible; below, fog hides everything past ~400 m
 	player.camera.far = 6000.0 if cam_y > 0.0 else 450.0
+	env.background_mode = Environment.BG_SKY if cam_y > 0.0 else Environment.BG_COLOR
 	if cam_y > 0.0:
-		c = Color(0.55, 0.75, 0.9)
+		c = skyc[0]
 		density = 0.0004
 	elif player.in_base:
 		density *= 0.6
@@ -420,18 +495,21 @@ func _update_atmosphere(delta: float) -> void:
 	env.fog_light_color = c
 	env.fog_density = lerpf(env.fog_density, density, 1.0 - exp(-4.0 * delta))
 	env.ambient_light_color = c.lightened(0.35)
-	env.ambient_light_energy = lerpf(0.6, 0.04, clampf(d / 140.0, 0.0, 1.0))
+	env.ambient_light_energy = lerpf(0.6, 0.04, clampf(d / 140.0, 0.0, 1.0)) * lerpf(0.35, 1.0, daylight)
 	if cam_y > 0.0:   # open air: neutral daylight instead of the sea's blue
-		env.ambient_light_color = Color(0.82, 0.83, 0.82)
-		env.ambient_light_energy = 0.75
-	sun.light_energy = lerpf(1.3, 0.0, clampf(d / 110.0, 0.0, 1.0))
+		env.ambient_light_color = Color(0.82, 0.83, 0.82).lerp(Color(0.3, 0.4, 0.6), 1.0 - daylight)
+		env.ambient_light_energy = lerpf(0.12, 0.75, daylight)
+	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0))
 	if water_mat:
-		var under := c if cam_y <= 0.0 else Color(0.04, 0.3, 0.38)
+		var under := c if cam_y <= 0.0 else Color(0.04 * lum, 0.3 * lum, 0.38 * lum)
 		var sd := sun.global_transform.basis.z
 		for m in [water_mat, far_sea_mat]:
 			if m:
 				m.set_shader_parameter("underwater_color", under)
 				m.set_shader_parameter("sun_dir", sd)
+				m.set_shader_parameter("sky_horizon", skyc[0])
+				m.set_shader_parameter("sky_zenith", skyc[1])
+				m.set_shader_parameter("scatter_color", Color(0.02 * lum, 0.16 * lum, 0.22 * lum))
 
 
 func _on_player_died(cause: String) -> void:
@@ -458,6 +536,8 @@ func _vec(s: String) -> Vector3:
 
 
 func _apply_test_args() -> void:
+	if args.has("time"):
+		time_of_day = float(args["time"])
 	if args.has("give"):
 		for k in player.inventory:
 			player.inventory[k] = 50

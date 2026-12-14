@@ -86,6 +86,21 @@ All music and sound effects are synthesised by `tools/gen_audio.py` (pure Python
 The whole Galápagos archipelago is playable at 1:100 scale (about 4 × 4 km; Isabela is ~1.3 km long, Isabela→Santa Cruz is ~500 m of swimming). `tools/gen_world.py` turns the real coastlines into a signed distance field to the coast (`assets/data/world_sdf.bin`), a nearest-island grid, landmark positions and the map chart. `scripts/terrain.gd` builds beaches, reef shelves, drop-offs and volcanic islands from it, streaming 64 m chunks (mesh, collision, rocks and flora) around the diver, with a coarse mesh of the whole archipelago for the horizon. Every island's coast has fish schools, turtles, rays, sharks and resource deposits. Open ocean (health drain) starts ~120 m past the outermost islands.
 
 
+## Day and night, HUD, surfacing
+
+- **Day / night:** `Game.time_of_day` runs a full day in 20 minutes of play (the night
+  passes twice as fast). The sun crosses the sky almost overhead (equator) and is
+  drawn by `shaders/sky.gdshader` with dawn / dusk colours, the moon and stars;
+  one directional light follows the sun by day and the moon by night, and the sea,
+  fog and caustics darken with it. Test with `--time=17.7`.
+- **HUD** (`scripts/hud.gd`), drawn as if inside the dive mask: the mask frame,
+  a compass strip with depth and the clock, round oxygen / health / energy gauges,
+  notification cards and control hints.
+- **At the surface** the diver floats with the head out and swims front crawl
+  (look down or press Ctrl to dive); still, the hands scull. Coming up from a dive
+  gives a breath (a gasp and panting when the air ran out), water running down
+  the mask and a hand wiping it. Test with `--surft=0.9 --wet=0.6 --hover`.
+
 ## The sea (Blender ocean bake)
 
 `tools/blender/make_water.py` runs Blender's FFT Ocean modifier headless and bakes

@@ -28,6 +28,19 @@ const KEYS := [
 	[1.00, Vector3(0.16, -0.17, -0.55), 0.15],
 ]
 const IDLE := Vector3(0.24, -0.5, -0.4)
+# front crawl at the surface, RIGHT hand: [t, position, palm roll, elbow high].
+# The hand enters in front, pulls under the body, leaves the water at the hip
+# and swings forward over the water with the elbow up; the left arm runs half
+# a cycle behind.
+const CRAWL := [
+	[0.00, Vector3(0.1, -0.1, -0.62), 0.15, 0.5],
+	[0.14, Vector3(0.13, -0.3, -0.6), 0.0, 0.0],
+	[0.32, Vector3(0.17, -0.52, -0.4), 0.1, 0.0],
+	[0.48, Vector3(0.28, -0.64, -0.12), 0.5, 0.0],
+	[0.60, Vector3(0.4, -0.5, -0.02), 1.2, 0.8],
+	[0.80, Vector3(0.32, -0.02, -0.34), 1.0, 1.0],
+	[1.00, Vector3(0.1, -0.1, -0.62), 0.15, 0.5],
+]
 # where the watch face sits (camera space) when you look at it
 const LOOK_WATCH := Vector3(-0.05, -0.085, -0.31)
 const LOOK_DIR := Vector3(1.0, 0.28, -0.45)
@@ -36,6 +49,7 @@ var player: Player
 var watch_open := false
 var watch := 0.0               # 0 = arm in the stroke, 1 = watch raised to the face
 var _land := 0.0               # 0 swimming, 1 walking
+var _surf := 0.0               # 0 under water, 1 swimming at the surface
 var _arms := []                # per side: dictionary of nodes
 var _face: Control
 var _vp: SubViewport
@@ -298,16 +312,22 @@ func set_watch(on: bool) -> void:
 	Audio.play("ui_hover" if on else "ui_click", -12.0, 0.05)
 
 
-static func _sample(t: float) -> Array:
+static func _sample(t: float, keys := KEYS) -> Array:
 	t = fposmod(t, 1.0)
-	for i in KEYS.size() - 1:
-		var a: Array = KEYS[i]
-		var b: Array = KEYS[i + 1]
+	for i in keys.size() - 1:
+		var a: Array = keys[i]
+		var b: Array = keys[i + 1]
 		if t <= float(b[0]):
 			var u := (t - float(a[0])) / (float(b[0]) - float(a[0]))
 			u = u * u * (3.0 - 2.0 * u)
-			return [(a[1] as Vector3).lerp(b[1], u), lerpf(a[2], b[2], u)]
-	return [KEYS[0][1], KEYS[0][2]]
+			var hi := lerpf(a[3], b[3], u) if a.size() > 3 else 0.0
+			return [(a[1] as Vector3).lerp(b[1], u), lerpf(a[2], b[2], u), hi]
+	return [keys[0][1], keys[0][2], 0.0]
+
+
+## 0 before a, eases up to 1 by b, holds until c, eases back to 0 by d.
+static func _env(x: float, a: float, b: float, c: float, d: float) -> float:
+	return smoothstep(a, b, x) * (1.0 - smoothstep(c, d, x))
 
 
 func _process(delta: float) -> void:
@@ -326,6 +346,14 @@ func _process(delta: float) -> void:
 	if _face:
 		_face.queue_redraw()
 	_land = move_toward(_land, 1.0 if player.on_land else 0.0, delta * 3.0)
+	_surf = move_toward(_surf, 1.0 if player.at_surface and not player.on_land and not player.in_base else 0.0, delta * 2.5)
+	var ceff := clampf(player.swim_effort * 1.3, 0.0, 1.0)
+	# surfacing: a last strong push down with both arms, then the right hand
+	# comes up and wipes the water off the mask
+	var st := player.surfacing_t
+	var push := _env(st, 0.0, 0.08, 0.3, 0.55)
+	var wipe := _env(st, 0.45, 0.72, 1.3, 1.65)
+	var wipe_y := lerpf(0.02, -0.34, smoothstep(0.75, 1.4, st))
 	_time += delta
 	var eff_base := clampf(player.swim_effort * 1.2, 0.0, 1.0) * (1.0 - _land)
 	var t := player.swim_phase / TAU
@@ -344,13 +372,29 @@ func _process(delta: float) -> void:
 			idle = idle.lerp(Vector3(0.2, -0.33, -0.47), w)
 			stroke = stroke.lerp(stroke + Vector3(-0.03, 0.06, -0.02), w)
 		var target := idle.lerp(stroke, eff)
+		var roll_r: float = lerpf(0.3, float(smp[1]), eff)
+		var high := 0.0
+		if _surf > 0.001:
+			# crawl when moving, sculling (treading water) when still
+			var cs := _sample(t + (0.0 if side > 0.0 else 0.5), CRAWL)
+			var sp := _time * 2.6
+			var tread := Vector3(0.25 + 0.08 * sin(sp), -0.3 + 0.015 * sin(sp * 2.0), -0.44 + 0.03 * cos(sp))
+			var s_target: Vector3 = tread.lerp(cs[0], ceff)
+			if side > 0.0:
+				s_target = s_target.lerp(s_target + Vector3(-0.03, 0.06, -0.02), w)
+			target = target.lerp(s_target, _surf)
+			roll_r = lerpf(roll_r, lerpf(0.55 * sin(sp + 0.6), float(cs[1]), ceff), _surf)
+			high = float(cs[2]) * ceff * _surf
+		target = target.lerp(Vector3(0.3, -0.6, -0.12), push)
+		roll_r = lerpf(roll_r, 0.7, push)
+		high *= 1.0 - push
 		if _land > 0.001:
 			# walking: arms hang low and swing opposite to the legs
 			var sw := sin(player.walk_phase + (0.0 if side > 0.0 else PI)) * player.walk_amt
 			target = target.lerp(Vector3(0.27, -0.6 + 0.03 * absf(sw), -0.3 - 0.1 * sw), _land)
 		# hands never cross the midline: keep a gap between the gloves
 		target.x = maxf(target.x, 0.14) * side
-		var roll: float = lerpf(0.3, float(smp[1]), eff) * side
+		var roll: float = roll_r * side
 		var S_rest: Vector3 = arm["S_rest"]
 		var S := S_rest + FP_DROP
 		# designed poses -> this character's shoulder and arm length
@@ -359,7 +403,7 @@ func _process(delta: float) -> void:
 		S = S.lerp(S_rest, lw)   # the watch arm lifts its shoulder
 		var hand_fwd: Vector3
 		var hand_up: Vector3
-		var res := _solve_elbow(S, target, side)
+		var res := _solve_elbow(S, target, side, high)
 		var E: Vector3 = res[0]
 		var hinge: Vector3 = res[1]
 		var H := E + (target - E).normalized() * _fore
@@ -380,6 +424,17 @@ func _process(delta: float) -> void:
 			# small living wrist motion while holding the watch up
 			hand_fwd = hand_fwd.rotated(face, sin(_time * 0.8) * 0.05 * lw).normalized()
 			hand_up = hand_up.rotated(hand_fwd, sin(_time * 0.57 + 1.0) * 0.06 * lw)
+		var ww := wipe if side > 0.0 else 0.0
+		if ww > 0.001:
+			# palm over the mask, fingers up, sliding down across the glass
+			var wt := Vector3(0.025, wipe_y - 0.12, -0.18)
+			var wres := _solve_elbow(S, wt, side)
+			var wE: Vector3 = wres[0]
+			E = E.lerp(wE, ww)
+			H = H.lerp(wE + (wt - wE).normalized() * _fore, ww)
+			hinge = hinge.slerp(wres[1], ww)
+			hand_fwd = hand_fwd.lerp(Vector3(-0.2, 1.0, 0.05).normalized(), ww).normalized()
+			hand_up = hand_up.lerp(Vector3(0.1, 0.0, -1.0).normalized(), ww).normalized()
 		var fdir := (H - E).normalized()
 		hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd)).normalized()
 		# forearm takes half the wrist's twist (pronation), the hand the rest
@@ -401,6 +456,12 @@ func _process(delta: float) -> void:
 		# finger curl: flat and together on the power stroke, relaxed otherwise
 		var power := clampf(1.0 - absf(fposmod(t, 1.0) - 0.33) / 0.22, 0.0, 1.0)
 		var curl := lerpf(0.5, lerpf(0.42, 0.12, power), eff)
+		if _surf > 0.001:
+			var cp := fposmod(t + (0.0 if side > 0.0 else 0.5), 1.0)
+			var cpow := clampf(1.0 - absf(cp - 0.3) / 0.25, 0.0, 1.0)
+			curl = lerpf(curl, lerpf(0.42, lerpf(0.42, 0.14, cpow), ceff), _surf)
+		curl = lerpf(curl, 0.15, push)
+		curl = lerpf(curl, 0.22, ww)
 		curl = lerpf(curl, 0.45, lw)
 		arm["curl"] = lerpf(float(arm["curl"]), curl, 1.0 - exp(-10.0 * delta))
 		# per-finger motion: a slight trailing wave through the stroke, and
@@ -430,13 +491,14 @@ func _curl(arm: Dictionary) -> void:
 
 ## Elbow position for a shoulder S and wrist target H, plus the elbow's hinge
 ## axis (the elbow points down / out, the forearm folds forward).
-func _solve_elbow(S: Vector3, H: Vector3, side: float) -> Array:
+func _solve_elbow(S: Vector3, H: Vector3, side: float, high := 0.0) -> Array:
 	var to := H - S
 	var d := clampf(to.length(), 0.05, _upper + _fore - 0.002)
 	var dir := to.normalized()
 	var x := (_upper * _upper - _fore * _fore + d * d) / (2.0 * d)
 	var h := sqrt(maxf(_upper * _upper - x * x, 0.0))
-	var pole := Vector3(side, -0.6, 0.15)
+	# elbow out and down; out and UP for the crawl's recovery over the water
+	var pole := Vector3(side, -0.6, 0.15).lerp(Vector3(side * 0.7, 0.8, 0.25), high)
 	pole = (pole - dir * pole.dot(dir)).normalized()
 	return [S + dir * x + pole * h, pole.cross(dir).normalized() * side]
 
