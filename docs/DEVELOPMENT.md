@@ -1,0 +1,291 @@
+# Abyss of Galápagos — guía de desarrollo (para personas y asistentes de IA)
+
+Este documento explica **cómo está hecho el juego y cómo seguir trabajándolo**:
+dónde está cada cosa, qué herramientas se usan, cómo se crean modelos,
+texturas, animaciones y sonidos, cómo se prueba cada cambio y las reglas del
+proyecto. Si eres una IA que continúa el trabajo, léelo entero antes de tocar
+nada.
+
+---
+
+## 1. El proyecto en una página
+
+- Juego de supervivencia submarina en **primera persona** en las Galápagos
+  (estilo Subnautica): nadar, caminar por las islas, recolectar minerales,
+  construir un hábitat, evitar al depredador (Vent Wraith).
+- Motor: **Godot 4.7.2** (versión de Steam), GDScript. Escena principal
+  `scenes/main.tscn` → `scripts/main.gd` construye **todo el mundo por código**.
+- El usuario escribe en **español**; los textos de la interfaz están en
+  español (algunos mensajes antiguos siguen en inglés). El código y sus
+  comentarios están en inglés.
+- El usuario quiere un aspecto **realista y profesional** (anatomía real,
+  sombras, animación capturada), no formas primitivas. Prefiere la **primera
+  persona**; la tercera persona no está en sus planes.
+
+### Rutas de las herramientas (este PC)
+
+| Herramienta | Ruta |
+|---|---|
+| Godot 4.7.2 | `C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe` |
+| Blender 5.3.1 | `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` |
+| Sculta (modelado por texto) | `C:\Users\admin\Desktop\sculta-src\sculta\target\release\sculta.exe` |
+| Python 3 | `python` en el PATH (con numpy y Pillow para algunos scripts) |
+| Copia para jugar | `C:\Users\admin\Desktop\juego_jugar` (worktree de git, **no editar**) |
+
+---
+
+## 2. Reglas del proyecto (importantes)
+
+1. **Probar antes de dar algo por hecho**: cada cambio visual se comprueba con
+   capturas (sección 5). Cada cambio de código, con una ejecución headless sin
+   errores.
+2. **Hacer commit local del trabajo probado** en `main`. El usuario juega con el
+   acceso directo "Jugar Abyss of Galapagos" (`Jugar.bat` → `tools/play.ps1`),
+   que copia **el último commit** a `juego_jugar` y lo ejecuta. Lo que no está
+   commiteado, el usuario no lo ve.
+3. **No subir a GitHub sin preguntar** ("¿Lo subo a GitHub?"). Repo público:
+   `github.com/FranciscoArias10/abyss-of-galapagos`.
+4. **Licencias**:
+   - El cuerpo base del personaje (re-subida del modelo de Sketchfab #77853,
+     archivo `77853.rar`) **no trae licencia**. No publicarlo en GitHub hasta
+     que el usuario confirme la licencia (todos los commits locales desde que
+     se añadió lo contienen, por eso no se ha hecho push).
+   - Las animaciones de Mixamo en bruto (`animation/*.fbx`) **no se suben ni se
+     redistribuyen** (ignoradas en `.gitignore`). Solo se sube el resultado
+     reconvertido `assets/characters/diver/anims.glb`.
+   - Costas de OpenStreetMap: © OpenStreetMap contributors (ODbL).
+5. **No matar todos los procesos de Godot** (el usuario puede tener el editor o
+   el juego abiertos). Cierra solo lo que tú lanzaste.
+6. **No descargar archivos** sin permiso explícito del usuario.
+7. No editar archivos dentro de `juego_jugar` (se sobrescriben).
+
+---
+
+## 3. Mapa del código
+
+### Escena y arranque
+- `scripts/main.gd` (`Game`): construye terreno, agua, decoración, recursos,
+  hábitat, jugador, wraiths, HUD, audio, mapa y menú; ciclo día/noche,
+  atmósfera según profundidad, muerte y reaparición; **todas las banderas de
+  prueba** (sección 5) y el mapa de teclas (`setup_input`).
+
+### Mundo
+- `terrain.gd`: archipiélago real a escala 1:100 (4×4 km). La costa sale de
+  `assets/data/world_*.bin` (generado por `tools/gen_world.py`). Chunks que
+  se cargan alrededor del jugador. `Terrain.height_at(x, z)`.
+- `water.gd`: modelo de agua compartido (olas Gerstner, corriente, oleaje,
+  plumas de las fumarolas). `Water.wave_height`, `Water.current_at`.
+- `world_decor.gd`: rocas, flora, fumarolas, arco, peces y fauna por chunk
+  (determinista).
+- `asset_factory.gd`: **modelado procedural** de casi todo (rocas, basalto,
+  flora, menas, equipo) a partir de primitivas + ruido; cachea mallas por id.
+  Si existe `assets/custom/<id>.glb` (o `.obj`), lo usa en su lugar.
+- `creature_meshes.gd`: fauna de Galápagos procedural (cuerpos "lofted" con
+  secciones elípticas, aletas como placas): tiburón martillo, raya, tortuga y
+  peces de arrecife (`king_angelfish`, `yellowtail_surgeonfish`,
+  `moorish_idol`, `bluechin_parrotfish`...).
+- `sea_creature.gd` (fauna grande que deambula), `fish_school.gd` (cardúmenes
+  con MultiMesh), `vent_wraith.gd` (el depredador: IA PATROL → STALK → ATTACK
+  → RETREAT / RAMS_BASE).
+- `resource_node.gd`: menas recolectables (E).
+
+### Jugador y personaje (primera persona "real")
+- `player.gd` (`Player`): física de nado 6-DOF por brazadas, caminar,
+  flotar en la superficie, salir del agua, oxígeno/salud/estamina, peligros.
+  Cámara en `head` (a `EYE_Y` = 0.72 m sobre el centro de la cápsula).
+  Variables que leen otros sistemas: `swim_phase`, `swim_effort`,
+  `at_surface`, `on_land`, `in_base`, `surfacing_t`, `dead`, `oxygen`.
+- `diver_character.gd` (`DiverCharacter`): el modelo `diver.glb` (cuerpo +
+  prendas como mallas separadas sobre el mismo esqueleto), ropa
+  (`wear`/`take_off`), regiones ocultas, y el `AnimationPlayer` con los clips
+  de `anims.glb` (`play(clip, blend, speed)`).
+- `diver_body.gd` (`DiverBody`): **el jugador está dentro de este cuerpo**.
+  Elige el clip según el estado (idle, walk, run, run_back, swim, tread,
+  struggle, die, pick_up, stand_up_alt) y lo coloca de modo que los ojos del
+  modelo queden en la cámara (en tierra los pies se quedan en el suelo; al
+  nadar plano, los hombros quedan bajo/tras la cámara y el tronco y piernas se
+  ocultan). `cam_follow` hace que la cámara caiga con el cuerpo al morir.
+- `diver_arms.gd` (`DiverArms`, hijo de la cámara): **gestos de manos sobre la
+  animación** con un `SkeletonModifier3D` (`_ArmPose`) que resuelve IK de dos
+  huesos en espacio de cámara y lo mezcla con el brazo animado:
+  - Tab / I: reloj de buceo en la muñeca izquierda, cruzado delante de los
+    ojos, mientras el resto del cuerpo sigue nadando/caminando. La pantalla del
+    reloj es un `SubViewport` (`_WatchFace`) que se pone derecha sola.
+  - Al salir a la superficie: la mano derecha limpia la máscara de arriba
+    abajo (`HUD.wipe_mask` borra las gotas por donde pasa la palma).
+  - Recolectar: la mano derecha se estira y se cierra.
+  - Sin aire: ambas manos arañan hacia arriba.
+  - Nadando en la superficie: **crol** (poses clave `CRAWL`), al revés si
+    nadas hacia atrás.
+  - Nadando bajo el agua: la braza capturada se gira hacia arriba/dentro en el
+    hombro (`SWIM_LIFT`, `SWIM_IN`) para que el deslizamiento se vea delante.
+- Shader `shaders/character.gdshader`: regiones del cuerpo en `UV2.x` (0
+  cabeza, 1 torso, 2 brazo, 3 antebrazo, 4 mano, 5 muslo, 6 pierna, 7 pie);
+  `hidden_regions` (máscara de bits), `front_only` (no dibuja caras
+  interiores en 1ª persona), `near_torso` (no dibuja el torso pegado a los
+  ojos). La pasada de sombras dibuja siempre el buzo entero.
+
+### Hábitat y construcción
+- `base.gd` (red eléctrica, integridad, daños), `base_module.gd` (una celda:
+  sala o pasillo, armada con piezas Sculta `assets/custom/base_*.glb`),
+  `base_generator.gd` (solar / térmico), `builder.gd` (modo construcción B).
+
+### Interfaz y sonido
+- `hud.gd`: HUD dibujado como el interior de la máscara (marco, brújula,
+  indicadores, mensajes, menú de construcción) y efectos de pantalla:
+  viñeta, daño, y **gotas en la máscara** (`WET_SHADER`: gotas que refractan,
+  película de agua, `wipe_clear`).
+- `hud_icons.gd` (iconos SVG), `ui_style.gd` (estilo de menús),
+  `game_menu.gd` (menú inicio/pausa/ajustes), `settings.gd` (ajustes
+  guardados en `user://settings.cfg`), `map_view.gd` (mapa M).
+- `audio.gd`: buses Music/SFX, filtro bajo el agua. Los sonidos se sintetizan
+  con `tools/gen_audio.py` (no hay archivos de audio descargados).
+
+### Shaders (`shaders/`)
+`water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
+Snell), `seafloor` (arena + cáusticas), `rock` (basalto triplanar), `flora`,
+`creature` (patrones de fauna y ondulación al nadar), `character`,
+`neoprene` (reloj/guantes), `sky`, `ui_blur`. Uniformes globales en
+`project.godot` → `[shader_globals]` (texturas del fondo, posición del
+jugador, corriente...).
+
+---
+
+## 4. Cómo se crean los recursos (pipelines)
+
+Todo recurso se **genera con un script** guardado en `tools/`, de modo que se
+puede regenerar y modificar. Nunca se edita a mano un `.glb` o `.png`
+generado: se cambia el script y se vuelve a ejecutar.
+
+### 4.1 Blender por línea de comandos (modelos, texturas, animaciones)
+
+Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/<script>.py -- [opciones]
+```
+
+- `make_character.py` + `character_common.py`: construye el buzo (cuerpo base
+  del .blend del usuario + traje de neopreno, guantes, escarpines, bañador),
+  el esqueleto (`build_rig`, 51 huesos), pesos, horneado de texturas en
+  Cycles → `assets/characters/diver/diver.glb` + `*_albedo/normal/rough.png`.
+  Añadir ropa: modelarla como malla con piel sobre los mismos huesos, añadirla
+  a `ITEMS` en `diver_character.gd` (con las regiones que cubre).
+- `make_animations.py`: reconvierte (retarget) los FBX de Mixamo de
+  `animation/` al esqueleto del buzo, en espacio mundo, quita el
+  desplazamiento de los ciclos y exporta `anims.glb` (pistas NLA).
+  **Añadir una animación**: descargarla de Mixamo como *FBX Binary, Without
+  Skin, 30 fps* en `animation/`, añadirla a `CLIPS` en el script (nombre →
+  archivo, si es bucle), volver a ejecutar, y si es bucle añadirla a
+  `DiverCharacter.LOOPS`. Después usarla en `DiverBody._process`.
+- `make_seafloor.py`: texturas del fondo (arena con ~170k granos renderizados,
+  basalto con ruido) → `assets/textures/seafloor/`.
+- `make_water.py`: normales, espuma y cáusticas del océano desde el
+  modificador Ocean → texturas del agua.
+- Trucos: usar rutas absolutas (`os.path.abspath`) para las salidas; el
+  personaje mira a +Y en Blender (= −Z en Godot), los de Mixamo a −Y; el
+  albedo horneado sale oscuro (se compensa con `brightness` en el shader);
+  `--preview` en varios scripts renderiza una imagen para revisar antes de
+  importar en Godot. La ejecución puede modificar `__pycache__/*.pyc`
+  versionados: restaurarlos con `git checkout` si cambian.
+
+### 4.2 Sculta (modelos por texto)
+
+`assets/sculta/*.sculta` → `.\tools\build_sculta.ps1 <id>` →
+`assets/custom/<id>.glb` (sustituye a la malla procedural del mismo id).
+Los modelos complejos se generan con PowerShell (`tools/gen_fish.ps1`,
+`gen_wraith.ps1`, `gen_base_kit.ps1`) porque las macros de Sculta tienen un
+límite de expansión. Notas: Z arriba, +Y = adelante de Godot (−Z); `scale()`
+pivota en el origen (escalar antes de mover); los scripts generadores deben
+ser **solo ASCII** (PowerShell 5.1 lee mal UTF-8 sin BOM).
+
+### 4.3 Modelado procedural en GDScript
+
+`AssetFactory` y `CreatureMeshes` crean mallas con `SurfaceTool`
+(secciones elípticas a lo largo de −Z, placas para aletas, colores de
+vértice). Para un pez nuevo: copiar un constructor de `creature_meshes.gd`
+(p. ej. `king_angelfish()`), registrarlo en `world_decor.gd` y en el mapa
+`--school` de `main.gd`, y comprobarlo con `--specimens` / `--school=`.
+Solo especies que existen de verdad en Galápagos: catálogo en
+`docs/galapagos_species.md`.
+
+### 4.4 Datos del mundo y sonido
+
+- `python tools/fetch_galapagos.py` (descarga costas de OSM, **pide permiso
+  antes**) → `assets/data/galapagos.json`; `python tools/gen_world.py` →
+  `world_sdf.bin`, `world_ids.bin`, `world.json`, `world_chart.png`.
+- `python tools/gen_audio.py [nombres]` sintetiza todos los `.wav`.
+
+### 4.5 Exportar / revisar mallas
+`godot --headless --path . --script res://tools/export_models.gd` exporta los
+modelos procedurales a `.obj` para editarlos fuera; `tools/check_glb.gd`
+imprime materiales y límites de un glb.
+
+---
+
+## 5. Cómo probar (imprescindible)
+
+`tools/run.ps1` lanza el juego y pasa las banderas al juego:
+
+```powershell
+.\tools\run.ps1                                   # jugar
+.\tools\run.ps1 -Headless --quit=300 --log        # sin ventana: buscar errores
+.\tools\run.ps1 --nomenu --nohelp --nomouse '--pos=-10,-6,0' '--look=0,-8' --swim --frames=600 --shot=C:/ruta/captura.png
+```
+
+Después de crear un script con `class_name` nuevo, registrar la clase:
+`godot --headless --path . --import`. Para comprobar un script:
+`godot --headless --path . --check-only -s scripts/x.gd`.
+
+### Banderas de prueba (`main.gd`)
+| Bandera | Qué hace |
+|---|---|
+| `--shot=RUTA --frames=N` | guarda una captura en el fotograma N y sale |
+| `--quit=N`, `--log` | sale tras N fotogramas / imprime registro |
+| `--nomenu --nohelp` | sin menú inicial ni ayuda |
+| `--nomouse` | el ratón/teclado reales no afectan (capturas en movimiento) |
+| `--pos=x,y,z --look=yaw,pitch` | posición y mirada (grados); la y se eleva sobre el terreno |
+| `--swim` / `--swimback` | mantener W / S pulsadas |
+| `--hover` | congela la física del jugador (cámara fija) |
+| `--watch` | reloj levantado |
+| `--surft=T --wet=W` | mantener la animación de salir a la superficie en T s con agua W en la máscara |
+| `--oxygen=N --health=N` | valores iniciales (`--oxygen=0` ahogándose) |
+| `--time=H` | hora del día |
+| `--tp` | cámara detrás del buzo (solo depuración) |
+| `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
+| `--specimens`, `--school=angel\|surgeon\|idol\|parrot`, `--sealife=`, `--fish=` | fauna |
+| `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--near=malla`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
+
+Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
+`1010,0,380` con `--look=-107,..` y `--swim` llega a tierra (isla).
+
+### Trucos que ahorran tiempo
+- Las capturas con ventana y movimiento necesitan `--nomouse`.
+- Bajo el agua, usa `--frames=600` o más (antes el mundo no está asentado).
+- Las poses que aplica un `SkeletonModifier3D` **no** se ven si lees los
+  huesos en `_process`: compruébalas con capturas.
+- Para ver una animación en el tiempo: varias capturas con `--frames`
+  distintos y unirlas en una hoja con Pillow.
+- Los avisos "ObjectDB instances were leaked at exit" ya existían; no son
+  errores nuevos. Busca `SCRIPT ERROR` / `Parse Error`.
+- Los argumentos con comas se citan en PowerShell: `'--pos=x,y,z'`.
+
+---
+
+## 6. Flujo de trabajo recomendado para un cambio
+
+1. Leer los scripts implicados (cabeceras `##` explican cada sistema).
+2. Cambiar el script generador o el código (nunca los binarios generados).
+3. `--check-only` / ejecución headless sin errores.
+4. Capturas de la situación concreta (y de las vecinas: tierra, agua,
+   superficie, base, muerte) y mirarlas de verdad.
+5. Actualizar `README.md` / este documento si cambia cómo se usa algo.
+6. Commit local en `main` con mensaje descriptivo. Preguntar antes del push.
+
+## 7. Ideas pendientes (ya habladas con el usuario)
+- Trepar a las rocas al salir del agua: los clips `swim_to_edge`, `climb`,
+  `climb_up` ya están reconvertidos en `anims.glb` pero no se usan.
+- Más especies del catálogo `docs/galapagos_species.md` (lobo marino,
+  iguana marina, aves...).
+- Menú de vestuario (el sistema de ropa ya existe), pelo.
+- Confirmar la licencia del cuerpo base antes de subir a GitHub.

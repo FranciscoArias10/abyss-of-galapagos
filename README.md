@@ -3,6 +3,8 @@
 First-person underwater survival and base building in the uncharted deep waters of the Galápagos.
 Engine: Godot 4.7 (Steam install). Everything is generated in code: terrain, flora, creatures, models.
 
+**Development guide** (tools, pipelines, testing, project rules): [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md). AI assistants: see `AGENTS.md`.
+
 ## Play
 Open the folder in Godot and press F5, or run `.\tools\run.ps1`.
 
