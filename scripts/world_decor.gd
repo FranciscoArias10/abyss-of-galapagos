@@ -6,6 +6,34 @@ extends RefCounted
 const CHUNK := 120.0
 
 static var flora: Array[MultiMeshInstance3D] = []
+## Solid geology footprints (x, z, radius) on a coarse grid, so flora never
+## grows out of the inside of a rock.
+static var _obstacles := {}
+const OB_CELL := 8.0
+
+
+static func add_obstacle(x: float, z: float, r: float) -> void:
+	var c0 := Vector2i(floori((x - r) / OB_CELL), floori((z - r) / OB_CELL))
+	var c1 := Vector2i(floori((x + r) / OB_CELL), floori((z + r) / OB_CELL))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			var k := Vector2i(cx, cz)
+			if not _obstacles.has(k):
+				_obstacles[k] = []
+			_obstacles[k].append(Vector3(x, z, r))
+
+
+static func is_blocked(x: float, z: float, margin := 0.0) -> bool:
+	var k := Vector2i(floori(x / OB_CELL), floori(z / OB_CELL))
+	if not _obstacles.has(k):
+		return false
+	for o: Vector3 in _obstacles[k]:
+		var dx := x - o.x
+		var dz := z - o.y
+		var rr := o.z + margin
+		if dx * dx + dz * dz < rr * rr:
+			return true
+	return false
 
 
 ## Hide flora instances inside a world-space box (e.g. under a new habitat module).
@@ -23,6 +51,7 @@ static func clear_flora(box: AABB) -> void:
 static func populate(game: Node3D, rng: RandomNumberGenerator) -> void:
 	var root := Node3D.new()
 	root.name = "Decor"
+	_obstacles.clear()
 	game.add_child(root)
 	_geology(root, rng)
 	_vents(game, root, rng)
@@ -63,6 +92,7 @@ static func _geology(root: Node3D, rng: RandomNumberGenerator) -> void:
 		var h := Terrain.height_at(p.x, p.y)
 		var b := Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, 0)).scaled(Vector3(s, s * rng.randf_range(0.6, 1.2), s))
 		_static_mesh(root, mesh, Vector3(p.x, h + s * 0.1, p.y), b)
+		add_obstacle(p.x, p.y, s * 1.35)
 	# columnar basalt clusters
 	for i in 55:
 		var p := _rand_xz(rng)
@@ -73,6 +103,7 @@ static func _geology(root: Node3D, rng: RandomNumberGenerator) -> void:
 		var s := rng.randf_range(0.8, 1.8)
 		var h := Terrain.height_at(p.x, p.y)
 		_static_mesh(root, mesh, Vector3(p.x, h, p.y), Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), false)
+		add_obstacle(p.x, p.y, 4.4 * s)
 
 
 static func _vents(game: Node3D, root: Node3D, rng: RandomNumberGenerator) -> void:
@@ -85,6 +116,7 @@ static func _vents(game: Node3D, root: Node3D, rng: RandomNumberGenerator) -> vo
 		var h := Terrain.height_at(x, z)
 		var mesh: ArrayMesh = AssetFactory.get_mesh("vent_%d" % (i % 4), func(): return AssetFactory.vent_chimney(300 + i % 4))
 		var body := _static_mesh(root, mesh, Vector3(x, h, z), Basis(), false)
+		add_obstacle(x, z, 3.0)
 		var top_h: float = mesh.get_meta("height", 6.0)
 		var off: Vector3 = mesh.get_meta("top_offset", Vector3.ZERO)
 		var top := Vector3(x, h + top_h, z) + off
@@ -110,6 +142,8 @@ static func _arch(root: Node3D) -> void:
 	arch.name = "SunkenArch"
 	arch.position = Vector3(base_p.x, h, base_p.y)
 	root.add_child(arch)
+	for side in [-1.0, 1.0]:
+		add_obstacle(base_p.x + side * 9.0, base_p.y, 5.0)
 	var rock := AssetFactory.get_mesh("rock_arch", func(): return AssetFactory.rock_mesh(911, 1.0, 1.0, 0.35, AssetFactory.shared("ash_rock")))
 	for side in [-1.0, 1.0]:
 		for k in 4:
@@ -131,6 +165,8 @@ static func _scatter(root: Node3D, mesh: Mesh, mat: Material, count: int, rng: R
 		if not filter.call(p.x, p.y, h):
 			continue
 		var s := rng.randf_range(scale_min, scale_max)
+		if is_blocked(p.x, p.y, 0.45 * s):
+			continue
 		var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
 		var key := Vector2i(floori((p.x + 240.0) / CHUNK), floori((p.y + 240.0) / CHUNK))
 		if not chunks.has(key):

@@ -25,7 +25,7 @@ const HELP_TEXT := """[b]ABYSS OF GALÁPAGOS — CONTROLS[/b]
 WASD  swim   ·   Mouse  look   ·   Space / Ctrl  up / down   ·   Shift  sprint
 E  harvest   ·   F  flashlight   ·   R  repair hull (inside habitat, 1 Titanium)
 B  build mode  →  1-6 / wheel select piece, Left-click place, X deconstruct
-H  toggle this help   ·   Esc  release mouse
+H  toggle this help   ·   Esc  pausa / configuración
 
 [b]SURVIVE[/b]  Oxygen refills at the surface or inside a powered habitat.
 Below 160 m your suit is crushed. Vents scald. Your flashlight attracts the [color=#ff6a4a]Vent Wraiths[/color].
@@ -58,6 +58,8 @@ var crosshair: Label
 var _messages: Array = []
 var _flash := 0.0
 var _t := 0.0
+var show_fps := false
+var _fps_label: Label
 
 
 func _ready() -> void:
@@ -316,6 +318,13 @@ func _process(delta: float) -> void:
 	var g := Game.instance
 	if g == null or g.player == null:
 		return
+	if show_fps and _fps_label == null:
+		_fps_label = _label("", 15, Color(0.7, 1.0, 0.8))
+		_fps_label.position = Vector2(24, 150)
+		add_child(_fps_label)
+	if _fps_label:
+		_fps_label.visible = show_fps
+		_fps_label.text = "%d FPS" % Engine.get_frames_per_second()
 	var pl := g.player
 	health_bar.value = pl.health
 	oxygen_bar.value = pl.oxygen / Player.MAX_OXYGEN * 100.0

@@ -58,3 +58,12 @@ To replace any model with a hand-sculpted one, save it as `assets/custom/<id>.ob
 .\tools\run.ps1 "--shot=C:/path/shot.png" --frames=150 --testbase '--look=-131,-12' '--pos=0,-10,-28'
 ```
 Other flags: `--fish` (next to a fish school), `--gallery`, `--give` (50 of every material), `--build=N`, `--noflash`, `--nohelp`.
+
+## Menus and swimming
+
+- Start menu over the live reef (blurred), pause menu with **Esc**: PAUSA in the center, settings panel on the left (mouse sensitivity, invert Y, quality preset, render scale, FOV, brightness, fullscreen, VSync, FPS counter, volume). Saved to `user://settings.cfg`.
+- Swimming physics (`scripts/water.gd`): stroke-driven thrust, water drag with glide, ocean current that weakens with depth, wave surge near the surface, rising plumes above vents. Animated wave surface.
+- First-person diver arms (`scripts/diver_arms.gd`) with IK breaststroke synced to the thrust.
+- Kelp and fans lean with the current and part around the diver (global shader uniforms `player_pos` / `water_current`).
+- Test flags: `--menu=start|pause|settings`, `--nomenu`, `--swim`, `--esc=N`, `--play=N`, `--reload=N`.
+

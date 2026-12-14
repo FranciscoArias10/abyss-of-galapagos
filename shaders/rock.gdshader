@@ -7,6 +7,8 @@ uniform vec4 rock_color : source_color = vec4(0.1, 0.095, 0.095, 1.0);
 uniform vec4 dust_color : source_color = vec4(0.32, 0.27, 0.19, 1.0);
 uniform float dust = 0.7;
 uniform float relief = 0.9;
+uniform float algae = 0.85;
+uniform vec4 algae_color : source_color = vec4(0.2, 0.25, 0.1, 1.0);
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D macro : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D grain : hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -56,12 +58,18 @@ void fragment() {
 	col *= 1.0 - ves * 0.6;
 	// rusty / greenish alteration streaks
 	col = mix(col, col * vec3(1.5, 1.05, 0.75), smoothstep(0.6, 0.85, tri_tex(macro, wp + 3.0, w, 0.21)) * 0.6);
-	// sediment on upward faces, broken up by noise
+	// turf algae on sunlit upper faces in shallow water (patchy, fuzzy)
 	float up = smoothstep(0.45, 0.85, nw.y + (g - 0.5) * 0.35);
-	float d = up * dust * smoothstep(0.3, 0.6, mott + 0.15);
+	float shallow = 1.0 - smoothstep(25.0, 55.0, -wp.y);
+	float patch = smoothstep(0.35, 0.65, tri_tex(macro, wp + 11.0, w, 0.16) + (g - 0.5) * 0.4);
+	float alg = smoothstep(0.25, 0.75, wn.y) * shallow * patch * algae;
+	vec3 alg_col = mix(algae_color.rgb, algae_color.rgb * vec3(1.35, 1.1, 0.7), tri_tex(grain, wp, w, 3.1));
+	col = mix(col, alg_col * mix(0.7, 1.15, g), alg);
+	// sediment on upward faces, broken up by noise
+	float d = up * dust * smoothstep(0.3, 0.6, mott + 0.15) * (1.0 - alg * 0.7);
 	col = mix(col, dust_color.rgb, d);
 	ALBEDO = col;
-	ROUGHNESS = mix(0.82, 0.96, d);
+	ROUGHNESS = mix(mix(0.82, 0.96, d), 1.0, alg);
 	SPECULAR = 0.4;
 	AO = 1.0 - ves * 0.5;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(nw, wn, d * 0.6)), 0.0)).xyz);

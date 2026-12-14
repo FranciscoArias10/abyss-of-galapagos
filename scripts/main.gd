@@ -15,8 +15,10 @@ const SPAWN := Vector3(0.0, -1.0, 4.0)
 var player: Player
 var base: Base
 var hud: HUD
+var menu: GameMenu
 var env: Environment
 var sun: DirectionalLight3D
+var water_mat: ShaderMaterial
 var vents: Array[Vector3] = []
 var vent_lights: Array[OmniLight3D] = []
 var wraiths: Array[VentWraith] = []
@@ -60,8 +62,23 @@ func _ready() -> void:
 	add_child(hud)
 	print("[Game] world built in %d ms" % (Time.get_ticks_msec() - t0))
 	hud.message("Emergency beacon active. Find Titanium on the reef shelf.", HUD.INFO)
+	menu = GameMenu.new()
+	menu.name = "Menu"
+	add_child(menu)
+	Settings.load_settings()
+	Settings.apply()
 	_apply_test_args()
-
+	# start menu on a normal launch (test runs skip it unless --menu=start)
+	var want: String = args.get("menu", "start" if args.is_empty() else "")
+	if args.has("nomenu"):
+		want = ""
+	if want == "start" and GameMenu.show_start:
+		menu.open_start()
+	elif want == "pause":
+		menu.open_pause.call_deferred()
+	elif want == "settings":
+		menu.open_start()
+		menu._show_settings(true)
 
 # ------------------------------------------------------------------ input
 
@@ -143,17 +160,12 @@ func _build_surface() -> void:
 	var water := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(700, 700)
+	pm.subdivide_width = 260
+	pm.subdivide_depth = 260
 	water.mesh = pm
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.35, 0.75, 0.85, 0.55)
-	m.roughness = 0.05
-	m.metallic = 0.2
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.emission_enabled = true
-	m.emission = Color(0.35, 0.7, 0.8)
-	m.emission_energy_multiplier = 0.7
-	water.material_override = m
+	water_mat = ShaderMaterial.new()
+	water_mat.shader = load("res://shaders/water_surface.gdshader")
+	water.material_override = water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
 	# emergency beacon buoy at the spawn
@@ -245,6 +257,8 @@ func _spawn_wraiths() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	_frame += 1
+	if water_mat:
+		water_mat.set_shader_parameter("wave_time", Water.time())
 	_update_atmosphere(delta)
 	for i in vent_lights.size():
 		vent_lights[i].light_energy = 2.2 + sin(_t * 7.0 + i * 1.7) * 0.4 + sin(_t * 13.0 + i) * 0.25
@@ -339,6 +353,8 @@ func _apply_test_args() -> void:
 			var fp: Vector3 = sc.anchor + Vector3(sin(ft) * 18.0, sin(ft * 1.7) * 2.0, sin(ft * 0.8 + 1.0) * 14.0)
 			player.global_position = fp + Vector3(0, 0.3, 3.5)
 			player.set_look(0.0, deg_to_rad(-4.0))
+	if args.has("swim"):
+		Input.action_press("move_forward")
 	if args.has("near"):
 		# --near=<mesh name>: camera beside the nearest model of that kind
 		var best := Vector3.INF
@@ -382,6 +398,22 @@ func _apply_test_args() -> void:
 
 
 func _check_test_exit() -> void:
+	# --esc=N presses Esc at frame N (pause toggle); --play=N presses "Jugar"
+	if args.has("esc") and _frame == int(args["esc"]):
+		var ev := InputEventKey.new()
+		ev.physical_keycode = KEY_ESCAPE
+		ev.pressed = true
+		Input.parse_input_event(ev)
+		print("[Test] esc -> menu mode ", menu.mode)
+	if args.has("esc") and _frame == int(args["esc"]) + 5:
+		print("[Test] after esc: paused=%s mode=%d" % [get_tree().paused, menu.mode])
+	if args.has("reload") and _frame == int(args["reload"]) and not GameMenu.show_start:
+		print("[Test] back to main menu")
+		menu._to_main_menu()
+		return
+	if args.has("play") and _frame == int(args["play"]):
+		menu.close()
+		print("[Test] play: cam current=%s player proc=%d" % [player.camera.current, player.process_mode])
 	var frames := int(args.get("frames", "120"))
 	if args.has("shot") and _frame == frames:
 		var img := get_viewport().get_texture().get_image()

@@ -12,6 +12,8 @@ const MOUSE_SENS := 0.0022
 const MAX_OXYGEN := 75.0
 const CRUSH_DEPTH := 160.0
 const BOUND := 225.0
+const DRAG_LIN := 0.9
+const DRAG_QUAD := 0.22
 
 var health := 100.0
 var oxygen := MAX_OXYGEN
@@ -26,6 +28,7 @@ var head: Node3D
 var camera: Camera3D
 var flashlight: SpotLight3D
 var builder: Builder
+var arms: DiverArms
 var shake := 0.0
 var hazards: Array[String] = []
 
@@ -34,6 +37,10 @@ var _since_damage := 99.0
 var _snow: GPUParticles3D
 var _breath: GPUParticles3D
 var _breath_t := 0.0
+var swim_phase := 0.0
+var swim_effort := 0.0
+var water_vel := Vector3.ZERO
+var _roll := 0.0
 
 
 func _ready() -> void:
@@ -64,7 +71,8 @@ func _ready() -> void:
 	flashlight.light_energy = 3.2
 	flashlight.light_color = Color(0.85, 0.95, 1.0)
 	flashlight.shadow_enabled = true
-	flashlight.position = Vector3(0.25, -0.25, 0)
+	flashlight.position = Vector3(0.12, 0.08, 0)
+	flashlight.light_cull_mask = 0xFFFFF & ~2   # does not light the diver's own arms
 	camera.add_child(flashlight)
 
 	var glow := OmniLight3D.new()
@@ -84,6 +92,11 @@ func _ready() -> void:
 	_breath.position = Vector3(0, -0.45, -0.7)
 	camera.add_child(_breath)
 
+	arms = DiverArms.new()
+	arms.name = "Arms"
+	camera.add_child(arms)
+	arms.setup(self)
+
 	builder = Builder.new()
 	builder.name = "Builder"
 	add_child(builder)
@@ -93,8 +106,9 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead:
 		var mm := event as InputEventMouseMotion
-		rotate_y(-mm.relative.x * MOUSE_SENS)
-		_pitch = clampf(_pitch - mm.relative.y * MOUSE_SENS, -1.55, 1.55)
+		var sens := MOUSE_SENS * Settings.mouse_sens
+		rotate_y(-mm.relative.x * sens)
+		_pitch = clampf(_pitch - mm.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), -1.55, 1.55)
 		head.rotation.x = _pitch
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -102,9 +116,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if dead:
 		return
-	if event.is_action_pressed("release_mouse"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event.is_action_pressed("flashlight"):
+	if event.is_action_pressed("flashlight"):
 		flashlight_on = not flashlight_on
 		flashlight.visible = flashlight_on
 	elif event.is_action_pressed("interact"):
@@ -151,18 +163,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y -= 14.0 * delta
 	else:
 		motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-		var dir := camera.global_transform.basis * Vector3(input_v.x, 0, input_v.y)
-		dir += Vector3.UP * Input.get_axis("swim_down", "swim_up")
-		if dir.length() > 1.0:
-			dir = dir.normalized()
-		sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and dir.length() > 0.1
-		var spd := SPRINT_SPEED if sprinting else SWIM_SPEED
-		velocity = velocity.lerp(dir * spd, 1.0 - exp(-3.0 * delta))
-		# out of the water: fall back in
-		if global_position.y > -0.45:
-			velocity.y -= 22.0 * delta
-		elif global_position.y > -2.0 and Input.get_axis("swim_down", "swim_up") >= 0.0:
-			velocity.y += 4.0 * delta   # buoyancy: bob up to breathe
+		_swim_physics(input_v, delta)
 	move_and_slide()
 	var p := global_position
 	p.x = clampf(p.x, -BOUND, BOUND)
@@ -170,6 +171,44 @@ func _physics_process(delta: float) -> void:
 	if p != global_position:
 		global_position = p
 	_update_interact()
+	RenderingServer.global_shader_parameter_set("player_pos", global_position)
+	RenderingServer.global_shader_parameter_set("water_current", water_vel)
+
+
+## Swimming as a body in water: each arm stroke gives a pulse of thrust,
+## drag acts on the velocity relative to the moving water (so you glide
+## after a stroke and drift with currents / surge / vent plumes), and the
+## surface pushes you back down once your head breaks it.
+func _swim_physics(input_v: Vector2, delta: float) -> void:
+	var dir := camera.global_transform.basis * Vector3(input_v.x, 0, input_v.y)
+	dir += Vector3.UP * Input.get_axis("swim_down", "swim_up")
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	var effort := dir.length()
+	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and effort > 0.1
+	var max_spd := SPRINT_SPEED if sprinting else SWIM_SPEED
+	if effort > 0.05:
+		swim_phase += delta * (7.8 if sprinting else 5.2)
+		swim_effort = lerpf(swim_effort, effort, 1.0 - exp(-6.0 * delta))
+	else:
+		swim_effort = lerpf(swim_effort, 0.0, 1.0 - exp(-3.0 * delta))
+		swim_phase += delta * 1.2   # idle sculling
+	# power phase of the stroke (arms sweeping back) gives most of the thrust
+	var pulse := 0.45 + 0.55 * maxf(0.0, sin(swim_phase))
+	var thrust := max_spd * (DRAG_LIN + DRAG_QUAD * max_spd) / 0.62
+	velocity += dir * thrust * pulse * delta
+	water_vel = Water.current_at(global_position)
+	var rel := velocity - water_vel
+	var k := minf(1.0, (DRAG_LIN + DRAG_QUAD * rel.length()) * delta)
+	velocity -= rel * k
+	# surface: heavy out of the water, gentle buoyancy just below it
+	var surf := Water.wave_height(global_position.x, global_position.z)
+	if global_position.y > surf - 0.45:
+		velocity.y -= 22.0 * delta
+	elif global_position.y > surf - 2.0 and Input.get_axis("swim_down", "swim_up") >= 0.0:
+		velocity.y += 4.0 * delta
+	else:
+		velocity.y += 0.15 * delta   # almost neutral buoyancy
 
 
 func _update_interact() -> void:
@@ -192,19 +231,25 @@ func _interact() -> void:
 
 func _process(delta: float) -> void:
 	# camera shake
+	var sx := 0.0
+	var sy := 0.0
 	if shake > 0.0:
 		shake = maxf(0.0, shake - delta * 2.5)
-		camera.h_offset = randf_range(-1, 1) * shake * 0.15
-		camera.v_offset = randf_range(-1, 1) * shake * 0.15
-	else:
-		camera.h_offset = 0.0
-		camera.v_offset = 0.0
+		sx = randf_range(-1, 1) * shake * 0.15
+		sy = randf_range(-1, 1) * shake * 0.15
+	var swim := not in_base and not dead
+	var local_v := global_transform.basis.inverse() * velocity
+	_roll = lerpf(_roll, clampf(-local_v.x * 0.025, -0.12, 0.12) if swim else 0.0, 1.0 - exp(-3.0 * delta))
+	head.rotation.z = _roll + (sin(Water.time() * 0.7) * 0.01 if swim else 0.0)
+	var bob := sin(swim_phase * 2.0) * 0.025 * swim_effort if swim else 0.0
+	camera.h_offset = sx
+	camera.v_offset = sy + bob
 	if dead:
 		return
 	_since_damage += delta
 	hazards.clear()
 	var depth := get_depth()
-	var head_above := camera.global_position.y > -0.35
+	var head_above := camera.global_position.y > Water.wave_height(camera.global_position.x, camera.global_position.z) - 0.1
 	var base := Game.instance.base
 	var base_air := in_base and base.has_air()
 	if head_above or base_air:

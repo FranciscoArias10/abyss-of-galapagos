@@ -214,14 +214,14 @@ static func shared(id: String) -> Material:
 		"basalt": m = rock_material(Color(0.085, 0.08, 0.08), 0.75)
 		"basalt_col": m = rock_material(Color(0.11, 0.1, 0.1), 0.55, 0.6)
 		"ash_rock": m = rock_material(Color(0.26, 0.23, 0.21), 0.6)
-		"vent_rock": m = rock_material(Color(0.2, 0.11, 0.06), 0.15)
+		"vent_rock": m = rock_material(Color(0.2, 0.11, 0.06), 0.15, 0.9, 0.0)
 		"vent_glow": m = mat(Color(0.3, 0.08, 0.0), 0.6, 0.0, Color(1.0, 0.35, 0.05), 4.0)
 		"titanium": m = mat(Color(0.78, 0.8, 0.84), 0.25, 0.95, Color(0.7, 0.8, 0.9), 0.35)
 		"copper": m = mat(Color(0.78, 0.45, 0.2), 0.3, 0.9, Color(0.6, 0.3, 0.1), 0.3)
 		"malachite": m = mat(Color(0.1, 0.55, 0.42), 0.4, 0.1, Color(0.1, 0.6, 0.45), 0.4)
 		"quartz": m = mat(Color(0.75, 0.9, 1.0), 0.05, 0.2, Color(0.4, 0.8, 1.0), 1.6)
 		"deep_crystal": m = mat(Color(0.5, 0.3, 0.9), 0.1, 0.1, Color(0.55, 0.25, 1.0), 2.5)
-		"sulfide": m = rock_material(Color(0.3, 0.2, 0.1), 0.1, 1.2)
+		"sulfide": m = rock_material(Color(0.3, 0.2, 0.1), 0.1, 1.2, 0.0)
 		"wraith_skin": m = mat(Color(0.04, 0.05, 0.07), 0.3, 0.25)
 		"wraith_belly": m = mat(Color(0.12, 0.1, 0.12), 0.4, 0.1)
 		"bone": m = mat(Color(0.85, 0.82, 0.7), 0.5, 0.0, Color(0.6, 0.9, 0.8), 0.25)
@@ -451,6 +451,7 @@ static func rock_mesh(seed: int, radius := 1.0, squash := 0.75, bumpiness := 0.4
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
 	mesh.surface_set_material(0, m if m != null else shared("basalt"))
+	mesh.resource_name = "rock"
 	return mesh
 
 
@@ -458,7 +459,7 @@ static var _rock_shader: Shader
 static var _rock_tex := []
 
 
-static func rock_material(color: Color, dust := 0.7, relief := 0.9) -> ShaderMaterial:
+static func rock_material(color: Color, dust := 0.7, relief := 0.9, algae := 0.85) -> ShaderMaterial:
 	if _rock_shader == null:
 		_rock_shader = load("res://shaders/rock.gdshader")
 		_rock_tex = [Terrain._noise_tex(0.05, 5, true, 12.0, 512), Terrain._noise_tex(0.03, 4, false, 0.0, 256),
@@ -468,6 +469,7 @@ static func rock_material(color: Color, dust := 0.7, relief := 0.9) -> ShaderMat
 	m.set_shader_parameter("rock_color", color)
 	m.set_shader_parameter("dust", dust)
 	m.set_shader_parameter("relief", relief)
+	m.set_shader_parameter("algae", algae)
 	m.set_shader_parameter("detail_nrm", _rock_tex[0])
 	m.set_shader_parameter("macro", _rock_tex[1])
 	m.set_shader_parameter("grain", _rock_tex[2])
