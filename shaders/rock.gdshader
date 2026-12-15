@@ -91,36 +91,27 @@ void fragment() {
 	col *= mix(vec3(1.0), clamp(bas, 0.0, 2.8), 0.82 * (1.0 - bh.b * 0.7));
 	// Rusty / mineral streaks in volcanic lava bands
 	col = mix(col, col * vec3(1.45, 1.08, 0.78), smoothstep(0.58, 0.84, tri_tex(macro, wp + 3.0, w, 0.18)) * 0.55);
-	// Crusty pink-magenta coralline algae colonies (Lithothamnion, Photos 5 & 6)
-	vec3 cor_col = mix(vec3(0.54, 0.24, 0.34), vec3(0.68, 0.38, 0.46), g) * mix(0.75, 1.15, bh.g);
-	col = mix(col, cor_col, clamp(crust * 0.92, 0.0, 0.92));
+	// Crusty dusty-rose coralline algae colonies (Lithothamnion, subtle and organic)
+	vec3 cor_col = mix(vec3(0.36, 0.19, 0.25), vec3(0.48, 0.28, 0.34), g) * mix(0.75, 1.12, bh.g);
+	col = mix(col, cor_col, clamp(crust * 0.72, 0.0, 0.72));
 
-	// Lush Galápagos marine moss & emerald/olive Ulva algal turf (Photos 7 & 8!)
-	// Carpets sunlit upward-facing rock tops & terraced ledges underwater, leaving
-	// dark wet black lava exposed on sheer overhangs and above sea level.
-	float shallow = 1.0 - smoothstep(26.0, 58.0, -wp.y);
-	float moss_patch = smoothstep(0.18, 0.58, mott * 0.65 + mott2 * 0.55 + (g - 0.5) * 0.25);
-	float moss_up = smoothstep(0.12, 0.68, max(wn.y, nw.y * 0.85)) * (0.45 + 0.55 * v_moss);
-	float alg = clamp(moss_up * shallow * underwater * moss_patch * algae * 1.25, 0.0, 0.95);
-	// Slightly suppress moss inside the brightest coralline crust islands for natural contrast
-	alg *= (1.0 - crust * 0.45);
+	// Subtle damp Galápagos marine moss biofilm on rounded upward rock tops ONLY
+	// (uses true triplanar projection + steepness gate so vertical walls NEVER stretch!).
+	// Lush 3D waving algae fronds sit physically on top of this dark wet rock base.
+	float shallow = 1.0 - smoothstep(24.0, 54.0, -wp.y);
+	float moss_patch = smoothstep(0.24, 0.65, mott * 0.65 + mott2 * 0.55 + (g - 0.5) * 0.25);
+	float moss_up = smoothstep(0.42, 0.84, wn.y) * (0.45 + 0.55 * v_moss);
+	float alg = clamp(moss_up * shallow * underwater * moss_patch * algae * 0.85, 0.0, 0.68);
+	alg *= (1.0 - crust * 0.55);
 
-	vec3 moss_col = mix(algae_color.rgb * 0.85, algae_color.rgb * vec3(1.45, 1.38, 0.62), g);
-	float moss_ao = 1.0;
-	float moss_rough = 0.92;
+	vec3 moss_col = mix(algae_color.rgb * 0.72, algae_color.rgb * vec3(1.15, 1.10, 0.55), g);
+	float moss_rough = 0.90;
 	if (use_moss_tex > 0.5 && alg > 0.01) {
-		// Planar XZ projection for upward-growing marine moss (saves 6 texture fetches/px!)
-		vec2 muv = wp.xz * 0.78;
-		vec3 ma = texture(moss_albedo_tex, muv).rgb;
-		vec3 mrao = texture(moss_rough_ao_tex, muv).rgb;
-		vec3 my = texture(moss_normal_tex, muv).xyz * 2.0 - 1.0;
-		vec3 mn = vec3(my.x, 0.0, -my.y);
-		// Authentic rich Galápagos Ulva emerald & golden-olive Sargassum turf tones
-		vec3 tint_shift = mix(vec3(0.84, 1.04, 0.70), vec3(1.08, 0.98, 0.54), smoothstep(0.35, 0.72, mott2));
-		moss_col = ma * tint_shift * 1.06;
-		moss_rough = mrao.r;
-		moss_ao = mrao.g;
-		nw = normalize(mix(nw, normalize(wn + mn * 1.35 + rock_n * 0.35), alg * 0.85));
+		// True triplanar moss albedo eliminates any vertical stretching on sloped rocks!
+		float ms = 0.78;
+		vec3 ma = texture(moss_albedo_tex, wp.zy * ms).rgb * w.x + texture(moss_albedo_tex, wp.xz * ms).rgb * w.y + texture(moss_albedo_tex, wp.xy * ms).rgb * w.z;
+		vec3 tint_shift = mix(vec3(0.68, 0.90, 0.56), vec3(0.92, 0.84, 0.46), smoothstep(0.35, 0.72, mott2));
+		moss_col = ma * tint_shift * 0.82;
 	}
 	col = mix(col, moss_col, alg);
 
@@ -135,7 +126,7 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = mix(mix(0.76, 0.95, d), moss_rough, alg);
 	SPECULAR = mix(0.42, 0.22, alg);
-	AO = v_ao * mix(0.68, 1.0, bh.g) * mix(1.0, moss_ao, alg);
+	AO = v_ao * mix(0.68, 1.0, bh.g);
 	AO_LIGHT_AFFECT = 0.45;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(nw, wn, d * 0.45)), 0.0)).xyz);
 

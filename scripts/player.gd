@@ -13,8 +13,8 @@ const SPRINT_SPEED := 9.0
 const WALK_SPEED := 4.0
 const RUN_SPEED := 7.0
 const GRAVITY := 16.0
-const STAND_DEPTH := 1.0     # water shallower than this: feet on the bottom, walking
-const SWIM_DEPTH := 1.32     # deeper than this: back to swimming
+const STAND_DEPTH := 0.88    # water shallower than this: feet on the bottom, wading/walking
+const SWIM_DEPTH := 1.12     # deeper than this: seamlessly start swimming (waist/chest deep)
 const MOUSE_SENS := 0.0022
 const EYE_Y := 0.72           # eyes above the capsule centre (1.52 m above the feet)
 const MAX_OXYGEN := 75.0
@@ -250,11 +250,12 @@ func _update_land_state() -> void:
 	var water := surface_height - ground
 	var feet := p.y + BODY_BOTTOM_Y
 	if on_land:
-		# leave land immediately if water is chest-deep, body is deeply submerged,
-		# or the diver jumped off a shore/rock over swimmable water
-		if water > SWIM_DEPTH or submersion > 0.80 or (not is_on_floor() and water > STAND_DEPTH) or (feet > ground + 2.5 and water > 0.6):
+		# leave land immediately once water reaches chest depth, body is submerged,
+		# or the diver steps/jumps off a shore/rock over swimmable water
+		var actual_water := surface_height - feet
+		if water > SWIM_DEPTH or actual_water > SWIM_DEPTH or submersion > 0.72 or (not is_on_floor() and water > STAND_DEPTH) or (feet > ground + 2.5 and water > 0.6):
 			on_land = false
-	elif water < STAND_DEPTH and submersion < 0.68 and feet < ground + 0.45 and velocity.y <= 1.5 and (water < 0.25 or velocity.y > -4.0):
+	elif water < STAND_DEPTH and submersion < 0.58 and feet < ground + 0.45 and velocity.y <= 1.5 and (water < 0.25 or velocity.y > -4.0) and not Input.is_action_pressed("swim_down"):
 		on_land = true
 		velocity.y = minf(velocity.y, 0.0)
 
@@ -319,7 +320,16 @@ func _water_air_physics(input_v: Vector2, delta: float) -> void:
 	var diving := Input.is_action_pressed("swim_down") or (raw_dir.y < -0.35 and input_v.length() > 0.1)
 
 	# --- environment state transitions with hysteresis
-	if env_state == EnvState.AIRBORNE:
+	# Hard invariant: once outside land/base, env_state must immediately enter AIRBORNE,
+	# SURFACE, or UNDERWATER (never stay stuck in LAND/IN_BASE when walking into the sea!)
+	if env_state == EnvState.LAND or env_state == EnvState.IN_BASE:
+		if submersion < breach_exit_submersion:
+			env_state = EnvState.AIRBORNE
+		elif diving or global_position.y < surf - 0.72 or submersion > 0.92:
+			env_state = EnvState.UNDERWATER
+		else:
+			env_state = EnvState.SURFACE
+	elif env_state == EnvState.AIRBORNE:
 		if submersion >= breach_enter_submersion:
 			# splashdown: scale sound and water-entry damping by impact speed
 			var impact := clampf(-velocity.y / 11.0, 0.2, 1.0)
@@ -734,6 +744,8 @@ func respawn(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	global_position = pos
 	dead = false
+	on_land = false
+	env_state = EnvState.UNDERWATER
 	air_time = 0.0
 	_water_entry_t = 99.0
 	_since_damage = 99.0

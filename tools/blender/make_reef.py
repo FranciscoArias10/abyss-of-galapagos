@@ -118,17 +118,200 @@ def height_to_normal(h, strength=4.0):
 def save_png(path, rgb_float):
     """Saves an HxWx3 or HxWx4 float32 (0..1) image via Blender's native PNG writer."""
     h, w = rgb_float.shape[:2]
-    if rgb_float.shape[2] == 3:
+    has_alpha = (rgb_float.shape[2] == 4)
+    if not has_alpha:
         rgba = np.concatenate([rgb_float, np.ones((h, w, 1), dtype=np.float32)], axis=-1)
     else:
         rgba = rgb_float.astype(np.float32)
-    img = bpy.data.images.new("_tmp_out", width=w, height=h, alpha=False, float_buffer=False)
+    img = bpy.data.images.new("_tmp_out", width=w, height=h, alpha=has_alpha, float_buffer=False)
     rgba = np.ascontiguousarray(np.flipud(np.clip(rgba, 0.0, 1.0)), dtype=np.float32)
     img.pixels.foreach_set(rgba.ravel())
     img.filepath_raw = path
     img.file_format = "PNG"
     img.save()
     bpy.data.images.remove(img)
+
+
+def _draw_capsule_field(gx, gy, ax, ay, bx, by, r0, r1):
+    """Vectorized soft SDF intensity (0..1) for a tapered organic filament segment a->b."""
+    abx = bx - ax
+    aby = by - ay
+    ab2 = abx * abx + aby * aby + 1e-10
+    t = np.clip(((gx - ax) * abx + (gy - ay) * aby) / ab2, 0.0, 1.0)
+    px = ax + abx * t
+    py = ay + aby * t
+    rad = r0 * (1.0 - t) + r1 * t
+    d = np.sqrt((gx - px) ** 2 + (gy - py) ** 2)
+    # smooth rounded profile: 1 at centerline, 0 outside rad
+    return np.clip(1.0 - d / np.maximum(rad, 1e-4), 0.0, 1.0), t
+
+
+def generate_alpha_algae_textures():
+    """Generates crisp RGBA alpha-cutout feathery marine algae & filamentous rock turf PBR sets."""
+    R = TEX_RES
+    y, x = np.mgrid[0:R, 0:R]
+    gx = x / float(R - 1)
+    gy = 1.0 - (y / float(R - 1))   # 0 at bottom (root attached to rock), 1 at top (swaying tips!)
+
+    # --- 11. ALGAE_FROND (Photo 3: lush feathery branching emerald marine seaweed spray!)
+    rng = np.random.default_rng(1401)
+    height = np.zeros((R, R), dtype=np.float32)
+    tip_map = np.zeros((R, R), dtype=np.float32)
+
+    def add_seg(ax, ay, bx, by, r0, r1, t_start, t_end):
+        nonlocal height, tip_map
+        # fast bounding-box slice so drawing 400+ feathery branchlets runs in <0.4s!
+        pad = max(r0, r1) + 0.004
+        x0 = max(0, int((min(ax, bx) - pad) * R))
+        x1 = min(R, int((max(ax, bx) + pad) * R) + 2)
+        y0 = max(0, int((1.0 - max(ay, by) - pad) * R))
+        y1 = min(R, int((1.0 - min(ay, by) + pad) * R) + 2)
+        if x1 <= x0 or y1 <= y0:
+            return
+        sx = gx[y0:y1, x0:x1]
+        sy = gy[y0:y1, x0:x1]
+        cov, lt = _draw_capsule_field(sx, sy, ax, ay, bx, by, r0, r1)
+        m = cov > height[y0:y1, x0:x1]
+        height[y0:y1, x0:x1] = np.where(m, cov, height[y0:y1, x0:x1])
+        t_val = t_start * (1.0 - lt) + t_end * lt
+        tip_map[y0:y1, x0:x1] = np.where(m, t_val, tip_map[y0:y1, x0:x1])
+
+    # 7 arching primary branching seaweed plumes radiating from holdfast (0.5, 0.0)
+    # Soft organic S-curves + dense fine feathery pinnate branchlets (user Photo 3!)
+    stems = [
+        (0.02, 0.92, 0.16),
+        (-0.22, 0.86, -0.22), (0.24, 0.85, 0.24),
+        (-0.46, 0.76, -0.26), (0.48, 0.74, 0.28),
+        (-0.68, 0.60, -0.20), (0.70, 0.58, 0.22),
+    ]
+    for s_ang, s_len, curve in stems:
+        n_steps = 30
+        pts = [(0.50 + math.sin(s_ang) * 0.03, 0.0)]
+        for k in range(1, n_steps + 1):
+            t = k / float(n_steps)
+            ang = s_ang + curve * (t ** 1.2) + 0.12 * math.sin(t * 6.5 + s_ang * 4.0)
+            px = pts[-1][0] + math.sin(ang) * (s_len / n_steps)
+            py = pts[-1][1] + math.cos(ang) * (s_len / n_steps)
+            pts.append((px, py))
+            add_seg(pts[-2][0], pts[-2][1], px, py, 0.009 * (1.0 - 0.55 * t), 0.008 * (1.0 - 0.55 * t), t * 0.75, t * 0.85)
+            if k >= 2:
+                env = math.sin(min(1.0, t * 1.04) * math.pi) ** 0.55
+                for side in (-1.0, 1.0):
+                    la = ang + side * rng.uniform(0.42, 0.78)
+                    ll = (0.044 + 0.092 * env) * rng.uniform(0.75, 1.15)
+                    p0x, p0y = px, py
+                    # 3-step curved delicate feathery pinna (soft liquid bend, no rigid sticks!)
+                    for pk in range(3):
+                        pt0 = pk / 3.0
+                        pt1 = (pk + 1) / 3.0
+                        la_k = la - side * (0.28 * pt1) + 0.08 * math.sin(t * 14.0 + pk)
+                        nx = p0x + math.sin(la_k) * (ll / 3.0)
+                        ny = p0y + math.cos(la_k) * (ll / 3.0)
+                        rr0 = (0.0072 * (0.6 + 0.4 * env)) * (1.0 - 0.55 * pt0)
+                        rr1 = (0.0072 * (0.6 + 0.4 * env)) * (1.0 - 0.62 * pt1)
+                        add_seg(p0x, p0y, nx, ny, rr0, rr1, min(1.0, t + 0.08 * pt0), min(1.0, t + 0.22 * pt1))
+                        if pk == 1 and ll > 0.075:
+                            for sub_side in (-1.0, 1.0):
+                                sa = la_k + sub_side * 0.48
+                                sl = ll * 0.34
+                                add_seg(nx, ny, nx + math.sin(sa) * sl, ny + math.cos(sa) * sl, 0.0046, 0.0024, min(1.0, t + 0.14), min(1.0, t + 0.26))
+                        p0x, p0y = nx, ny
+
+    nf = tile_fbm(R, 14, 3, seed=1411)
+    alpha_f = np.clip((height - 0.12) / 0.30, 0.0, 1.0)
+    t_pad = np.where(height > 0.02, tip_map, gy)
+    c_root = np.array([0.16, 0.34, 0.12])
+    c_mid = np.array([0.36, 0.68, 0.22])
+    c_tip = np.array([0.66, 0.90, 0.38])
+    t1 = np.clip(t_pad * 1.6, 0.0, 1.0)[..., None]
+    t2 = np.clip((t_pad - 0.52) / 0.48, 0.0, 1.0)[..., None]
+    rgb_f = c_root[None, None, :] * (1.0 - t1) + c_mid[None, None, :] * t1
+    rgb_f = rgb_f * (1.0 - t2) + c_tip[None, None, :] * t2
+    rgb_f *= (0.86 + 0.26 * nf[..., None]) * (0.82 + 0.22 * np.clip(height, 0.0, 1.0)[..., None])
+    ao_f = np.clip(0.38 + 0.62 * np.power(t_pad, 0.65), 0.25, 1.0)
+    rough_f = 0.36 + 0.22 * (1.0 - np.clip(height, 0.0, 1.0))
+    save_png(os.path.join(TEX_OUT, "algae_frond_albedo.png"), np.concatenate([np.clip(rgb_f, 0.0, 1.0), alpha_f[..., None]], axis=-1))
+    save_png(os.path.join(TEX_OUT, "algae_frond_normal.png"), height_to_normal(height, 6.5))
+    save_png(os.path.join(TEX_OUT, "algae_frond_rough_ao.png"), np.stack([rough_f, ao_f, np.zeros_like(rough_f)], axis=-1))
+    print("  baked PBR set: algae_frond (RGBA)")
+
+    # --- 12. ALGAE_TURF (Photos 2 & 4: dense soft wavy filamentous Ulva & feathery rock turf!)
+    rng2 = np.random.default_rng(1507)
+    ht = np.zeros((R, R), dtype=np.float32)
+    tt = np.zeros((R, R), dtype=np.float32)
+    hue_var = np.full((R, R), 0.5, dtype=np.float32)
+
+    def add_turf_seg(ax, ay, bx, by, r0, r1, t_start, t_end, hv):
+        nonlocal ht, tt, hue_var
+        pad = max(r0, r1) + 0.004
+        x0 = max(0, int((min(ax, bx) - pad) * R))
+        x1 = min(R, int((max(ax, bx) + pad) * R) + 2)
+        y0 = max(0, int((1.0 - max(ay, by) - pad) * R))
+        y1 = min(R, int((1.0 - min(ay, by) + pad) * R) + 2)
+        if x1 <= x0 or y1 <= y0:
+            return
+        sx = gx[y0:y1, x0:x1]
+        sy = gy[y0:y1, x0:x1]
+        cov, lt = _draw_capsule_field(sx, sy, ax, ay, bx, by, r0, r1)
+        m = cov > ht[y0:y1, x0:x1]
+        ht[y0:y1, x0:x1] = np.where(m, cov, ht[y0:y1, x0:x1])
+        t_val = t_start * (1.0 - lt) + t_end * lt
+        tt[y0:y1, x0:x1] = np.where(m, t_val, tt[y0:y1, x0:x1])
+        hue_var[y0:y1, x0:x1] = np.where(m, hv, hue_var[y0:y1, x0:x1])
+
+    # 95 soft flowing curved sea-lettuce (Ulva) ribbons & bushy feathery filaments (Photos 2 & 4!)
+    for bi in range(95):
+        bx0 = 0.04 + (bi / 94.0) * 0.92 + rng2.uniform(-0.014, 0.014)
+        b_len = rng2.uniform(0.30, 0.78) * (0.76 + 0.24 * math.sin(bx0 * math.pi))
+        lean = rng2.uniform(-0.42, 0.42)
+        wiggle = rng2.uniform(0.18, 0.42)
+        ph = rng2.uniform(0, math.tau)
+        hv = rng2.uniform(0.0, 1.0)
+        is_ulva = (bi % 3 == 0)
+        r_base = rng2.uniform(0.018, 0.030) if is_ulva else rng2.uniform(0.007, 0.012)
+        n_seg = 14
+        px, py = bx0, 0.0
+        for k in range(1, n_seg + 1):
+            t0 = (k - 1) / float(n_seg)
+            t1 = k / float(n_seg)
+            ang = lean * (0.35 + 0.95 * t1) + math.sin(t1 * 5.2 + ph) * wiggle
+            nx = px + math.sin(ang) * (b_len / n_seg)
+            ny = py + math.cos(ang) * (b_len / n_seg)
+            # ruffled Ulva ribbon swells gently in mid-blade then rounds off softly at tip
+            if is_ulva:
+                env0 = 0.55 + 0.60 * math.sin(t0 * math.pi)
+                env1 = 0.55 + 0.60 * math.sin(t1 * math.pi)
+            else:
+                env0 = 1.0 - 0.58 * t0
+                env1 = 1.0 - 0.65 * t1
+            add_turf_seg(px, py, nx, ny, r_base * env0, r_base * env1, t0, t1, hv)
+            # bushy feathery micro-tufts along filamentous strands
+            if (not is_ulva) and k >= 4 and (k % 2 == 0):
+                for side in (-1.0, 1.0):
+                    sa = ang + side * rng2.uniform(0.38, 0.72)
+                    sl = b_len * rng2.uniform(0.12, 0.22) * (1.1 - 0.5 * t1)
+                    add_turf_seg(nx, ny, nx + math.sin(sa) * sl, ny + math.cos(sa) * sl, r_base * 0.62, r_base * 0.28, t1, min(1.0, t1 + 0.16), hv)
+            px, py = nx, ny
+
+    nt = tile_fbm(R, 18, 3, seed=1523)
+    root_mat = np.clip((0.18 - gy) / 0.12, 0.0, 1.0) * (0.55 + 0.45 * nt)
+    h_tot = np.maximum(ht, root_mat * 0.75)
+    alpha_t = np.clip((h_tot - 0.12) / 0.28, 0.0, 1.0)
+    t_pad2 = np.where(ht > 0.02, tt, gy)
+    c_em0 = np.array([0.12, 0.28, 0.08])
+    c_em1 = np.array([0.40, 0.70, 0.18])
+    c_ol0 = np.array([0.24, 0.24, 0.08])
+    c_ol1 = np.array([0.58, 0.54, 0.18])
+    g_em = c_em0[None, None, :] * (1.0 - t_pad2[..., None]) + c_em1[None, None, :] * t_pad2[..., None]
+    g_ol = c_ol0[None, None, :] * (1.0 - t_pad2[..., None]) + c_ol1[None, None, :] * t_pad2[..., None]
+    mix_ol = np.clip((hue_var - 0.52) / 0.48, 0.0, 1.0)[..., None] * 0.68
+    rgb_t = (g_em * (1.0 - mix_ol) + g_ol * mix_ol) * (0.84 + 0.28 * nt[..., None])
+    ao_t = np.clip(0.32 + 0.68 * np.power(t_pad2, 0.6), 0.22, 1.0)
+    rough_t = 0.44 + 0.26 * (1.0 - np.clip(h_tot, 0.0, 1.0))
+    save_png(os.path.join(TEX_OUT, "algae_turf_albedo.png"), np.concatenate([np.clip(rgb_t, 0.0, 1.0), alpha_t[..., None]], axis=-1))
+    save_png(os.path.join(TEX_OUT, "algae_turf_normal.png"), height_to_normal(h_tot, 6.0))
+    save_png(os.path.join(TEX_OUT, "algae_turf_rough_ao.png"), np.stack([rough_t, ao_t, np.zeros_like(rough_t)], axis=-1))
+    print("  baked PBR set: algae_turf (RGBA)")
 
 
 def save_pbr_set(name, albedo, height, rough, ao, nrm_strength=5.0, em_mask=None):
@@ -1293,14 +1476,104 @@ def build_urchin_cluster(variant):
     finish_and_export(ob, me, bm, f"urchin_cluster_{variant}.glb")
 
 
+# ------------------------------------------------------------------------------
+# 14. FEATHERY SWAYING GREEN MARINE ALGAE BUSH (Photo 3: Caulerpa / Bryopsis!)
+# ------------------------------------------------------------------------------
+def add_curved_algae_card(bm, uv1, uv2, col, base, dir_xy, length, width, arch_start, arch_end, twist, base_col, tip_col, segs=4):
+    """Multi-segment curved 3D frond card for alpha-cutout feathery marine algae.
+    UV.y = 0 at rock root -> 1 at swaying feathery tip (glTF maps to bottom->top of PNG).
+    UV2.x = flexibility (0 at root -> 1 at tips) so flora.gdshader waves the plume smoothly!
+    """
+    dir_xy = Vector((dir_xy.x, dir_xy.y, 0.0)).normalized()
+    side0 = Vector((-dir_xy.y, dir_xy.x, 0.0))
+    rings = []
+    p = base.copy()
+    for k in range(segs + 1):
+        t = k / float(segs)
+        ang = arch_start * (1.0 - t) + arch_end * t
+        d = dir_xy * math.cos(ang) + Vector((0.0, 0.0, math.sin(ang)))
+        if k > 0:
+            p = p + d * (length / segs)
+        nrm = side0.cross(d).normalized()
+        # gentle twist & cross-camber so every frond looks deeply 3D from any viewing angle
+        tw = twist * t
+        side = (side0 * math.cos(tw) + nrm * math.sin(tw)).normalized()
+        up_n = side.cross(d).normalized()
+        w = width * (0.48 + 0.52 * math.sin(min(1.0, t * 0.92 + 0.10) * math.pi * 0.78))
+        flex = t ** 1.25
+        c = tuple(base_col[i] * (1.0 - t) + tip_col[i] * t for i in range(4))
+        camber = up_n * (w * 0.14)
+        rings.append([
+            (p - side * w,          (0.0, t), (flex, t), c),
+            (p + camber,            (0.5, t), (flex * 0.85, t), c),
+            (p + side * w,          (1.0, t), (flex, t), c),
+        ])
+    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
+
+
+def build_feathery_algae(variant):
+    """Lush 3D swaying feathery emerald seaweed bush (inspired by user Photo 3!)."""
+    rng = np.random.default_rng(14000 + variant * 73)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"feathery_algae_{variant}")
+    n_fronds = 16 if variant == 0 else 20
+    for i in range(n_fronds):
+        ring_idx = 0 if i < 6 else 1
+        a = (i / float(n_fronds)) * math.tau + rng.uniform(-0.28, 0.28)
+        r = rng.uniform(0.02, 0.12) if ring_idx == 0 else rng.uniform(0.10, 0.30)
+        base = Vector((math.cos(a) * r, math.sin(a) * r, -0.06))
+        out = Vector((math.cos(a + rng.uniform(-0.35, 0.35)), math.sin(a + rng.uniform(-0.35, 0.35)), 0.0))
+        L = rng.uniform(0.75, 1.35) if ring_idx == 0 else rng.uniform(0.55, 1.05)
+        W = rng.uniform(0.30, 0.48)
+        a_start = rng.uniform(0.95, 1.35) if ring_idx == 0 else rng.uniform(0.45, 0.95)
+        a_end = rng.uniform(0.10, 0.55) if ring_idx == 0 else rng.uniform(-0.18, 0.28)
+        tw = rng.uniform(-0.55, 0.55)
+        sh = rng.uniform(0.82, 1.0)
+        b_col = (0.58 * sh, 0.64 * sh, 0.52 * sh, 0.0)
+        t_col = (0.98 * sh, 1.00 * sh, 0.88 * sh, 0.0)
+        add_curved_algae_card(bm, uv1, uv2, col, base, out, L, W, a_start, a_end, tw, b_col, t_col, segs=4)
+    finish_and_export(ob, me, bm, f"feathery_algae_{variant}.glb")
+
+
+# ------------------------------------------------------------------------------
+# 15. ROCK-HUGGING SWAYING FUZZY ALGAE TURF CARPET (Photos 2 & 4!)
+# ------------------------------------------------------------------------------
+def build_rock_algae_turf(variant):
+    """Broad, low-profile 3D swaying filamentous marine algae carpet designed to
+    drape directly across curved volcanic boulders & reef slabs (Photos 2 & 4!).
+    """
+    rng = np.random.default_rng(15000 + variant * 67)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"rock_algae_turf_{variant}")
+    n_tufts = 26 if variant == 0 else 32
+    spread_r = 1.05 if variant == 0 else 1.25
+    for i in range(n_tufts):
+        a = (i / float(n_tufts)) * math.tau * 2.3 + rng.uniform(-0.35, 0.35)
+        r = math.sqrt((i + 0.5) / float(n_tufts)) * spread_r
+        # Slight downward dome skirt so outer tufts hug rounded boulders without floating!
+        z_drop = -0.20 * ((r / spread_r) ** 1.7) - 0.05
+        base = Vector((math.cos(a) * r, math.sin(a) * r, z_drop))
+        # Orient tufts organically around the dome with slight outward flow
+        fdir = Vector((math.cos(a + rng.uniform(-0.9, 0.9)), math.sin(a + rng.uniform(-0.9, 0.9)), 0.0))
+        L = rng.uniform(0.32, 0.56) * (1.08 - 0.25 * (r / spread_r))
+        W = rng.uniform(0.32, 0.52)
+        a_start = rng.uniform(1.05, 1.42)
+        a_end = rng.uniform(0.35, 0.85)
+        tw = rng.uniform(-0.45, 0.45)
+        sh = rng.uniform(0.78, 1.0)
+        b_col = (0.54 * sh, 0.60 * sh, 0.48 * sh, 0.0)
+        t_col = (0.98 * sh, 1.00 * sh, 0.88 * sh, 0.0)
+        add_curved_algae_card(bm, uv1, uv2, col, base, fdir, L, W, a_start, a_end, tw, b_col, t_col, segs=3)
+    finish_and_export(ob, me, bm, f"rock_algae_turf_{variant}.glb")
+
+
 # ==============================================================================
 # MAIN
 # ==============================================================================
 
 if __name__ == "__main__":
-    print("[make_reef] 1/2 generating seamless PBR textures...")
+    print("[make_reef] 1/2 generating seamless PBR & RGBA alpha-algae textures...")
     reset_scene()
     generate_textures()
+    generate_alpha_algae_textures()
 
     print("[make_reef] 2/2 sculpting and exporting reef meshes...")
     for v in (0, 1):
@@ -1317,5 +1590,7 @@ if __name__ == "__main__":
         reset_scene(); build_reef_mound(v)
         reset_scene(); build_bush_coral(v)
         reset_scene(); build_urchin_cluster(v)
+        reset_scene(); build_feathery_algae(v)
+        reset_scene(); build_rock_algae_turf(v)
 
     print("[make_reef] DONE ->", TEX_OUT, "and", MESH_OUT)

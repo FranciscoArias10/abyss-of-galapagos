@@ -157,9 +157,11 @@ nada.
 
 ### Shaders (`shaders/`)
 `water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
-Snell), `seafloor` (arena + cáusticas), `rock` (basalto triplanar), `flora`,
-`creature` (patrones de fauna y ondulación al nadar), `character`,
-`neoprene` (reloj/guantes), `sky`, `ui_blur`. Uniformes globales en
+Snell), `seafloor` (arena + musgo marino + cáusticas), `rock` (basalto y musgo
+triplanar sin estiramiento), `flora` (corales/kelp opacos con Early-Z),
+`algae_cutout` (algas plumosas y césped marino 3D recortados por alfa que
+ondean con la corriente), `creature` (patrones de fauna y ondulación al nadar),
+`character`, `neoprene` (reloj/guantes), `sky`, `ui_blur`. Uniformes globales en
 `project.godot` → `[shader_globals]` (texturas del fondo, posición del
 jugador, corriente...).
 
@@ -193,8 +195,8 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   archivo, si es bucle), volver a ejecutar, y si es bucle añadirla a
   `DiverCharacter.LOOPS`. Después usarla en `DiverBody._process`.
 - `make_seafloor.py`: texturas base de arena (~170k granos renderizados) → `assets/textures/seafloor/sand_*.png`.
-- `make_reef_rocks.py`: esculpe 12 formaciones volcánicas cerradas/manifold (bloques volcánicos grandes `volcanic_boulder_0..3`, terrazas estratificadas de basalto `reef_ledge_0..2`, pináculos/bommies `reef_pinnacle_0..1`, losas de arrecife `reef_slab_0..1` y el arco marino volcánico continuo `sea_arch`) → `assets/reef/*.glb`, y genera las texturas PBR de basalto fracturado (`rock_*.png`) y musgo marino verde de Galápagos (`moss_*.png`) → `assets/textures/seafloor/`.
-- `make_reef.py`: esculpe 26 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, almejas gigantes acanaladas con manto azul `giant_clam`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp y anémonas) → `assets/reef/*.glb` y 10 sets PBR → `assets/textures/reef/`.
+- `make_reef_rocks.py`: esculpe 12 formaciones volcánicas cerradas/manifold erosionadas y redondeadas por el océano (bloques volcánicos `volcanic_boulder_0..3`, terrazas suaves `reef_ledge_0..2`, pináculos/bommies `reef_pinnacle_0..1`, losas `reef_slab_0..1` y el arco marino volcánico continuo `sea_arch`) → `assets/reef/*.glb`, y genera las texturas PBR de basalto fracturado (`rock_*.png`) y musgo marino verde de Galápagos (`moss_*.png`) → `assets/textures/seafloor/`.
+- `make_reef.py`: esculpe 30 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, almejas gigantes acanaladas con manto azul `giant_clam`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp, anémonas, **algas plumosas 3D `feathery_algae_0..1` y césped marino de roca `rock_algae_turf_0..1`** montados sobre los vértices exactos de las rocas) → `assets/reef/*.glb` y 12 sets PBR (incluidos mapas RGBA con alfa para frondas de algas) → `assets/textures/reef/`.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - Trucos: usar rutas absolutas (`os.path.abspath`) para las salidas; el

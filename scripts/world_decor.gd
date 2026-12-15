@@ -98,7 +98,7 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 	var rp := func() -> Vector2: return o + Vector2(rng.randf() * size, rng.randf() * size)
 	var m := _chunk_meshes()
 	# 1. Massive mossy volcanic boulders & multi-boulder reef clusters (GPU-instanced per chunk!)
-	var reef_rocks: Array = []   # [Vector3 pos, float radius, float top_h, bool is_pinnacle]
+	var reef_rocks: Array = []   # [Vector3 pos, float radius, float top_h, bool is_pinnacle, String mesh_id, Transform3D xform]
 	var rock_buckets := {}       # mesh_id -> Array[Transform3D]
 	var add_rock := func(mid: String, pos: Vector3, basis: Basis, convex := true) -> void:
 		var mesh: Mesh = m[mid]
@@ -123,10 +123,11 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 		var rpos := Vector3(p.x, h - 0.15, p.y)
 		var rad := 2.85 * s
 		var top_h := 2.6 * sy
-		add_rock.call("boulder_%d" % v, rpos, b, true)
+		var mid := "boulder_%d" % v
+		add_rock.call(mid, rpos, b, true)
 		add_obstacle(p.x, p.y, rad * 0.92)
 		if h < -1.8 and h > -68.0:
-			reef_rocks.append([rpos, rad, top_h, false])
+			reef_rocks.append([rpos, rad, top_h, false, mid, Transform3D(b, rpos)])
 			# Cluster 1-2 companion mossy rocks beside big boulders to form cohesive reef walls & crevices
 			if s > 1.15:
 				for _sub in rng.randi_range(1, 2):
@@ -142,9 +143,10 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 							ssy = minf(ssy, maxf(0.4, (-sh - 1.0) / 3.0))
 						var sb := Basis.from_euler(Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))).scaled(Vector3(ss, ssy, ss))
 						var srpos := Vector3(sx, sh - 0.15, sz)
-						add_rock.call("boulder_%d" % (rng.randi() % 4), srpos, sb, true)
+						var smid := "boulder_%d" % (rng.randi() % 4)
+						add_rock.call(smid, srpos, sb, true)
 						add_obstacle(sx, sz, 2.6 * ss * 0.85)
-						reef_rocks.append([srpos, 2.6 * ss, 2.3 * ssy, false])
+						reef_rocks.append([srpos, 2.6 * ss, 2.3 * ssy, false, smid, Transform3D(sb, srpos)])
 
 	# 2. Broad low-profile mossy reef pavement slabs (breaks up bare sand into living reef terrain!)
 	for i in _count(rng, 125):
@@ -160,11 +162,12 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 		var nrm := Terrain.normal_at(p.x, p.y)
 		var b := _aligned_basis(nrm, rng.randf() * TAU, Vector3(s, sy, s), 0.75)
 		var spos := Vector3(p.x, h - 0.25, p.y)
-		add_rock.call("slab_%d" % v, spos, b, true)
+		var mid := "slab_%d" % v
+		add_rock.call(mid, spos, b, true)
 		add_obstacle(p.x, p.y, 3.8 * s)
-		reef_rocks.append([spos, 4.4 * s, 1.45 * sy, false])
+		reef_rocks.append([spos, 4.4 * s, 1.45 * sy, false, mid, Transform3D(b, spos)])
 
-	# 3. Massive stratified volcanic reef ledges & towering coral pinnacles / bommies
+	# 3. Massive rounded volcanic reef outcrops & towering coral pinnacles / bommies
 	#    (REPLACES the old broken hollow hexagonal basalt_columns completely!)
 	for i in _count(rng, 70):
 		var p: Vector2 = rp.call()
@@ -180,9 +183,10 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 			var s := minf(rng.randf_range(0.85, 1.45), max_s)
 			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s))
 			var ppos := Vector3(p.x, h - 0.2, p.y)
-			add_rock.call("pinnacle_%d" % v, ppos, b, true)
+			var mid := "pinnacle_%d" % v
+			add_rock.call(mid, ppos, b, true)
 			add_obstacle(p.x, p.y, 3.8 * s)
-			reef_rocks.append([ppos, 4.0 * s, 7.2 * s, true])
+			reef_rocks.append([ppos, 4.0 * s, 7.2 * s, true, mid, Transform3D(b, ppos)])
 		else:
 			var v := rng.randi() % 3
 			var max_sy := clampf((-h - 1.8) / 4.8, 0.55, 1.45)
@@ -190,9 +194,10 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 			var sy := minf(s * rng.randf_range(0.82, 1.15), max_sy)
 			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, sy, s))
 			var lpos := Vector3(p.x, h - 0.25, p.y)
-			add_rock.call("ledge_%d" % v, lpos, b, true)
+			var mid := "ledge_%d" % v
+			add_rock.call(mid, lpos, b, true)
 			add_obstacle(p.x, p.y, 4.6 * s)
-			reef_rocks.append([lpos, 4.8 * s, 3.8 * sy, false])
+			reef_rocks.append([lpos, 4.8 * s, 3.8 * sy, false, mid, Transform3D(b, lpos)])
 
 	# Emit GPU-instanced MultiMeshes for all geology in this chunk (huge draw-call savings!)
 	for mid: String in rock_buckets:
@@ -260,6 +265,33 @@ static func _emit_multimesh(parent: Node3D, mesh: Mesh, mat: Material, list: Arr
 
 static var _meshes := {}
 static var _shapes := {}
+static var _rock_anchors := {}   # mesh_id -> {"top": Array[[pos, nrm]], "side": Array[[pos, nrm]]}
+
+
+## Extracts exact local-space surface vertex anchors (top crowns + side flanks)
+## from a rock mesh so 3D swaying algae always root flush on the rock skin!
+static func _extract_rock_anchors(mesh: Mesh) -> Dictionary:
+	var tops: Array = []
+	var sides: Array = []
+	if mesh == null or mesh.get_surface_count() == 0:
+		return {"top": tops, "side": sides}
+	var arr := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var nrms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	if verts.is_empty() or nrms.size() != verts.size():
+		return {"top": tops, "side": sides}
+	var stride := maxi(1, verts.size() / 220)
+	for i in range(0, verts.size(), stride):
+		var v := verts[i]
+		var n := nrms[i].normalized()
+		if v.y < 0.15:
+			continue   # skip buried rock foot
+		if n.y >= 0.48:
+			tops.append([v, n])
+		elif n.y >= 0.04 and n.y < 0.58:
+			sides.append([v, n])
+	return {"top": tops, "side": sides}
+
 
 static func _chunk_meshes() -> Dictionary:
 	if not _meshes.is_empty():
@@ -270,26 +302,31 @@ static func _chunk_meshes() -> Dictionary:
 		_meshes["boulder_%d" % v] = bm
 		if bm != null:
 			_shapes[[bm.get_instance_id(), true]] = bm.create_convex_shape(true, true)
+			_rock_anchors["boulder_%d" % v] = _extract_rock_anchors(bm)
 	for v in 3:
 		var lm := AssetFactory.reef_rock_mesh("reef_ledge_%d" % v, "mossy_ledge")
 		_meshes["ledge_%d" % v] = lm
 		if lm != null:
 			_shapes[[lm.get_instance_id(), true]] = lm.create_convex_shape(true, true)
+			_rock_anchors["ledge_%d" % v] = _extract_rock_anchors(lm)
 	for v in 2:
 		var pm := AssetFactory.reef_rock_mesh("reef_pinnacle_%d" % v, "mossy_ledge")
 		_meshes["pinnacle_%d" % v] = pm
 		if pm != null:
 			_shapes[[pm.get_instance_id(), true]] = pm.create_convex_shape(true, true)
+			_rock_anchors["pinnacle_%d" % v] = _extract_rock_anchors(pm)
 		var sm := AssetFactory.reef_rock_mesh("reef_slab_%d" % v, "mossy_rock")
 		_meshes["slab_%d" % v] = sm
 		if sm != null:
 			_shapes[[sm.get_instance_id(), true]] = sm.create_convex_shape(true, true)
+			_rock_anchors["slab_%d" % v] = _extract_rock_anchors(sm)
 
-	# Sculpted PBR reef coral, sponge, clam, urchin & flora assets (tools/blender/make_reef.py)
+	# Sculpted PBR reef coral, sponge, clam, urchin & swaying algae assets (tools/blender/make_reef.py)
 	for base_id in [
 		"brain_coral", "table_coral", "branch_coral", "sponge", "sea_fan",
 		"sea_grass", "kelp", "anemone", "honeycomb_coral", "giant_clam",
-		"reef_mound", "bush_coral", "urchin_cluster"
+		"reef_mound", "bush_coral", "urchin_cluster",
+		"feathery_algae", "rock_algae_turf"
 	]:
 		for v in 2:
 			var id := "%s_%d" % [base_id, v]
@@ -327,7 +364,11 @@ static func _chunk_meshes() -> Dictionary:
 		"fan_purple": AssetFactory.reef_material("gorgonian", Color(0.58, 0.20, 0.62), Color(0.76, 0.24, 0.42), 0.26, 0.35, 0.68, 0.45, 0.95, 1.5),
 		# Galápagos black long-spined sea urchins (Diadema mexicanum)
 		"urchin_black": AssetFactory.reef_material("gorgonian", Color(0.10, 0.09, 0.13), Color(0.16, 0.11, 0.18), 0.04, 0.06, 0.48, 0.0, 0.7, 2.0, Color(0, 0, 0), 0.0, false, 0.35),
-		# Seagrass & lush emerald-green Galápagos algal turf carpets (Photos 7 & 8 + Subnautica!)
+		# Seagrass & lush 3D swaying feathery Galápagos marine algae (Photos 2, 3 & 4!)
+		# Grounded deep olive-emerald & sea-green palette (natural under sunlit blue-teal water, never neon!)
+		"algae_feathery": AssetFactory.reef_material("algae_frond", Color(0.46, 0.70, 0.34), Color(0.36, 0.58, 0.38), 0.65, 1.35, 0.48, 0.46, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.28, false, 0.36),
+		"algae_turf_green": AssetFactory.reef_material("algae_turf", Color(0.44, 0.66, 0.32), Color(0.35, 0.56, 0.30), 0.50, 1.15, 0.52, 0.38, 0.70, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.36),
+		"algae_turf_olive": AssetFactory.reef_material("algae_turf", Color(0.64, 0.62, 0.30), Color(0.46, 0.56, 0.28), 0.52, 1.18, 0.52, 0.38, 0.70, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.36),
 		"grass_emerald": AssetFactory.reef_material("kelp", Color(0.28, 0.64, 0.20), Color(0.46, 0.68, 0.22), 0.45, 0.95, 0.44, 0.80, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
 		"grass_gold": AssetFactory.reef_material("kelp", Color(0.86, 0.70, 0.24), Color(0.48, 0.66, 0.22), 0.45, 0.95, 0.42, 0.85, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
 		# Multi-stipe underwater kelp forest clumps: warm olive-amber translucent blades + subtle golden bladders
@@ -363,6 +404,8 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 		var rrad: float = entry[1]
 		var rsy: float = entry[2]
 		var is_pinnacle: bool = entry[3]
+		var rock_mid: String = entry[4]
+		var rock_xf: Transform3D = entry[5]
 		var depth := -rpos.y
 		var shallow := depth < 30.0
 
@@ -492,6 +535,40 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 				var s := rng.randf_range(0.85, 1.35)
 				add_inst.call("urchin_cluster_%d|urchin_black" % (rng.randi() % 2), Transform3D(_aligned_basis(Terrain.normal_at(px, pz), rng.randf() * TAU, Vector3.ONE * s, 0.72), Vector3(px, gh - 0.03, pz)))
 
+		# REAL 3D SWAYING MARINE ALGAE MOUNTED DIRECTLY ON EXACT ROCK SKIN VERTICES (Photos 2, 3 & 4!)
+		# Uses pre-extracted local surface vertices so every tuft & plume sits flush on the stone!
+		if shallow and _rock_anchors.has(rock_mid):
+			var anc: Dictionary = _rock_anchors[rock_mid]
+			var top_pts: Array = anc["top"]
+			var side_pts: Array = anc["side"]
+			var nrm_basis := rock_xf.basis.inverse().transposed()
+			# Fuzzy Ulva & olive filamentous algae turf carpeting the exact rounded boulder tops (Photos 2 & 4!)
+			if not top_pts.is_empty():
+				var n_turf := rng.randi_range(5, 8) if rrad > 3.2 else rng.randi_range(3, 5)
+				for _tf in n_turf:
+					var pick: Array = top_pts[rng.randi() % top_pts.size()]
+					var wpos: Vector3 = rock_xf * (pick[0] as Vector3)
+					var wnrm: Vector3 = (nrm_basis * (pick[1] as Vector3)).normalized()
+					if wpos.y > -0.9 or wnrm.y < 0.25:
+						continue
+					var s := rng.randf_range(0.95, 1.55) * clampf(rrad * 0.28, 0.75, 1.38)
+					var tv := rng.randi() % 2
+					var tmat := "algae_turf_green" if tv == 0 else "algae_turf_olive"
+					add_inst.call("rock_algae_turf_%d|%s" % [tv, tmat], Transform3D(_aligned_basis(wnrm, rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.9, 1.35), s), 0.90), wpos - wnrm * 0.04))
+
+			# Feathery branching emerald seaweed plumes billowing out from rock sides & crevices (Photo 3!)
+			if not side_pts.is_empty():
+				var n_feath := rng.randi_range(4, 6) if rrad > 3.0 else rng.randi_range(2, 4)
+				for _fe in n_feath:
+					var pick: Array = side_pts[rng.randi() % side_pts.size()]
+					var wpos: Vector3 = rock_xf * (pick[0] as Vector3)
+					var wnrm: Vector3 = (nrm_basis * (pick[1] as Vector3)).normalized()
+					if wpos.y > -1.0 or wpos.y < Terrain.height_at(wpos.x, wpos.z) - 0.1:
+						continue
+					var s := rng.randf_range(0.95, 1.60)
+					var fv := rng.randi() % 2
+					add_inst.call("feathery_algae_%d|algae_feathery" % fv, Transform3D(_aligned_basis(wnrm, rng.randf() * TAU, Vector3.ONE * s, 0.72), wpos - wnrm * 0.05))
+
 		# Lush emerald-green & golden seagrass skirt hugging shallow mossy rocks + sun-anemone accents
 		if shallow:
 			var n_grass := rng.randi_range(6, 11)
@@ -546,7 +623,14 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 				continue
 			var nrm := Terrain.normal_at(gx, gz)
 			var s := rng.randf_range(0.95, 1.75) * (1.1 - d * 0.11)
-			var k := "sea_grass_%d|%s" % [rng.randi() % 2, mat_id]
+			var k: String
+			if rng.randf() < 0.32:
+				k = "feathery_algae_%d|algae_feathery" % (rng.randi() % 2)
+			elif rng.randf() < 0.45:
+				var tv := rng.randi() % 2
+				k = "rock_algae_turf_%d|%s" % [tv, "algae_turf_green" if tv == 0 else "algae_turf_olive"]
+			else:
+				k = "sea_grass_%d|%s" % [rng.randi() % 2, mat_id]
 			add_inst.call(k, Transform3D(_aligned_basis(nrm, rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.8, 1.25), s), 0.72), Vector3(gx, gh - 0.06, gz)))
 		# Sun-anemones, honeycomb domes, Pavona mounds & giant clams nestled in the seagrass gardens
 		for _an in rng.randi_range(1, 2):
@@ -654,10 +738,11 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 		var mesh_id := parts[0]
 		var mat_id := parts[1]
 		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("giant_clam") or mesh_id.begins_with("anemone_")
-		var is_grass := mesh_id.begins_with("sea_grass")
+		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("feathery_algae")
+		var is_grass := mesh_id.begins_with("sea_grass") or is_algae_cutout
 		var is_low_coral := mesh_id.begins_with("honeycomb_") or mesh_id.begins_with("brain_") or mesh_id.begins_with("branch_")
 		var cast_sh := not (is_grass or is_micro or is_low_coral)
-		var vis := 52.0 if is_micro else (58.0 if is_grass else (74.0 if is_low_coral else (108.0 if mesh_id.begins_with("kelp") else 88.0)))
+		var vis := 50.0 if is_algae_cutout else (52.0 if is_micro else (64.0 if is_grass else (74.0 if is_low_coral else (108.0 if mesh_id.begins_with("kelp") else 88.0))))
 		_emit_multimesh(chunk, m.get(mesh_id), mats.get(mat_id), buckets[bkey], vis, cast_sh)
 
 
@@ -709,11 +794,11 @@ static func _arch(root: Node3D) -> void:
 	for side in [-1.0, 1.0]:
 		add_obstacle(base_p.x + side * 13.5, base_p.y, 6.2)
 	var arch_mesh := AssetFactory.reef_rock_mesh("sea_arch", "arch_rock")
+	var arch_sy := clampf((-h - 1.2) / 16.5, 0.65, 1.15) if h < -6.0 else 1.0
+	var arch_basis := Basis().scaled(Vector3(1.0, arch_sy, 1.0))
 	if arch_mesh != null:
-		# Keep the sculpted crown comfortably submerged if the seafloor is shallow
-		var arch_sy := clampf((-h - 1.2) / 16.5, 0.65, 1.15) if h < -6.0 else 1.0
-		_static_mesh(arch, arch_mesh, Vector3.ZERO, Basis().scaled(Vector3(1.0, arch_sy, 1.0)), false)
-	# Encrust the arch's massive volcanic buttresses with rich Galápagos corals
+		_static_mesh(arch, arch_mesh, Vector3.ZERO, arch_basis, false)
+	# Encrust the arch's massive volcanic buttresses & curved crown with corals + 3D swaying algae!
 	var m := _chunk_meshes()
 	var mats: Dictionary = m["mats"]
 	var rng := RandomNumberGenerator.new()
@@ -723,6 +808,29 @@ static func _arch(root: Node3D) -> void:
 		if not arch_buckets.has(bkey):
 			arch_buckets[bkey] = []
 		arch_buckets[bkey].append(xf)
+	if arch_mesh != null:
+		var arch_anc := _extract_rock_anchors(arch_mesh)
+		var arch_nb := arch_basis.inverse().transposed()
+		var atop: Array = arch_anc["top"]
+		var aside: Array = arch_anc["side"]
+		for _i in 28:
+			if atop.is_empty(): break
+			var pk: Array = atop[rng.randi() % atop.size()]
+			var lpos: Vector3 = arch_basis * (pk[0] as Vector3)
+			var lnrm: Vector3 = (arch_nb * (pk[1] as Vector3)).normalized()
+			if h - 0.5 + lpos.y > -1.0: continue
+			var tv := rng.randi() % 2
+			var s := rng.randf_range(1.2, 2.1)
+			add_a.call("rock_algae_turf_%d|%s" % [tv, "algae_turf_green" if tv == 0 else "algae_turf_olive"], Transform3D(_aligned_basis(lnrm, rng.randf() * TAU, Vector3.ONE * s, 0.85), lpos - lnrm * 0.05))
+		for _i in 22:
+			if aside.is_empty(): break
+			var pk: Array = aside[rng.randi() % aside.size()]
+			var lpos: Vector3 = arch_basis * (pk[0] as Vector3)
+			var lnrm: Vector3 = (arch_nb * (pk[1] as Vector3)).normalized()
+			# Focus feathery seaweed plumes on sunlit upper crown & shoulders (avoid isolated vertical dots)
+			if h - 0.5 + lpos.y > -1.2 or lnrm.y < 0.16: continue
+			var s := rng.randf_range(1.0, 1.8)
+			add_a.call("feathery_algae_%d|algae_feathery" % (rng.randi() % 2), Transform3D(_aligned_basis(lnrm, rng.randf() * TAU, Vector3.ONE * s, 0.72), lpos - lnrm * 0.06))
 	for side: float in [-1.0, 1.0]:
 		var cx: float = base_p.x + side * 13.5
 		var cz: float = base_p.y
@@ -742,14 +850,17 @@ static func _arch(root: Node3D) -> void:
 				bkey = "reef_mound_%d|pavona_ochre" % (rng.randi() % 2)
 			elif roll < 0.55:
 				bkey = "table_coral_%d|table_coral" % (rng.randi() % 2)
-			elif roll < 0.78:
+			elif roll < 0.72:
 				bkey = "bush_coral_%d|bush_mauve" % (rng.randi() % 2)
+			elif roll < 0.88:
+				bkey = "feathery_algae_%d|algae_feathery" % (rng.randi() % 2)
 			else:
 				bkey = "honeycomb_coral_%d|honeycomb_red" % (rng.randi() % 2)
 			add_a.call(bkey, Transform3D(_aligned_basis(nrm, rng.randf() * TAU, Vector3.ONE * s, 0.6), Vector3(px - base_p.x, gh - (h - 0.5) - 0.08, pz - base_p.y)))
 	for bkey: String in arch_buckets:
 		var parts := bkey.split("|")
-		_emit_multimesh(arch, m.get(parts[0]), mats.get(parts[1]), arch_buckets[bkey], 130.0, true)
+		var is_alg := parts[0].begins_with("rock_algae_turf") or parts[0].begins_with("feathery_algae")
+		_emit_multimesh(arch, m.get(parts[0]), mats.get(parts[1]), arch_buckets[bkey], 85.0 if is_alg else 130.0, not is_alg)
 
 
 ## Random sea point around a centre, at least min_depth deep.

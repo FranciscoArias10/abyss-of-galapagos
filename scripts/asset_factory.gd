@@ -13,6 +13,7 @@ extends RefCounted
 static var _cache := {}
 static var _shared := {}
 static var _sway_shader: Shader
+static var _algae_cutout_shader: Shader
 static var _dot_tex: Texture2D
 
 
@@ -247,16 +248,16 @@ static func shared(id: String) -> Material:
 	match id:
 		"basalt": m = rock_material(Color(0.095, 0.092, 0.090), 0.55)
 		"mossy_rock":
-			var mr := rock_material(Color(0.095, 0.096, 0.098), 0.32, 1.05, 1.18, true)
-			mr.set_shader_parameter("coralline", 0.88)
+			var mr := rock_material(Color(0.095, 0.096, 0.098), 0.28, 1.05, 0.72, true)
+			mr.set_shader_parameter("coralline", 0.85)
 			m = mr
 		"mossy_ledge":
-			var ml := rock_material(Color(0.088, 0.092, 0.096), 0.28, 1.12, 1.08, true)
-			ml.set_shader_parameter("coralline", 0.96)
+			var ml := rock_material(Color(0.088, 0.092, 0.096), 0.25, 1.10, 0.68, true)
+			ml.set_shader_parameter("coralline", 0.92)
 			m = ml
 		"arch_rock":
-			var ar := rock_material(Color(0.105, 0.102, 0.104), 0.25, 1.12, 1.12, true)
-			ar.set_shader_parameter("coralline", 0.92)
+			var ar := rock_material(Color(0.105, 0.102, 0.104), 0.22, 1.10, 0.72, true)
+			ar.set_shader_parameter("coralline", 0.88)
 			m = ar
 		"basalt_col":
 			var bc := rock_material(Color(0.09, 0.09, 0.10), 0.45, 0.6, 0.45)
@@ -317,8 +318,8 @@ static func reef_mesh(id: String) -> Mesh:
 	return mesh
 
 
-## Loads a sculpted volcanic geology GLB from res://assets/reef/<id>.glb,
-## applies our mossy volcanic rock shader, and adds automatic LODs.
+## Loads a sculpted volcanic geology GLB from res://assets/reef/<id>.glb and
+## applies our volcanic rock shader (keeps full smooth silhouette without spiky LOD pop).
 static func reef_rock_mesh(id: String, mat_id := "mossy_rock") -> Mesh:
 	var key := "reef_rock:%s:%s" % [id, mat_id]
 	if _cache.has(key):
@@ -331,7 +332,7 @@ static func reef_rock_mesh(id: String, mat_id := "mossy_rock") -> Mesh:
 			var rmat := shared(mat_id)
 			for s in am.get_surface_count():
 				am.surface_set_material(s, rmat)
-			mesh = with_lods(am)
+			mesh = am
 			mesh.resource_name = id
 	_cache[key] = mesh
 	return mesh
@@ -342,16 +343,20 @@ static func reef_rock_mesh(id: String, mat_id := "mossy_rock") -> Mesh:
 static func reef_material(tex_id: String, color: Color, color_alt: Color, sway := 0.12, flutter := 0.0,
 		rough := 0.65, translucency := 0.15, normal_scale := 1.0, uv_scale := 1.0,
 		emission := Color(0, 0, 0), emission_strength := 0.0, emission_from_alpha := false,
-		sheen := 0.25, emission_from_tex := false) -> ShaderMaterial:
-	if _sway_shader == null:
-		_sway_shader = load("res://shaders/flora.gdshader")
+		sheen := 0.25, emission_from_tex := false, alpha_scissor := 0.0) -> ShaderMaterial:
+	var use_cutout := alpha_scissor > 0.01
 	var m := ShaderMaterial.new()
-	m.shader = _sway_shader
+	if use_cutout:
+		if _algae_cutout_shader == null:
+			_algae_cutout_shader = load("res://shaders/algae_cutout.gdshader")
+		m.shader = _algae_cutout_shader
+	else:
+		if _sway_shader == null:
+			_sway_shader = load("res://shaders/flora.gdshader")
+		m.shader = _sway_shader
 	var base := "res://assets/textures/reef/" + tex_id
 	m.set_shader_parameter("albedo_tex", load(base + "_albedo.png"))
 	m.set_shader_parameter("normal_tex", load(base + "_normal.png"))
-	m.set_shader_parameter("rough_ao_tex", load(base + "_rough_ao.png"))
-	m.set_shader_parameter("use_textures", 1.0)
 	m.set_shader_parameter("albedo", color)
 	m.set_shader_parameter("albedo_alt", color_alt)
 	m.set_shader_parameter("uv_scale", uv_scale)
@@ -361,10 +366,15 @@ static func reef_material(tex_id: String, color: Color, color_alt: Color, sway :
 	m.set_shader_parameter("roughness", rough)
 	m.set_shader_parameter("translucency", translucency)
 	m.set_shader_parameter("sheen", sheen)
-	m.set_shader_parameter("emission_color", emission)
-	m.set_shader_parameter("emission_strength", emission_strength)
-	m.set_shader_parameter("emission_from_alpha", 1.0 if emission_from_alpha else 0.0)
-	m.set_shader_parameter("emission_from_tex", 1.0 if emission_from_tex else 0.0)
+	if use_cutout:
+		m.set_shader_parameter("alpha_scissor", alpha_scissor)
+	else:
+		m.set_shader_parameter("rough_ao_tex", load(base + "_rough_ao.png"))
+		m.set_shader_parameter("use_textures", 1.0)
+		m.set_shader_parameter("emission_color", emission)
+		m.set_shader_parameter("emission_strength", emission_strength)
+		m.set_shader_parameter("emission_from_alpha", 1.0 if emission_from_alpha else 0.0)
+		m.set_shader_parameter("emission_from_tex", 1.0 if emission_from_tex else 0.0)
 	return m
 
 static func soft_dot_texture() -> Texture2D:

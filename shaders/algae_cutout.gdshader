@@ -1,0 +1,111 @@
+// Alpha-cutout 3D swaying Galápagos marine algae (feathery Caulerpa fronds &
+// Ulva/filamentous rock-hugging turf). Separated from flora.gdshader so opaque
+// corals, kelp and seagrass keep full hardware Early-Z depth rejection!
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert;
+
+uniform vec4 albedo : source_color = vec4(0.46, 0.68, 0.34, 1.0);
+uniform vec4 albedo_alt : source_color = vec4(0.36, 0.58, 0.34, 1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float uv_scale = 1.0;
+uniform float normal_scale = 0.75;
+uniform float sway = 0.55;
+uniform float flutter = 1.20;
+uniform float roughness = 0.52;
+uniform float translucency = 0.42;
+uniform float sheen = 0.25;
+uniform float brightness = 1.12;
+uniform float caustic_strength = 1.55;
+uniform float water_ceiling = -0.35;
+uniform float alpha_scissor = 0.36;
+
+global uniform vec3 player_pos;
+global uniform vec3 water_current;
+global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
+
+varying vec3 wp;
+varying vec3 wn;
+varying float caus;
+varying float colony_var;
+
+float hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float caustic_at(vec2 p, float t) {
+	float a = texture(caustics_tex, p / 7.0 + vec2(0.031, 0.017) * t).r;
+	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 9.0 - vec2(0.019, 0.027) * t).r;
+	return min(a, b) * 2.6 + a * b * 1.5;
+}
+
+void vertex() {
+	vec3 origin_w = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	colony_var = hash12(origin_w.xz * 0.37);
+	float h = max(VERTEX.y, 0.0);
+	float flex = mix(UV.x, UV2.x, step(0.001, UV2.x + UV2.y));
+
+	// Fluid multi-frequency ocean surge + delicate frond tip flutter while roots stay locked to rock
+	float bend = max(h, flex * 1.15);
+	float ph = TIME * 1.45 + origin_w.x * 0.23 + origin_w.z * 0.19;
+	float ph2 = TIME * 2.25 - origin_w.x * 0.15 + origin_w.z * 0.27;
+	float tip_w = mix(1.0, flex, step(0.01, flex));
+	VERTEX.x += (sin(ph + h * 0.50) * 0.08 + sin(ph2 + flex * 3.4) * 0.038) * sway * bend;
+	VERTEX.z += (cos(TIME * 1.12 + origin_w.z * 0.21 + h * 0.40) * 0.06 + cos(ph2 * 0.85 + flex * 2.8) * 0.03) * sway * bend;
+	VERTEX += NORMAL * sin(TIME * 3.2 + flex * 8.0 + h * 1.8 + origin_w.x * 0.7) * flutter * flex * 0.055;
+
+	// Lean with ocean current & part softly around the diver
+	vec3 vw = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 cur_h = vec3(water_current.x, 0.0, water_current.z);
+	vec3 push = cur_h * sway * min(bend, 4.0) * 0.18;
+	vec3 d = vw - player_pos;
+	float dist = length(d);
+	float near = 1.0 - smoothstep(0.45, 2.2, dist);
+	push += normalize(d + vec3(0.0001)) * vec3(1.0, 0.25, 1.0) * near * 0.90 * sway * clamp(bend * 0.85, 0.0, 1.0) * tip_w;
+
+	// Keep tips safely beneath waves
+	vec3 vw_after = vw + push;
+	if (vw_after.y > water_ceiling) {
+		float over = vw_after.y - water_ceiling;
+		push.y -= over * 0.96;
+	}
+
+	VERTEX += inverse(mat3(MODEL_MATRIX)) * push;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+void fragment() {
+	vec2 uv = UV * uv_scale;
+	vec4 tex_sample = texture(albedo_tex, uv);
+	ALPHA = tex_sample.a;
+	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
+
+	vec3 tint = mix(albedo.rgb, albedo_alt.rgb, colony_var);
+	vec3 c = tint * tex_sample.rgb * COLOR.rgb * brightness;
+	ALBEDO = c;
+	ROUGHNESS = roughness;
+	SPECULAR = 0.28;
+	RIM = sheen;
+	RIM_TINT = 0.45;
+	BACKLIGHT = c * translucency;
+
+	if (normal_scale > 0.01) {
+		NORMAL_MAP = texture(normal_tex, uv).rgb;
+		NORMAL_MAP_DEPTH = normal_scale;
+	}
+
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float depth_fade = exp(-max(-wp.y, 0.0) / 22.0) * (1.0 - smoothstep(-0.35, 0.1, wp.y));
+	caus = caustic_at(wp.xz, TIME) * depth_fade * (1.0 - smoothstep(26.0, 52.0, dist)) * smoothstep(-0.2, 0.7, wn.y);
+}
+
+void light() {
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
+	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost;
+	float back = clamp(dot(-NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += back * ATTENUATION * LIGHT_COLOR * (BACKLIGHT * 0.55 / PI) * boost;
+}

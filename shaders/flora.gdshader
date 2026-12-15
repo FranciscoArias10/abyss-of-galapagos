@@ -55,20 +55,24 @@ void vertex() {
 	float h = max(VERTEX.y, 0.0);
 	float flex = mix(UV.x, UV2.x, step(0.001, UV2.x + UV2.y));
 
-	// organic wave sway + blade/tentacle edge flutter
-	float ph = TIME * 1.15 + origin_w.x * 0.17 + origin_w.z * 0.13;
-	VERTEX.x += sin(ph + h * 0.38) * sway * h * 0.065;
-	VERTEX.z += cos(TIME * 0.85 + origin_w.z * 0.15 + h * 0.31) * sway * h * 0.045;
-	VERTEX += NORMAL * sin(TIME * 2.9 + flex * 7.5 + h * 1.8 + origin_w.x) * flutter * flex * 0.045;
+	// organic multi-frequency ocean surge sway + liquid tip flutter
+	// Uses max(h, flex) so both tall kelp AND low/side-mounted rock algae wave fluidly!
+	float bend = max(h, flex * 1.15);
+	float ph = TIME * 1.35 + origin_w.x * 0.21 + origin_w.z * 0.17;
+	float ph2 = TIME * 2.15 - origin_w.x * 0.13 + origin_w.z * 0.25;
+	float tip_w = mix(1.0, flex, step(0.01, flex));
+	VERTEX.x += (sin(ph + h * 0.45) * 0.075 + sin(ph2 + flex * 3.2) * 0.035) * sway * bend;
+	VERTEX.z += (cos(TIME * 1.05 + origin_w.z * 0.19 + h * 0.35) * 0.055 + cos(ph2 * 0.85 + flex * 2.6) * 0.028) * sway * bend;
+	VERTEX += NORMAL * sin(TIME * 3.1 + flex * 7.8 + h * 1.8 + origin_w.x * 0.7) * flutter * flex * 0.055;
 
 	// world-space push: lean with ocean current & part around the diver
 	vec3 vw = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 cur_h = vec3(water_current.x, 0.0, water_current.z);
-	vec3 push = cur_h * sway * min(h, 7.0) * 0.14;
+	vec3 push = cur_h * sway * min(bend, 7.0) * 0.16;
 	vec3 d = vw - player_pos;
 	float dist = length(d);
 	float near = 1.0 - smoothstep(0.45, 2.3, dist);
-	push += normalize(d + vec3(0.0001)) * vec3(1.0, 0.25, 1.0) * near * 0.95 * sway * clamp(h * 0.65, 0.0, 1.0);
+	push += normalize(d + vec3(0.0001)) * vec3(1.0, 0.25, 1.0) * near * 0.95 * sway * clamp(bend * 0.75, 0.0, 1.0) * tip_w;
 
 	// hydrodynamic surface ceiling: fronds approaching the water surface arch
 	// horizontally with the current so no plant ever protrudes into open air

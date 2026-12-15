@@ -191,7 +191,7 @@ Fuentes principales:
 | Estado | Elemento | Notas |
 |---|---|---|
 | ✅ (reinterpretado) | Bosques de macroalgas | En Galápagos no hay bosques de kelp gigante como en California; hay algas pardas de aguas frías al oeste (*Eisenia galapagensis* **E**, *Sargassum* spp., *Spatoglossum*). Altura estrictamente limitada bajo la superficie del mar. |
-| ✅ | Algas verdes, musgo marino y coralinas | *Ulva* (musgo marino verde intenso) tapizando rocas volcánicas y arrecifes someros (`moss_*.png`), algas pardas y costras rosadas de algas coralinas (*Lithothamnion*) sobre basalto. |
+| ✅ | Algas verdes, plumosas, musgo marino y coralinas | *Ulva* (césped marino 3D ondulante `rock_algae_turf`), algas plumosas ramificadas (*Caulerpa*/*Bryopsis*, `feathery_algae`) montadas directamente sobre las rocas volcánicas y moviéndose con la corriente (`algae_cutout.gdshader`), biopelícula de musgo marino (`moss_*.png`) y costras rosadas de algas coralinas (*Lithothamnion*) sobre basalto. |
 | | Manglares | Rojo, negro, blanco y botoncillo (*Rhizophora*, *Avicennia*, *Laguncularia*, *Conocarpus*): bahías someras con crías de tiburón y rayas |
 | ✅ | Arena | Playas de arena blanca coralina (fragmentos de coral y conchas), arena verde de olivino (Punta Cormorant), arena negra basáltica y roja (Rábida) |
 | ✅ | Roca | Basalto (lava pahoehoe en cuerdas y aa rugosa), tobas volcánicas, columnas de basalto, vesículas (burbujas) en la roca |

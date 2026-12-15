@@ -381,67 +381,63 @@ def smin(a, b, k=0.25):
     return b * (1.0 - h) + a * h - k * h * (1.0 - h)
 
 
-def sculpt_rock_body(pts, seed, scale_xyz=(1.0, 1.0, 1.0), terrace=0.22, n_planes=7, crag=0.32, bury_z=-0.42, columnar=0.0):
-    """Turns unit-sphere points into a realistic angular, stratified, craggy volcanic rock."""
+def sculpt_rock_body(pts, seed, scale_xyz=(1.0, 1.0, 1.0), terrace=0.08, n_planes=4, crag=0.22, bury_z=-0.45, columnar=0.0):
+    """Turns unit-sphere points into a smooth, ocean-eroded, organic Galápagos
+    volcanic boulder — rounded pillow lava domes with soft natural crevices and
+    gentle undulating shoulders (zero razor-sharp spikes or blocky wedges!)."""
     rng = np.random.default_rng(seed)
     dirs = pts / np.maximum(np.linalg.norm(pts, axis=1, keepdims=True), 1e-6)
     p = dirs * np.array(scale_xyz, dtype=np.float32)
 
-    # 1. Planar volcanic cleavage facets (gives angular basalt character, kills "balloon sphere" look!)
-    r_cur = np.linalg.norm(p, axis=1)
+    # 1. Very gentle broad asymmetry / soft flattening (keeps natural rounded silhouette!)
     for pi in range(n_planes):
         n = rng.normal(size=3).astype(np.float32)
-        n[2] *= 0.85
+        n[2] *= 0.65
         n /= max(np.linalg.norm(n), 1e-6)
-        dist = rng.uniform(0.68, 0.96) * np.linalg.norm(n * np.array(scale_xyz, dtype=np.float32))
+        dist = rng.uniform(0.78, 0.98) * np.linalg.norm(n * np.array(scale_xyz, dtype=np.float32))
         proj = p @ n
         excess = np.maximum(0.0, proj - dist)
-        # smooth bevel into plane
-        cut = excess * ss(0.0, 0.35, excess)
-        p -= cut[:, None] * n[None, :] * 0.72
+        # Wide, soft pillowy bevel (never sharp flat crystal cuts!)
+        cut = excess * ss(0.0, 0.85, excess)
+        p -= cut[:, None] * n[None, :] * 0.36
 
-    # 2. Multi-scale 3D Voronoi fractures + ridged volcanic crags
+    # 2. Smooth multi-scale ocean-worn volcanic pillow lobes + gentle basalt cracks
     s_mean = float(np.mean(scale_xyz))
     q = p / max(s_mean, 0.5)
-    f1, edge = voronoi3d(q, freq=1.65, seed=seed + 101)
-    f1_b, edge_b = voronoi3d(q, freq=3.4, seed=seed + 211)
-    ridge = ridged3d(q, freq=1.4, octaves=4, seed=seed + 307)
-    fbm = fbm3d(q, freq=2.2, octaves=4, seed=seed + 409)
+    f1, edge = voronoi3d(q, freq=1.35, seed=seed + 101)
+    ridge = ridged3d(q, freq=1.15, octaves=3, seed=seed + 307)
+    fbm = fbm3d(q, freq=1.85, octaves=4, seed=seed + 409)
+    fbm_fine = fbm3d(q, freq=3.6, octaves=3, seed=seed + 521)
 
-    crack = ss(0.16, 0.0, edge) * 0.14 + ss(0.14, 0.0, edge_b) * 0.07
-    disp = (ridge - 0.48) * crag + (fbm - 0.5) * (crag * 0.55) - crack
+    # Rounded pillowy volcanic swells + subtle soft erosion crevices
+    crack = ss(0.14, 0.01, edge) * 0.065
+    disp = (fbm - 0.5) * (crag * 1.15) + (ridge - 0.5) * (crag * 0.45) + (fbm_fine - 0.5) * 0.06 - crack
 
-    # optional subtle natural volcanic basalt ribbing on cliff sides (solid, never hollow!)
     if columnar > 0.0:
         ang = np.arctan2(p[:, 1], p[:, 0])
-        side_mask = 1.0 - np.abs(dirs[:, 2])
-        rib = np.abs(np.sin(ang * rng.integers(5, 8) + fbm * 1.4))
-        disp += (rib - 0.5) * columnar * side_mask
+        side_mask = (1.0 - np.abs(dirs[:, 2])) ** 1.5
+        rib = np.sin(ang * rng.integers(5, 7) + fbm * 1.6) * 0.5
+        disp += rib * columnar * 0.45 * side_mask
 
     out_dir = p / np.maximum(np.linalg.norm(p, axis=1, keepdims=True), 1e-6)
     p = p + out_dir * (disp * s_mean)[:, None]
 
-    # 3. Horizontal volcanic lava terracing (creates flat coral shelves & overhangs!)
+    # 3. Very subtle rounded volcanic shelf undulation (never folding triangles!)
     if terrace > 0.0:
         z_norm = p[:, 2] / max(scale_xyz[2], 0.5)
-        step_freq = rng.uniform(2.6, 3.8)
-        step_wave = np.sin(z_norm * math.tau * step_freq + fbm * 2.2)
-        # flatten shelves horizontally while bulging ledges slightly outward
-        p[:, 2] += step_wave * terrace * 0.22 * scale_xyz[2]
-        ledge_out = np.maximum(0.0, step_wave) * terrace * 0.35
+        step_wave = np.sin(z_norm * math.tau * 1.8 + fbm * 2.0)
+        p[:, 2] += step_wave * terrace * 0.12 * scale_xyz[2]
         xy = p[:, :2]
         xy_len = np.maximum(np.linalg.norm(xy, axis=1, keepdims=True), 1e-4)
-        p[:, :2] += (xy / xy_len) * (ledge_out * s_mean)[:, None]
+        p[:, :2] += (xy / xy_len) * (step_wave * terrace * 0.14 * s_mean)[:, None]
 
-    # 4. Anchor bottom solidly beneath origin so rocks never float on sloped seabed
+    # 4. Anchor bottom solidly beneath origin with a soft natural flare into the seabed
     z_min = float(p[:, 2].min())
     p[:, 2] -= (z_min - bury_z)
-    # gentle flare at the buried foot so boulders root organically into sand
-    foot = ss(0.45, bury_z, p[:, 2])
-    p[:, :2] *= (1.0 + 0.14 * foot)[:, None]
+    foot = ss(0.55, bury_z, p[:, 2])
+    p[:, :2] *= (1.0 + 0.16 * foot)[:, None]
 
-    # Return cavity / moss / coralline signals for vertex color baking
-    cav = np.clip(0.38 + 0.45 * ridge - 0.42 * crack + 0.22 * fbm, 0.22, 1.0)
+    cav = np.clip(0.42 + 0.38 * fbm + 0.18 * ridge - 0.35 * crack, 0.25, 1.0)
     return p, cav, crack, ridge
 
 
@@ -465,6 +461,9 @@ def make_icosphere_arrays(subdiv=4):
 
 
 def finalize_and_export_rock(name, bm, filename, moss_bias=0.0):
+    # Gentle Laplacian relaxation eliminates any accidental sharp vertex kinks or knife edges
+    for _ in range(2):
+        bmesh.ops.smooth_vert(bm, verts=bm.verts[:], factor=0.32, use_axis_x=True, use_axis_y=True, use_axis_z=True)
     # Guarantee manifold outward-facing normals (strictly prevents inside-out meshes!)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     bm.normal_update()
@@ -569,52 +568,49 @@ def finalize_and_export_rock(name, bm, filename, moss_bias=0.0):
 # ==============================================================================
 
 def build_volcanic_boulders():
-    """4 distinct sculpted Galápagos mossy volcanic boulders (2.5-3.4 m base radius)."""
+    """4 distinct ocean-eroded Galápagos volcanic boulders (rounded pillow basalt domes, Photos 2 & 4!)."""
     base_pts, base_faces = make_icosphere_arrays(subdiv=4)
     specs = [
         # (seed, scale_xyz, terrace, n_planes, crag, moss_bias, twin_lobes)
-        (1101, (2.6, 2.2, 1.95), 0.24, 8, 0.30, 0.14, None),                                # Angular mossy monolith
-        (1203, (3.2, 2.7, 2.15), 0.30, 6, 0.34, 0.20, [(1.6, 0.9, -0.1, (1.5, 1.3, 1.1))]), # Broad terraced reef boulder
-        (1307, (2.5, 2.4, 2.40), 0.26, 7, 0.36, 0.16, [(-1.5, 0.7, 0.0, (1.7, 1.5, 1.6))]), # Twin-peaked cleft boulder
-        (1409, (3.4, 2.9, 1.70), 0.34, 7, 0.28, 0.24, [(1.8, -1.0, -0.15, (1.6, 1.4, 1.0))]), # Wide mossy table-rock
+        (1101, (2.6, 2.3, 1.90), 0.08, 4, 0.22, 0.12, None),                                # Smooth ocean-worn monolith
+        (1203, (3.1, 2.7, 2.05), 0.10, 4, 0.24, 0.16, [(1.7, 0.9, -0.1, (1.6, 1.4, 1.15))]), # Rounded twin reef boulder
+        (1307, (2.5, 2.4, 2.25), 0.09, 4, 0.24, 0.14, [(-1.5, 0.7, 0.0, (1.8, 1.5, 1.55))]), # Eroded twin-dome outcrop
+        (1409, (3.3, 2.9, 1.65), 0.12, 3, 0.20, 0.20, [(1.9, -1.0, -0.15, (1.7, 1.5, 1.05))]), # Broad rounded grazing rock
     ]
     for idx, (seed, scl, terr, npl, crag, mbias, extras) in enumerate(specs):
         reset_scene()
         bm = bmesh.new()
-        p, _, _, _ = sculpt_rock_body(base_pts, seed, scl, terr, npl, crag, bury_z=-0.50)
+        p, _, _, _ = sculpt_rock_body(base_pts, seed, scl, terr, npl, crag, bury_z=-0.55)
         add_sculpted_rock_to_bm(bm, p, base_faces)
         if extras:
             sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
             for ei, (ox, oy, oz, es) in enumerate(extras):
-                pe, _, _, _ = sculpt_rock_body(sub_pts, seed + 55 * (ei + 1), es, terr * 0.8, 6, crag, bury_z=-0.45)
+                pe, _, _, _ = sculpt_rock_body(sub_pts, seed + 55 * (ei + 1), es, terr * 0.8, 3, crag, bury_z=-0.48)
                 pe += np.array([ox, oy, oz], dtype=np.float32)
                 add_sculpted_rock_to_bm(bm, pe, sub_faces)
         finalize_and_export_rock(f"volcanic_boulder_{idx}", bm, f"volcanic_boulder_{idx}.glb", moss_bias=mbias)
 
 
 def build_reef_ledges():
-    """3 massive stratified volcanic reef outcrops / stepped ledges (replaces broken basalt_columns)."""
+    """3 massive ocean-eroded volcanic reef boulder clusters & rounded outcrops (zero razor wedges!)."""
     main_pts, main_faces = make_icosphere_arrays(subdiv=4)
     sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
     configs = [
-        # Stratified stepped volcanic cliff shelf (inspired by deep basalt ledge photo + Sur Ridge rock)
         (2101, [
-            ((0.0, 0.0, 0.0), (4.6, 3.2, 2.8), 0.42, 9, 0.34, 0.12),
-            ((2.9, 1.2, -0.2), (2.8, 2.4, 1.9), 0.38, 7, 0.32, 0.08),
-            ((-2.7, -0.9, -0.25), (2.6, 2.3, 1.65), 0.36, 7, 0.30, 0.08),
-            ((0.5, -1.8, -0.35), (2.2, 1.9, 1.2), 0.30, 6, 0.28, 0.0),
+            ((0.0, 0.0, 0.0), (4.4, 3.3, 2.55), 0.12, 4, 0.24, 0.08),
+            ((2.8, 1.2, -0.2), (2.7, 2.4, 1.85), 0.10, 4, 0.22, 0.05),
+            ((-2.7, -0.9, -0.25), (2.6, 2.3, 1.65), 0.10, 3, 0.22, 0.05),
+            ((0.5, -1.8, -0.35), (2.3, 2.0, 1.25), 0.08, 3, 0.20, 0.0),
         ]),
-        # Asymmetric overhanging reef ridge with stepped coral benches
         (2207, [
-            ((0.0, 0.0, 0.0), (5.2, 3.0, 3.3), 0.46, 8, 0.36, 0.14),
-            ((-3.2, 1.1, -0.2), (3.0, 2.5, 2.1), 0.40, 7, 0.32, 0.10),
-            ((3.0, -0.8, -0.3), (2.5, 2.2, 1.5), 0.34, 6, 0.30, 0.06),
+            ((0.0, 0.0, 0.0), (4.9, 3.2, 2.95), 0.14, 4, 0.24, 0.10),
+            ((-3.1, 1.1, -0.2), (2.9, 2.5, 2.00), 0.10, 4, 0.22, 0.06),
+            ((3.0, -0.8, -0.3), (2.6, 2.3, 1.50), 0.08, 3, 0.20, 0.04),
         ]),
-        # Craggy multi-tier volcanic promontory with subtle natural basalt flutes
         (2311, [
-            ((0.0, 0.0, 0.0), (4.2, 3.8, 3.8), 0.38, 9, 0.34, 0.18),
-            ((2.6, -1.6, -0.25), (2.9, 2.3, 2.4), 0.36, 8, 0.32, 0.14),
-            ((-2.4, 1.8, -0.3), (2.7, 2.4, 2.0), 0.34, 7, 0.30, 0.12),
+            ((0.0, 0.0, 0.0), (4.1, 3.7, 3.35), 0.12, 4, 0.24, 0.12),
+            ((2.6, -1.6, -0.25), (2.8, 2.4, 2.25), 0.10, 4, 0.22, 0.08),
+            ((-2.4, 1.8, -0.3), (2.7, 2.4, 1.90), 0.10, 3, 0.20, 0.06),
         ]),
     ]
     for idx, (seed, blocks) in enumerate(configs):
@@ -625,59 +621,55 @@ def build_reef_ledges():
             p, _, _, _ = sculpt_rock_body(pts0, seed + bi * 79, scl, terr, npl, crag, bury_z=-0.75, columnar=col_amt)
             p += np.array(off, dtype=np.float32)
             add_sculpted_rock_to_bm(bm, p, f0)
-        finalize_and_export_rock(f"reef_ledge_{idx}", bm, f"reef_ledge_{idx}.glb", moss_bias=0.18)
+        finalize_and_export_rock(f"reef_ledge_{idx}", bm, f"reef_ledge_{idx}.glb", moss_bias=0.14)
 
 
 def build_reef_pinnacles():
-    """2 towering coral-reef bommies / volcanic sea stacks (inspired by photo 4)."""
+    """2 towering rounded coral-reef bommies / volcanic sea stacks (inspired by photo 4)."""
     main_pts, main_faces = make_icosphere_arrays(subdiv=4)
     sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
     for idx in range(2):
         reset_scene()
         bm = bmesh.new()
         seed = 3100 + idx * 113
-        # Core towering craggy volcanic spire (6-7.5 m tall, wider flanged base + stepped shelves)
-        h_scale = 4.4 if idx == 0 else 5.1
-        p, _, _, _ = sculpt_rock_body(main_pts, seed, (2.7, 2.4, h_scale), terrace=0.45, n_planes=9, crag=0.38, bury_z=-0.85, columnar=0.14)
-        # Taper softly toward top while keeping a broad flat crown for coral gardens
+        h_scale = 4.2 if idx == 0 else 4.9
+        p, _, _, _ = sculpt_rock_body(main_pts, seed, (2.8, 2.5, h_scale), terrace=0.14, n_planes=4, crag=0.26, bury_z=-0.85, columnar=0.08)
         z_frac = np.clip((p[:, 2] + 0.85) / (h_scale * 2.0), 0.0, 1.0)
-        flare = 1.22 - 0.38 * z_frac + 0.18 * np.sin(z_frac * math.pi * 2.5)
+        flare = 1.20 - 0.34 * z_frac + 0.14 * np.sin(z_frac * math.pi * 2.2)
         p[:, :2] *= flare[:, None]
-        # Slight natural volcanic lean
-        p[:, 0] += (z_frac ** 1.6) * (0.65 if idx == 0 else -0.55)
+        p[:, 0] += (z_frac ** 1.6) * (0.55 if idx == 0 else -0.48)
         add_sculpted_rock_to_bm(bm, p, main_faces)
 
-        # 3 buttress boulders fused around the foot & lower flanks (creates swim-around crevices)
         rng = np.random.default_rng(seed + 19)
         for bi in range(3):
             a = bi * (math.tau / 3.0) + rng.uniform(-0.35, 0.35)
             d = rng.uniform(1.8, 2.5)
-            bh = rng.uniform(1.5, 2.6)
-            br = rng.uniform(1.4, 2.1)
-            pb, _, _, _ = sculpt_rock_body(sub_pts, seed + 41 + bi * 29, (br, br * 0.88, bh), terrace=0.32, n_planes=7, crag=0.34, bury_z=-0.75)
+            bh = rng.uniform(1.5, 2.5)
+            br = rng.uniform(1.5, 2.1)
+            pb, _, _, _ = sculpt_rock_body(sub_pts, seed + 41 + bi * 29, (br, br * 0.90, bh), terrace=0.10, n_planes=3, crag=0.22, bury_z=-0.75)
             pb += np.array([math.cos(a) * d, math.sin(a) * d, 0.0], dtype=np.float32)
             add_sculpted_rock_to_bm(bm, pb, sub_faces)
-        finalize_and_export_rock(f"reef_pinnacle_{idx}", bm, f"reef_pinnacle_{idx}.glb", moss_bias=0.15)
+        finalize_and_export_rock(f"reef_pinnacle_{idx}", bm, f"reef_pinnacle_{idx}.glb", moss_bias=0.12)
 
 
 def build_reef_slabs():
-    """2 broad, low mossy reef pavement outcrops that break up flat sand into Galápagos reef floor."""
+    """2 broad, low rounded mossy reef pavement outcrops (Photos 2 & 4!)."""
     main_pts, main_faces = make_icosphere_arrays(subdiv=4)
     sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
     for idx in range(2):
         reset_scene()
         bm = bmesh.new()
         seed = 4100 + idx * 97
-        p, _, _, _ = sculpt_rock_body(main_pts, seed, (4.8, 4.1, 1.05 if idx == 0 else 1.25), terrace=0.28, n_planes=6, crag=0.35, bury_z=-0.55)
+        p, _, _, _ = sculpt_rock_body(main_pts, seed, (4.8, 4.1, 1.15 if idx == 0 else 1.35), terrace=0.08, n_planes=3, crag=0.22, bury_z=-0.55)
         add_sculpted_rock_to_bm(bm, p, main_faces)
         rng = np.random.default_rng(seed + 7)
         for bi in range(3):
             a = bi * (math.tau / 3.0) + rng.uniform(-0.4, 0.4)
             d = rng.uniform(2.1, 3.1)
-            pb, _, _, _ = sculpt_rock_body(sub_pts, seed + 33 + bi * 19, (2.2, 1.9, rng.uniform(0.75, 1.15)), terrace=0.22, n_planes=6, crag=0.30, bury_z=-0.50)
+            pb, _, _, _ = sculpt_rock_body(sub_pts, seed + 33 + bi * 19, (2.3, 2.0, rng.uniform(0.80, 1.20)), terrace=0.08, n_planes=3, crag=0.20, bury_z=-0.50)
             pb += np.array([math.cos(a) * d, math.sin(a) * d, 0.0], dtype=np.float32)
             add_sculpted_rock_to_bm(bm, pb, sub_faces)
-        finalize_and_export_rock(f"reef_slab_{idx}", bm, f"reef_slab_{idx}.glb", moss_bias=0.28)
+        finalize_and_export_rock(f"reef_slab_{idx}", bm, f"reef_slab_{idx}.glb", moss_bias=0.22)
 
 
 def build_sea_arch():
