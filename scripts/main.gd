@@ -17,6 +17,7 @@ var base: Base
 var hud: HUD
 var menu: GameMenu
 var inventory_ui: InventoryUI
+var dev_menu: DevMenu
 var env: Environment
 var sun: DirectionalLight3D
 var water_mat: ShaderMaterial
@@ -85,6 +86,9 @@ func _ready() -> void:
 	inventory_ui = InventoryUI.new()
 	inventory_ui.name = "InventoryUI"
 	add_child(inventory_ui)
+	dev_menu = DevMenu.new()
+	dev_menu.name = "DevMenu"
+	add_child(dev_menu)
 	menu = GameMenu.new()
 	menu.name = "Menu"
 	add_child(menu)
@@ -111,6 +115,8 @@ func _ready() -> void:
 	if args.has("inv"):
 		var tab := int(args.get("invtab", "0"))
 		inventory_ui.open.call_deferred(tab)
+	if args.has("dev"):
+		dev_menu.open.call_deferred()
 	if args.has("wet"):
 		hud.splash_mask(float(args["wet"]))
 	if args.has("hover"):   # test: hold the camera still (e.g. above the water)
@@ -140,9 +146,9 @@ static func setup_input() -> void:
 	var keys := {
 		"move_forward": [KEY_W, KEY_UP], "move_back": [KEY_S, KEY_DOWN],
 		"move_left": [KEY_A, KEY_LEFT], "move_right": [KEY_D, KEY_RIGHT],
-		"swim_up": [KEY_SPACE], "swim_down": [KEY_CTRL, KEY_C], "sprint": [KEY_SHIFT],
-		"interact": [KEY_E], "flashlight": [KEY_F], "build_mode": [KEY_B],
-		"deconstruct": [KEY_X], "repair": [KEY_R], "help": [KEY_H], "release_mouse": [KEY_ESCAPE],
+		"swim_up": [KEY_SPACE], "swim_down": [KEY_CTRL, KEY_C], "crouch": [KEY_CTRL, KEY_C], "sprint": [KEY_SHIFT],
+		"interact": [KEY_E], "flashlight": [KEY_F], "toggle_mask": [KEY_G], "quick_eat": [KEY_Q], "build_mode": [KEY_B],
+		"deconstruct": [KEY_X], "repair": [KEY_R], "help": [KEY_H], "dev_menu": [KEY_F9], "release_mouse": [KEY_ESCAPE],
 		"piece_1": [KEY_1], "piece_2": [KEY_2], "piece_3": [KEY_3],
 		"piece_4": [KEY_4], "piece_5": [KEY_5], "piece_6": [KEY_6],
 	}
@@ -308,19 +314,27 @@ func _spawn_resources() -> void:
 	_resource_root = Node3D.new()
 	_resource_root.name = "Resources"
 	add_child(_resource_root)
-	# guaranteed starter deposits around spawn
+	# guaranteed starter deposits + edible ocean food around spawn & island reefs
 	for i in 14:
 		_spawn_resource("titanium", "near")
 	for i in 5:
 		_spawn_resource("quartz", "near")
 	for i in 3:
 		_spawn_resource("copper", "near")
+	for i in 14:
+		_spawn_resource("sea_lettuce", "near")
+	for i in 8:
+		_spawn_resource("edible_clam", "near")
 	for i in 45:
 		_spawn_resource("titanium", "any")
 	for i in 30:
 		_spawn_resource("copper", "vents")
 	for i in 25:
 		_spawn_resource("quartz", "deep")
+	for i in 35:
+		_spawn_resource("sea_lettuce", "island")
+	for i in 20:
+		_spawn_resource("edible_clam", "island")
 	# every island has deposits along its coast
 	for i in 45:
 		_spawn_resource("titanium", "island")

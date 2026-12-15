@@ -124,16 +124,13 @@ void fragment() {
 }
 """
 
-const HELP_TEXT := """[b]ABYSS OF GALÁPAGOS — CONTROLS[/b]
-WASD  swim   ·   Mouse  look   ·   Space / Ctrl  up / down   ·   Shift  sprint
-E  harvest   ·   F  flashlight   ·   R  repair hull (inside habitat, 1 Titanium)
-B  build mode  →  1-6 / wheel select piece, Left-click place, X deconstruct
-Tab  reloj / inventario   ·   M  mapa   ·   H  toggle this help   ·   Esc  pausa
+const HELP_TEXT := """[b]ABYSS OF GALÁPAGOS — CONTROLES[/b]
+WASD  mover/nadar   ·   Ratón  mirar   ·   Espacio / Ctrl  subir / bajar (Ctrl/C agacharse en tierra)   ·   Shift  esprintar
+E  recolectar   ·   F  linterna   ·   G  poner/quitar máscara   ·   Q  comer comida marina   ·   R  reparar traje / casco
+B  construir hábitat (1-6 pieza, Clic colocar, X desmantelar)   ·   Tab / I  inventario 3D y especies   ·   M  mapa   ·   F9  Dev Menu
 
-[b]SURVIVE[/b]  Oxygen refills at the surface or inside a powered habitat.
-Below 160 m your suit is crushed. Vents scald. Your flashlight attracts the [color=#ff6a4a]Vent Wraiths[/color].
-[b]GOAL[/b]  Gather Titanium, Copper and Quartz, build a habitat with a hatch,
-power it (solar in the shallows, thermal by the vents) and reinforce its hull."""
+[b]SUPERVIVENCIA[/b]  Sin regeneración automática de salud: recolecta y come algas u ostras marinas (Q / Inventario) para curarte y saciar el hambre.
+Quitarse la máscara bajo el agua drena O₂ y energía muy rápido. Las mordidas del Vent Wraith dañan tu traje (repáralo con Titanio + Cobre)."""
 
 var hazard_label: Label
 var prompt_label: Label
@@ -158,6 +155,8 @@ var vitals: _Vitals
 var hints: Label
 var biome_label: Label
 var light_icon: TextureRect
+var fly_label: Label
+var dread := 0.0               # horror proximity intensity (0..1) driven by nearby Vent Wraith
 
 var wet := 0.0                 # water on the mask glass (0 dry .. 1 just surfaced)
 var wipe_clear := 0.0          # the glass above this screen height (0..1) has been wiped
@@ -239,17 +238,23 @@ func _build() -> void:
 	hazard_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(hazard_label)
 
-	# vitals gauges (bottom-left)
+	# vitals gauges (bottom-left: Health, Stamina, Oxygen dial, Hunger, Suit integrity)
 	vitals = _Vitals.new()
 	vitals.hud = self
 	vitals.anchor_top = 1.0
 	vitals.anchor_bottom = 1.0
-	vitals.offset_left = 100
-	vitals.offset_right = 380
-	vitals.offset_top = -250
-	vitals.offset_bottom = -84
+	vitals.offset_left = 72
+	vitals.offset_right = 460
+	vitals.offset_top = -255
+	vitals.offset_bottom = -78
 	vitals.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(vitals)
+
+	# fly mode indicator (top-left under FPS)
+	fly_label = _label("✈ MODO VUELO ACTIVO [ñ×3]", 14, Color(0.55, 1.0, 0.85))
+	fly_label.position = Vector2(70, 68)
+	fly_label.visible = false
+	add_child(fly_label)
 
 	# biome + flashlight (top-right, inside the mask)
 	var tr := HBoxContainer.new()
@@ -314,7 +319,7 @@ func _build() -> void:
 	add_child(msg_box)
 
 	# control hints (bottom centre)
-	hints = _label("Inventario / Mejoras (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)", 14, Color(0.85, 0.95, 1.0, 0.85))
+	hints = _label("Inventario (Tab)  ·  Máscara (G)  ·  Comer (Q)  ·  Agacharse (Ctrl)  ·  Construir (B)  ·  Linterna (F)  ·  Dev (F9)", 13, Color(0.85, 0.95, 1.0, 0.85))
 	hints.anchor_left = 0.0
 	hints.anchor_right = 1.0
 	hints.anchor_top = 1.0
@@ -510,22 +515,23 @@ func _process(delta: float) -> void:
 			_messages.remove_at(i)
 
 	# screen fx
+	if fly_label:
+		fly_label.visible = pl.fly_mode
 	var cam_wave := Water.wave_height(pl.camera.global_position.x, pl.camera.global_position.z)
 	var underwater := pl.camera.global_position.y < cam_wave - 0.04 and not pl.in_base
 	var deep_submerged := pl.camera.global_position.y < cam_wave - 0.12 and not pl.in_base
-	mask_mat.set_shader_parameter("strength", 0.55 if underwater else 0.15)
-	# the mask frame stays visible in water and while seawater is still dripping off the glass
-	var show_frame := (not pl.on_land and not pl.in_base and not pl.dead) or (wet > 0.12 and not pl.in_base and not pl.dead)
-	_frame_vis = move_toward(_frame_vis, 1.0 if show_frame else 0.0, delta * 2.0)
+	var no_mask_under := underwater and not pl.mask_worn and not pl.fly_mode
+	mask_mat.set_shader_parameter("strength", (0.88 if no_mask_under else 0.55) if underwater else 0.15)
+	# the mask frame directly reflects whether the diver is wearing the mask (slides off with toggle animation)
+	var show_frame := pl.mask_worn and not pl.dead
+	_frame_vis = move_toward(_frame_vis, 1.0 if show_frame else 0.0, delta * 3.8)
 	frame_mat.set_shader_parameter("strength", _frame_vis)
 	var vs := get_viewport().get_visible_rect().size
 	frame_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
-	# the glass drains slowly until the hand wipes it; then the remaining droplets dry off naturally
+	# Snappy natural clearing (~2.2 s un-wiped, ~1.2 s once wiped); clears immediately if mask removed
 	var wiped := clampf(wipe_clear, 0.0, 1.0)
-	wet = maxf(0.0, wet - delta * lerpf(0.028, 0.12, wiped * wiped))
-	# Only clear glass wetness once the camera is genuinely submerged below the wave surface
-	# (avoids wiping wet=1.0 on the exact frame the diver breaks the surface!)
-	if deep_submerged:
+	wet = maxf(0.0, wet - delta * lerpf(0.32, 0.95, wiped * wiped))
+	if deep_submerged or not pl.mask_worn:
 		wet = 0.0
 		wipe_clear = 0.0
 	wet_rect.visible = wet > 0.005
@@ -535,9 +541,11 @@ func _process(delta: float) -> void:
 		wet_mat.set_shader_parameter("t", _t)
 		wet_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	_flash = maxf(0.0, _flash - delta * 1.5)
+	dread = move_toward(dread, 0.0, delta * 1.2)
 	var low := clampf((40.0 - pl.health) / 40.0, 0.0, 1.0) * (0.6 + 0.3 * sin(_t * 4.0))
-	var o2 := clampf((15.0 - pl.oxygen) / 15.0, 0.0, 1.0) * 0.5
-	danger_mat.set_shader_parameter("strength", clampf(_flash + low + o2, 0.0, 1.5))
+	var o2 := clampf((pl.max_oxygen() * 0.20 - pl.oxygen) / maxf(pl.max_oxygen() * 0.20, 1.0), 0.0, 1.0) * 0.5
+	var dread_pulse := dread * (0.35 + 0.25 * absf(sin(_t * 5.2)))
+	danger_mat.set_shader_parameter("strength", clampf(_flash + low + o2 + dread_pulse + (0.28 if no_mask_under else 0.0), 0.0, 1.5))
 	title_label.modulate.a = clampf(6.0 - _t, 0.0, 1.0)
 	if _t > 20.0 and _t < 20.5 and help_panel.visible:
 		help_panel.visible = false
@@ -589,10 +597,11 @@ class _Compass extends Control:
 		draw_line(Vector2(w * 0.12, 40), Vector2(w * 0.88, 40), Color(0.6, 0.9, 1.0, 0.25), 1.0)
 		# depth (big) with an arc beneath, clock beside it
 		var depth := pl.get_depth()
+		var crush := pl.effective_crush_depth()
 		var dc := Color(0.85, 0.97, 1.0)
-		if depth > Player.CRUSH_DEPTH:
+		if depth > crush:
 			dc = Color(1, 0.25, 0.2) if fmod(hud._t, 0.5) < 0.25 else Color(1, 0.8, 0.3)
-		elif depth > Player.CRUSH_DEPTH - 20.0:
+		elif depth > crush - 20.0:
 			dc = Color(1, 0.75, 0.3)
 		var ds := "%d m" % int(depth)
 		var dw := font.get_string_size(ds, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
@@ -636,21 +645,37 @@ class _Vitals extends Control:
 		var pl := g.player
 		var font := ThemeDB.fallback_font
 		var t := hud._t
-		# health and energy: small rings stacked on the left
+		# Left column: Health + Stamina; Right side of O2 dial: Hunger + Suit integrity
 		var hc := Vector2(36, 50)
 		var hv := pl.health / 100.0
 		var hcol := Color(0.95, 0.3, 0.28) if hv > 0.35 or fmod(t, 0.6) < 0.4 else Color(1, 0.7, 0.6)
-		_ring(hc, 27.0, hv, hcol, 5.0)
-		var hi := HudIcons.tex("health", 24)
+		_ring(hc, 25.0, hv, hcol, 4.8)
+		var hi := HudIcons.tex("health", 22)
 		if hi:
-			draw_texture_rect(hi, Rect2(hc - Vector2(12, 12), Vector2(24, 24)), false)
-		var sc := Vector2(36, 128)
-		_ring(sc, 27.0, pl.stamina / 100.0, Color(0.98, 0.82, 0.3), 5.0)
-		var si := HudIcons.tex("stamina", 24)
+			draw_texture_rect(hi, Rect2(hc - Vector2(11, 11), Vector2(22, 22)), false)
+		var sc := Vector2(36, 122)
+		_ring(sc, 25.0, pl.stamina / 100.0, Color(0.98, 0.82, 0.3), 4.8)
+		var si := HudIcons.tex("stamina", 22)
 		if si:
-			draw_texture_rect(si, Rect2(sc - Vector2(12, 12), Vector2(24, 24)), false)
+			draw_texture_rect(si, Rect2(sc - Vector2(11, 11), Vector2(22, 22)), false)
+		# Hunger ring
+		var hgc := Vector2(256, 50)
+		var hgv := pl.hunger / 100.0
+		var hgcol := Color(0.96, 0.58, 0.22) if hgv > 0.25 or fmod(t, 0.6) < 0.4 else Color(1.0, 0.32, 0.24)
+		_ring(hgc, 25.0, hgv, hgcol, 4.8)
+		var hgi := HudIcons.tex("hunger", 22)
+		if hgi:
+			draw_texture_rect(hgi, Rect2(hgc - Vector2(11, 11), Vector2(22, 22)), false)
+		# Suit integrity ring
+		var stc := Vector2(256, 122)
+		var stv := pl.suit_integrity / 100.0
+		var stcol := Color(0.32, 0.88, 0.76) if stv > 0.5 else (Color(1.0, 0.72, 0.24) if stv > 0.25 else Color(1.0, 0.28, 0.25))
+		_ring(stc, 25.0, stv, stcol, 4.8)
+		var sti := HudIcons.tex("suit", 22)
+		if sti:
+			draw_texture_rect(sti, Rect2(stc - Vector2(11, 11), Vector2(22, 22)), false)
 		# oxygen dial (scales dynamically with upgraded diving masks!)
-		var oc := Vector2(146, 88)
+		var oc := Vector2(146, 86)
 		var o2_cap := pl.max_oxygen()
 		var o2 := pl.oxygen / o2_cap
 		var ocol := Color(0.35, 0.88, 1.0) if o2 > 0.25 else (Color(1.0, 0.35, 0.25) if fmod(t, 0.5) < 0.3 else Color(1.0, 0.75, 0.4))

@@ -51,6 +51,8 @@ func open_pause() -> void:
 		return
 	if InventoryUI.instance and InventoryUI.instance.is_open:
 		InventoryUI.instance.close()
+	if DevMenu.instance and DevMenu.instance.is_open:
+		DevMenu.instance.close()
 	mode = Mode.PAUSE
 	_build()
 	get_tree().paused = true
@@ -84,6 +86,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if MapView.instance and MapView.instance.is_open:
 		MapView.instance.close()
+		get_viewport().set_input_as_handled()
+		return
+	if DevMenu.instance and DevMenu.instance.is_open:
+		DevMenu.instance.close()
 		get_viewport().set_input_as_handled()
 		return
 	if InventoryUI.instance and InventoryUI.instance.is_open:

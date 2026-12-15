@@ -96,18 +96,16 @@ nada.
 - `resource_node.gd`: menas recolectables (E).
 
 ### Jugador y personaje (primera persona "real")
-- `player.gd` (`Player`): física unificada agua / superficie / aire (`EnvState`:
-  `LAND`, `IN_BASE`, `UNDERWATER`, `SURFACE`, `AIRBORNE`) con fracción continua
-  de inmersión (`submersion` 0..1), flotabilidad de Arquímedes en la superficie
-  (sin saltos con Espacio al nadar en superficie), gravedad real e inercia
-  balística en el aire, amortiguación de impacto al caer al mar, nado 6-DOF por
-  brazadas, caminar y salir a la costa (tope anatómico de mirada hacia abajo en
-  tierra para no atravesar el pecho), mejoras equipables de linterna
-  (`FLASHLIGHT_TIERS` Mk1–Mk3) y máscara/oxígeno (`MASK_TIERS` Mk1–Mk3, 75/120/180 s),
-  oxígeno/salud/estamina y peligros. Cámara en `head` (`EYE_Y` = 0.72 m).
-  Variables clave: `env_state`, `submersion`, `surface_height`, `is_airborne()`,
-  `swim_phase`, `swim_effort`, `at_surface`, `on_land`, `in_base`,
-  `surfacing_t`, `dead`, `oxygen`, `flashlight_tier`, `mask_tier`, `max_oxygen()`.
+- `player.gd` (`Player`): física unificada agua / superficie / aire / vuelo (`EnvState`:
+  `LAND`, `IN_BASE`, `UNDERWATER`, `SURFACE`, `AIRBORNE`), entrada rápida al agua
+  a prueba de fallos (`_fast_entry_lock`), agacharse solo fuera del agua (`Ctrl`/`C`,
+  `crouch_t` con ajuste de cápsula, cámara y rodillas), lógica de máscara sin
+  re-empañado falso + animación de quitar/poner (`G` y automático al salir a
+  tierra seca) con drenaje acelerado de O₂/energía sin máscara bajo el agua,
+  hambre (`hunger`), durabilidad del traje (`suit_integrity`, reparable con
+  `1 Ti + 1 Cu`), **sin regeneración automática de salud** (se cura comiendo
+  comida marina `sea_lettuce` / `edible_clam` con `Q` o inventario), mejoras
+  Mk1–Mk3 de linterna y máscara, y **Modo Vuelo** activado con **triple `ñ`**.
 - `diver_character.gd` (`DiverCharacter`): el modelo `diver.glb` (cuerpo +
   prendas como mallas separadas sobre el mismo esqueleto), ropa
   (`wear`/`take_off`), regiones ocultas, y el `AnimationPlayer` con los clips
@@ -154,11 +152,13 @@ nada.
   viñeta, daño, y **gotas en la máscara** (`WET_SHADER`: gotas que refractan,
   película de agua, `wipe_clear`).
 - `hud_icons.gd` (iconos SVG), `ui_style.gd` (estilo de menús),
-  `inventory_ui.gd` (`InventoryUI`: interfaz holográfica de muñeca estilo ARK al
-  pulsar `Tab`/`I` en tiempo real con pestañas Inventario, Mejoras Mk1–Mk3 de
-  linterna y máscara O₂, y catálogo rápido de Hábitat), `game_menu.gd` (menú
-  inicio/pausa/ajustes), `settings.gd` (ajustes guardados en `user://settings.cfg`),
-  `map_view.gd` (mapa M).
+  `species_data.gd` (catálogo de especies marinas con estado de peligro y comestibilidad),
+  `inventory_ui.gd` (`InventoryUI`: interfaz holográfica estilo ARK con ranuras de
+  **modelos 3D giratorios**, botón `Craftear` o contador rojo `x/y` bajo cada
+  ranura, inspector lateral y pestaña de Enciclopedia Marina), `dev_menu.gd`
+  (`DevMenu`, tecla `F9`), `game_menu.gd` (menú inicio/pausa/ajustes),
+  `settings.gd`, `map_view.gd` (mapa M). El reloj de muñeca (`diver_arms.gd` →
+  `_WatchFace`) es minimalista y muestra **solo iconos y arcos**.
 - `audio.gd`: buses Music/SFX, filtro bajo el agua. Los sonidos se sintetizan
   con `tools/gen_audio.py` (no hay archivos de audio descargados).
 

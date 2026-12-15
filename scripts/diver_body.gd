@@ -223,11 +223,12 @@ func _process(delta: float) -> void:
 		var sh_off := SURFACE_SHOULDERS if pose == "surface_crawl" else SWIM_SHOULDERS
 		off = target + sh_off - character.transform.basis * sh
 	elif pose == "stand":
-		off.y = -0.8
+		# Lower body smoothly with crouch_t while keeping feet planted on the ground
+		off.y = -0.8 - 0.34 * player.crouch_t
 		# Shift the upright body slightly rearward relative to the eyes so looking
 		# down shows the solid front of the wetsuit chest & legs instead of the neck cut
 		if not third_person:
-			off.z += 0.11
+			off.z += 0.11 + 0.05 * player.crouch_t
 	elif not third_person:
 		off.z += 0.09
 	if follow:

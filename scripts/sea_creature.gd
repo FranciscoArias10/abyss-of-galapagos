@@ -104,20 +104,31 @@ func _process(delta: float) -> void:
 		var d := away.length()
 		if d < shy * 2.0:
 			desired += away.normalized() * speed * 1.6 * (1.0 - d / (shy * 2.0))
-	# Look-ahead terrain avoidance: steer smoothly away from islands, beaches & shallow shelves
+	# Look-ahead terrain & solid rock avoidance: steer cleanly around islands, boulders, and habitat
 	var dir_n := desired.normalized() if desired.length_squared() > 0.001 else Vector3.FORWARD
-	var ahead := global_position + dir_n * 4.5
+	var ahead := global_position + dir_n * 4.8
 	var g_ahead := Terrain.height_at(ahead.x, ahead.z)
-	if g_ahead > -3.8:
+	if g_ahead > -3.8 or WorldDecor.is_blocked(ahead.x, ahead.z, 1.6):
 		var tn := Terrain.normal_at(ahead.x, ahead.z)
 		var away_slope := Vector3(tn.x, 0.0, tn.z)
-		if away_slope.length_squared() < 0.01:
-			away_slope = Vector3(home.x - global_position.x, 0.0, home.z - global_position.z)
-		desired = (away_slope.normalized() * 0.85 + Vector3(0.0, 0.2, 0.0)).normalized() * speed
+		if away_slope.length_squared() < 0.01 or g_ahead <= -3.8:
+			away_slope = dir_n.cross(Vector3.UP)
+		desired = (away_slope.normalized() * 0.85 + Vector3(0.0, 0.28, 0.0)).normalized() * speed
 		_retarget = minf(_retarget, 0.5)
 	vel = vel.lerp(desired, 1.0 - exp(-float(_cfg[1]) * delta))
 	var p := global_position + vel * delta
 	var alt: Vector2 = _cfg[3]
+	# Solid rock & habitat collision resolution
+	var pushed := WorldDecor.push_out_of_rocks(p, 1.45)
+	if pushed.distance_squared_to(p) > 0.0001:
+		var defl := (pushed - p).normalized()
+		p = pushed
+		vel = (vel - defl * minf(0.0, vel.dot(defl)) * 1.4).normalized() * speed
+	var base: Base = Game.instance.base if Game.instance else null
+	if base and base.is_point_inside(p):
+		var away_b := Vector3(global_position.x - p.x, 0.25, global_position.z - p.z).normalized()
+		p = global_position + away_b * speed * delta
+		vel = away_b * speed
 	var g := Terrain.height_at(p.x, p.z)
 	if g > -3.2:   # hard water-only barrier: never beach or clip into sand slopes
 		var tn := Terrain.normal_at(p.x, p.z)

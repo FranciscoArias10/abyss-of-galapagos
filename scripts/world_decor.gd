@@ -14,7 +14,7 @@ const OB_CELL := 8.0
 const DENSITY := 4096.0 / 207936.0   # one 64 m chunk vs. the old 456 m map
 
 
-static func add_obstacle(x: float, z: float, r: float) -> void:
+static func add_obstacle(x: float, z: float, r: float, top_y := 999.0) -> void:
 	var c0 := Vector2i(floori((x - r) / OB_CELL), floori((z - r) / OB_CELL))
 	var c1 := Vector2i(floori((x + r) / OB_CELL), floori((z + r) / OB_CELL))
 	for cx in range(c0.x, c1.x + 1):
@@ -22,19 +22,46 @@ static func add_obstacle(x: float, z: float, r: float) -> void:
 			var k := Vector2i(cx, cz)
 			if not _obstacles.has(k):
 				_obstacles[k] = []
-			_obstacles[k].append(Vector3(x, z, r))
+			_obstacles[k].append(Vector4(x, z, r, top_y))
 
 
 static func is_blocked(x: float, z: float, margin := 0.0) -> bool:
 	var k := Vector2i(floori(x / OB_CELL), floori(z / OB_CELL))
 	if _obstacles.has(k):
-		for o: Vector3 in _obstacles[k]:
+		for o: Vector4 in _obstacles[k]:
 			var dx := x - o.x
 			var dz := z - o.y
 			var rr := o.z + margin
 			if dx * dx + dz * dz < rr * rr:
 				return true
 	return false
+
+
+## Pushes a swimming entity cleanly outside any solid rock, arch pillar, or vent
+## footprint whose top reaches above pos.y - radius (O(1) spatial hash lookup).
+static func push_out_of_rocks(pos: Vector3, radius := 0.7) -> Vector3:
+	var k := Vector2i(floori(pos.x / OB_CELL), floori(pos.z / OB_CELL))
+	if not _obstacles.has(k):
+		return pos
+	var out := pos
+	for o: Vector4 in _obstacles[k]:
+		if out.y > o.w + radius:
+			continue
+		var dx := out.x - o.x
+		var dz := out.z - o.y
+		var rr := o.z + radius
+		var d2 := dx * dx + dz * dz
+		if d2 < rr * rr:
+			# If nearly above the rock crown, lift over it; otherwise deflect radially outside
+			if out.y > o.w - 0.9:
+				out.y = o.w + radius
+			else:
+				var d := sqrt(maxf(d2, 0.0001))
+				var nx := dx / d if d > 0.01 else 1.0
+				var nz := dz / d if d > 0.01 else 0.0
+				out.x = o.x + nx * (rr + 0.05)
+				out.z = o.y + nz * (rr + 0.05)
+	return out
 
 
 ## Hide flora instances inside a world-space box (e.g. under a new habitat
@@ -125,7 +152,7 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 		var top_h := 2.6 * sy
 		var mid := "boulder_%d" % v
 		add_rock.call(mid, rpos, b, true)
-		add_obstacle(p.x, p.y, rad * 0.92)
+		add_obstacle(p.x, p.y, rad * 0.92, rpos.y + top_h)
 		if h < -1.8 and h > -68.0:
 			reef_rocks.append([rpos, rad, top_h, false, mid, Transform3D(b, rpos)])
 			# Cluster 1-2 companion mossy rocks beside big boulders to form cohesive reef walls & crevices
@@ -145,7 +172,7 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 						var srpos := Vector3(sx, sh - 0.15, sz)
 						var smid := "boulder_%d" % (rng.randi() % 4)
 						add_rock.call(smid, srpos, sb, true)
-						add_obstacle(sx, sz, 2.6 * ss * 0.85)
+						add_obstacle(sx, sz, 2.6 * ss * 0.85, srpos.y + 2.3 * ssy)
 						reef_rocks.append([srpos, 2.6 * ss, 2.3 * ssy, false, smid, Transform3D(sb, srpos)])
 
 	# 2. Broad low-profile mossy reef pavement slabs (breaks up bare sand into living reef terrain!)
@@ -185,7 +212,7 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 			var ppos := Vector3(p.x, h - 0.2, p.y)
 			var mid := "pinnacle_%d" % v
 			add_rock.call(mid, ppos, b, true)
-			add_obstacle(p.x, p.y, 3.8 * s)
+			add_obstacle(p.x, p.y, 3.8 * s, ppos.y + 7.4 * s)
 			reef_rocks.append([ppos, 4.0 * s, 7.2 * s, true, mid, Transform3D(b, ppos)])
 		else:
 			var v := rng.randi() % 3
@@ -196,7 +223,7 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 			var lpos := Vector3(p.x, h - 0.25, p.y)
 			var mid := "ledge_%d" % v
 			add_rock.call(mid, lpos, b, true)
-			add_obstacle(p.x, p.y, 4.6 * s)
+			add_obstacle(p.x, p.y, 4.6 * s, lpos.y + 4.0 * sy)
 			reef_rocks.append([lpos, 4.8 * s, 3.8 * sy, false, mid, Transform3D(b, lpos)])
 
 	# Emit GPU-instanced MultiMeshes for all geology in this chunk (huge draw-call savings!)

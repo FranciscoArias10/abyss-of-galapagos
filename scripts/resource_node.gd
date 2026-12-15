@@ -2,7 +2,13 @@ class_name ResourceNode
 extends StaticBody3D
 ## A harvestable mineral outcrop. Aim + E to harvest.
 
-const NAMES := {"titanium": "Titanium Ore", "copper": "Copper Sulfide", "quartz": "Quartz Cluster"}
+const NAMES := {
+	"titanium": "Mena de Titanio",
+	"copper": "Sulfuro de Cobre",
+	"quartz": "Cristal de Cuarzo",
+	"sea_lettuce": "Alga Comestible (Ulva)",
+	"edible_clam": "Ostra Marina Comestible",
+}
 
 var kind := "titanium"
 var amount := 1
@@ -12,7 +18,7 @@ var variant := 0
 func setup(k: String, v: int, rng: RandomNumberGenerator) -> void:
 	kind = k
 	variant = v
-	amount = rng.randi_range(1, 2) if kind != "quartz" else 1
+	amount = rng.randi_range(1, 2) if kind in ["titanium", "copper", "sea_lettuce"] else 1
 
 
 func _ready() -> void:

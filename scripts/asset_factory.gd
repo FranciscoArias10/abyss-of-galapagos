@@ -970,6 +970,84 @@ static func ore_mesh(kind: String, seed: int) -> ArrayMesh:
 		"quartz":
 			parts.append([rock_mesh(seed, 0.6, 0.5, 0.3), Transform3D(), shared("basalt")])
 			parts.append([crystal_cluster(seed, shared("quartz"), 0.9), xf(Vector3(0, 0.1, 0)), shared("quartz")])
+		"sea_lettuce":
+			var leaf_m := mat(Color(0.24, 0.72, 0.28), 0.45, 0.0, Color(0.10, 0.35, 0.12), 0.25)
+			var stem_m := mat(Color(0.14, 0.44, 0.16), 0.65, 0.0)
+			parts.append([rock_mesh(seed, 0.42, 0.4, 0.25), Transform3D(), shared("basalt")])
+			for i in 7:
+				var a := i * TAU / 7.0 + rng.randf_range(-0.2, 0.2)
+				var tilt := rng.randf_range(0.32, 0.72)
+				var b := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, tilt)
+				parts.append([box(Vector3(0.26, 0.62, 0.035)), Transform3D(b, Vector3(cos(a) * 0.14, 0.30, sin(a) * 0.14)), leaf_m])
+			parts.append([sphere(0.16, 8, 5), xf(Vector3(0, 0.12, 0)), stem_m])
+		"edible_clam":
+			var shell_m := mat(Color(0.76, 0.70, 0.60), 0.62, 0.05)
+			var meat_m := mat(Color(0.92, 0.56, 0.36), 0.35, 0.0, Color(0.55, 0.26, 0.12), 0.22)
+			parts.append([sphere(0.42, 12, 7), xf(Vector3(0, 0.14, 0), Vector3(0.08, 0, 0), Vector3(1.15, 0.42, 0.95)), shell_m])
+			parts.append([sphere(0.40, 12, 7), xf(Vector3(0, 0.36, -0.06), Vector3(-0.32, 0, 0), Vector3(1.12, 0.36, 0.92)), shell_m])
+			parts.append([sphere(0.26, 10, 6), xf(Vector3(0, 0.24, 0.08), Vector3.ZERO, Vector3(1.05, 0.42, 0.85)), meat_m])
+	return merge(parts)
+
+
+## 3D rotating inventory item models (procedural geometry, zero texture edits).
+static func flashlight_item_mesh(tier := 0) -> ArrayMesh:
+	var parts := []
+	var body_m := shared("dark_metal") if tier == 0 else (shared("metal") if tier == 1 else mat(Color(0.16, 0.22, 0.28), 0.32, 0.85))
+	var accent_m := shared("orange") if tier < 2 else mat(Color(0.22, 0.86, 1.0), 0.3, 0.4, Color(0.15, 0.85, 1.0), 1.4)
+	var lens_e := 1.8 + float(tier) * 1.4
+	var lens_m := mat(Color(0.88, 0.97, 1.0), 0.12, 0.0, Color(0.75, 0.94, 1.0), lens_e)
+	var r_body := 0.13 + float(tier) * 0.025
+	var len_b := 0.72 + float(tier) * 0.14
+	parts.append([cyl(r_body, r_body * 0.92, len_b, 16), xf(Vector3(0, 0, 0), Vector3(PI * 0.5, 0, 0)), body_m])
+	# Flared reflector head
+	var r_head := r_body * (1.45 + float(tier) * 0.25)
+	parts.append([cyl(r_head, r_body, 0.24 + float(tier) * 0.06, 18), xf(Vector3(0, 0, -len_b * 0.5 - 0.10), Vector3(PI * 0.5, 0, 0)), body_m])
+	parts.append([cyl(r_head * 0.90, r_head * 0.90, 0.04, 18), xf(Vector3(0, 0, -len_b * 0.5 - 0.22 - float(tier) * 0.03), Vector3(PI * 0.5, 0, 0)), lens_m])
+	# Accent rings & top handle on Mk2/Mk3
+	parts.append([cyl(r_body * 1.08, r_body * 1.08, 0.07, 16), xf(Vector3(0, 0, -len_b * 0.22), Vector3(PI * 0.5, 0, 0)), accent_m])
+	if tier >= 1:
+		parts.append([cyl(r_head * 1.04, r_head * 1.04, 0.05, 18), xf(Vector3(0, 0, -len_b * 0.5 - 0.18), Vector3(PI * 0.5, 0, 0)), accent_m])
+	if tier >= 2:
+		parts.append([box(Vector3(0.06, 0.06, len_b * 0.72)), xf(Vector3(0, r_body + 0.15, 0.02)), body_m])
+		parts.append([box(Vector3(0.06, 0.16, 0.06)), xf(Vector3(0, r_body + 0.08, -len_b * 0.28)), body_m])
+		parts.append([box(Vector3(0.06, 0.16, 0.06)), xf(Vector3(0, r_body + 0.08, len_b * 0.30)), body_m])
+	return merge(parts)
+
+
+static func mask_item_mesh(tier := 0) -> ArrayMesh:
+	var parts := []
+	var frame_m := mat(Color(0.08, 0.10, 0.12), 0.52, 0.15) if tier == 0 else (mat(Color(0.14, 0.22, 0.28), 0.36, 0.55) if tier == 1 else mat(Color(0.12, 0.18, 0.24), 0.28, 0.78))
+	var glass_m := mat(Color(0.35, 0.85, 1.0), 0.08, 0.1, Color(0.15, 0.65, 0.85), 0.65 + float(tier) * 0.35)
+	var accent_m := shared("orange") if tier == 1 else mat(Color(0.28, 0.92, 0.85), 0.3, 0.4, Color(0.15, 0.85, 0.8), 1.0)
+	# Sculpted mask body + panoramic viewport
+	parts.append([box(Vector3(0.68, 0.34, 0.22)), xf(Vector3(0, 0.04, 0)), frame_m])
+	parts.append([box(Vector3(0.58, 0.24, 0.05)), xf(Vector3(0, 0.05, -0.10)), glass_m])
+	parts.append([prism(Vector3(0.16, 0.16, 0.18)), xf(Vector3(0, -0.12, -0.05), Vector3(0, 0, PI)), frame_m])
+	# Silicone head strap loop
+	parts.append([cyl(0.28, 0.28, 0.10, 18), xf(Vector3(0, 0.04, 0.24), Vector3(0, 0, 0), Vector3(1.18, 0.85, 1.1)), frame_m])
+	if tier >= 1:
+		# Twin high-flow side valves
+		for sx in [-1.0, 1.0]:
+			parts.append([cyl(0.075, 0.075, 0.22, 12), xf(Vector3(sx * 0.39, -0.02, 0.04), Vector3(0, 0, PI * 0.5)), accent_m])
+	if tier >= 2:
+		# Closed-circuit rebreather dual O2 canisters & hoses
+		for sx in [-1.0, 1.0]:
+			parts.append([cyl(0.11, 0.11, 0.44, 14), xf(Vector3(sx * 0.36, -0.26, 0.10), Vector3(0.25, 0, sx * 0.18)), shared("metal")])
+			parts.append([cyl(0.045, 0.045, 0.26, 10), xf(Vector3(sx * 0.20, -0.24, -0.06), Vector3(0.4, 0, -sx * 0.5)), accent_m])
+	return merge(parts)
+
+
+static func suit_item_mesh() -> ArrayMesh:
+	var parts := []
+	var suit_m := mat(Color(0.09, 0.13, 0.16), 0.55, 0.1)
+	var plate_m := mat(Color(0.24, 0.68, 0.72), 0.32, 0.65, Color(0.10, 0.42, 0.48), 0.55)
+	var copper_m := shared("copper")
+	# Armored neoprene diving vest / repair module
+	parts.append([box(Vector3(0.62, 0.74, 0.26)), xf(Vector3(0, 0, 0)), suit_m])
+	parts.append([box(Vector3(0.46, 0.32, 0.30)), xf(Vector3(0, 0.12, -0.02)), plate_m])
+	parts.append([cyl(0.09, 0.09, 0.34, 12), xf(Vector3(0, -0.16, -0.02), Vector3(PI * 0.5, 0, 0)), copper_m])
+	for sx in [-1.0, 1.0]:
+		parts.append([box(Vector3(0.14, 0.22, 0.24)), xf(Vector3(sx * 0.22, 0.44, 0)), suit_m])
 	return merge(parts)
 
 

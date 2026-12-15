@@ -17,11 +17,19 @@ const STAND_DEPTH := 0.88    # water shallower than this: feet on the bottom, wa
 const SWIM_DEPTH := 1.12     # deeper than this: seamlessly start swimming (waist/chest deep)
 const MOUSE_SENS := 0.0022
 const EYE_Y := 0.72           # eyes above the capsule centre (1.52 m above the feet)
+const CROUCH_EYE_Y := 0.24    # eyes while crouching on land / in base (1.04 m above the feet)
+const STAND_HEIGHT := 1.60
+const CROUCH_HEIGHT := 1.05
 const MAX_OXYGEN := 75.0      # base (Mk1) oxygen reserve; see MASK_TIERS for upgraded masks
 const CRUSH_DEPTH := 160.0
 const BOUND := 225.0
 const LAND_MIN_PITCH := -1.08 # anatomical chin-to-chest downward look limit on land (~-62 deg)
 const SWIM_MIN_PITCH := -1.48 # full downward pitch while diving underwater
+const SUIT_REPAIR_COST := {"titanium": 1, "copper": 1}
+const FOOD_ITEMS := {
+	"sea_lettuce": {"name": "Alga Comestible (Ulva)", "hunger": 28.0, "health": 18.0, "desc": "Lechuga de mar verde recolectada del arrecife. Restaura +28 hambre y +18 salud."},
+	"edible_clam": {"name": "Ostra Marina Comestible", "hunger": 42.0, "health": 32.0, "desc": "Molusco marino nutritivo (especie abundante no amenazada). Restaura +42 hambre y +32 salud."},
+}
 const FLASHLIGHT_TIERS := [
 	{
 		"name": "Linterna Estándar (Mk1)",
@@ -102,11 +110,19 @@ const BODY_TOP_Y := 0.76      # crown of head relative to origin (span 1.56 m)
 @export var surface_hop_speed := 3.6           # Space tap while floating: brief surface bob/hop (m/s)
 
 var health := 100.0
+var hunger := 100.0
+var suit_integrity := 100.0
 var oxygen := MAX_OXYGEN
 var stamina := 100.0
-var inventory := {"titanium": 0, "copper": 0, "quartz": 0}
+var inventory := {"titanium": 0, "copper": 0, "quartz": 0, "sea_lettuce": 0, "edible_clam": 0}
 var flashlight_tier := 0
 var mask_tier := 0
+var mask_worn := true
+var mask_anim_t := 99.0
+var mask_anim_putting_on := false
+var is_crouching := false
+var crouch_t := 0.0           # 0 standing .. 1 fully crouched (out of water only)
+var fly_mode := false         # toggled by triple-tapping 'ñ' (or from DevMenu)
 var in_base := false
 var dead := false
 var sprinting := false
@@ -133,7 +149,14 @@ var swim_effort := 0.0
 var water_vel := Vector3.ZERO
 var _roll := 0.0
 var _was_above := true
-var _was_in_water := false
+var _mask_needs_clear := false  # true ONLY after the mask glass was genuinely submerged underwater
+var _dry_land_t := 0.0          # continuous seconds standing completely dry on land (auto-remove mask trigger)
+var _prev_vy := 0.0             # vertical velocity before move_and_slide (catches fast water entry)
+var _fast_entry_lock := 0.0     # prevents walking underwater after plunging at high speed
+var _col_shape: CollisionShape3D
+var _capsule: CapsuleShape3D
+var _ntilde_taps := 0
+var _ntilde_last_ms := 0
 var _alarm_t := 0.0
 var _warned_open := false
 var on_land := false        # walking on an island / in the shallows
@@ -160,12 +183,12 @@ func _ready() -> void:
 	collision_layer = 8
 	collision_mask = 1 | 2 | 4
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
-	var cs := CollisionShape3D.new()
-	var cap := CapsuleShape3D.new()
-	cap.radius = 0.35
-	cap.height = 1.6
-	cs.shape = cap
-	add_child(cs)
+	_col_shape = CollisionShape3D.new()
+	_capsule = CapsuleShape3D.new()
+	_capsule.radius = 0.35
+	_capsule.height = STAND_HEIGHT
+	_col_shape.shape = _capsule
+	add_child(_col_shape)
 
 	head = Node3D.new()
 	head.position = Vector3(0, EYE_Y, 0)
@@ -269,13 +292,121 @@ func craft_upgrade(kind: String, tier: int) -> bool:
 	return true
 
 
+func effective_crush_depth() -> float:
+	# Torn diving suit reduces pressure resistance (160 m at 100% down to 85 m at 0%)
+	return lerpf(85.0, CRUSH_DEPTH, clampf(suit_integrity / 100.0, 0.0, 1.0))
+
+
+func damage_suit(amount: float) -> void:
+	if amount <= 0.0 or fly_mode:
+		return
+	suit_integrity = maxf(0.0, suit_integrity - amount)
+	if Game.instance and Game.instance.hud:
+		if suit_integrity <= 0.0:
+			Game.instance.hud.message("¡Traje destruido! Repáralo con Titanio + Cobre (Tab o R).", HUD.DANGER)
+		elif suit_integrity < 60.0:
+			Game.instance.hud.message("Traje dañado (%d%%) — repara con 1 Titanio + 1 Cobre." % int(suit_integrity), HUD.WARN)
+
+
+func repair_suit() -> bool:
+	if suit_integrity >= 99.5:
+		if Game.instance and Game.instance.hud:
+			Game.instance.hud.message("El traje ya está al 100%.", HUD.INFO)
+		return false
+	if not can_afford(SUIT_REPAIR_COST):
+		if Game.instance and Game.instance.hud:
+			Game.instance.hud.message("Necesitas 1 Titanio y 1 Cobre para reparar el traje.", HUD.WARN)
+		return false
+	pay(SUIT_REPAIR_COST)
+	suit_integrity = minf(100.0, suit_integrity + 45.0)
+	Audio.play("build", -5.0, 0.06)
+	if Game.instance and Game.instance.hud:
+		Game.instance.hud.message("Traje reparado (%d%%)." % int(suit_integrity), HUD.GOOD)
+	return true
+
+
+func eat_food(kind := "") -> bool:
+	var pick := kind
+	if pick == "":
+		if int(inventory.get("edible_clam", 0)) > 0:
+			pick = "edible_clam"
+		elif int(inventory.get("sea_lettuce", 0)) > 0:
+			pick = "sea_lettuce"
+		else:
+			if Game.instance and Game.instance.hud:
+				Game.instance.hud.message("No tienes comida marina (recolecta Alga Comestible u Ostra con E).", HUD.WARN)
+			return false
+	if not FOOD_ITEMS.has(pick) or int(inventory.get(pick, 0)) <= 0:
+		return false
+	if hunger >= 99.5 and health >= 99.5:
+		if Game.instance and Game.instance.hud:
+			Game.instance.hud.message("Salud y hambre ya están al máximo.", HUD.INFO)
+		return false
+	inventory[pick] = int(inventory[pick]) - 1
+	var spec: Dictionary = FOOD_ITEMS[pick]
+	hunger = minf(100.0, hunger + float(spec["hunger"]))
+	health = minf(100.0, health + float(spec["health"]))
+	if arms:
+		arms.eat_gesture()
+	Audio.play("harvest", -7.0, 0.12)
+	if Game.instance and Game.instance.hud:
+		Game.instance.hud.message("Comiste %s (+%d hambre, +%d salud)." % [spec["name"], int(spec["hunger"]), int(spec["health"])], HUD.GOOD)
+	return true
+
+
+## Toggles the diving mask on/off with a dedicated two-hand animation.
+func toggle_mask(put_on := not mask_worn, auto := false) -> void:
+	if put_on == mask_worn:
+		return
+	mask_worn = put_on
+	mask_anim_t = 0.0
+	mask_anim_putting_on = put_on
+	if not mask_worn:
+		_mask_needs_clear = false
+		if Game.instance and Game.instance.hud:
+			Game.instance.hud.wet = 0.0
+			Game.instance.hud.wipe_clear = 0.0
+	Audio.play("ui_click" if put_on else "ui_hover", -8.0, 0.08)
+	if Game.instance and Game.instance.hud and not auto:
+		Game.instance.hud.message("Máscara puesta" if put_on else "Máscara retirada (pulsa G para volver a ponerla)", HUD.INFO)
+
+
+func toggle_fly_mode() -> void:
+	fly_mode = not fly_mode
+	velocity = Vector3.ZERO
+	is_crouching = false
+	if Game.instance and Game.instance.hud:
+		Game.instance.hud.message("Modo Vuelo ACTIVADO (ñ×3 para salir)" if fly_mode else "Modo Vuelo DESACTIVADO", HUD.GOOD if fly_mode else HUD.INFO)
+
+
+func _is_ntilde_event(ev: InputEventKey) -> bool:
+	return ev.unicode == 0x00F1 or ev.unicode == 0x00D1 or int(ev.keycode) == 0x00D1 or int(ev.keycode) == 0x00F1
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and not dead:
+		var kev := event as InputEventKey
+		if _is_ntilde_event(kev):
+			var now := Time.get_ticks_msec()
+			if now - _ntilde_last_ms > 650:
+				_ntilde_taps = 0
+			_ntilde_taps += 1
+			_ntilde_last_ms = now
+			if _ntilde_taps >= 3:
+				_ntilde_taps = 0
+				toggle_fly_mode()
+				get_viewport().set_input_as_handled()
+		else:
+			_ntilde_taps = 0
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	var ui_open := (InventoryUI.instance and InventoryUI.instance.is_open) or (MapView.instance and MapView.instance.is_open)
+	var ui_open := (InventoryUI.instance and InventoryUI.instance.is_open) or (MapView.instance and MapView.instance.is_open) or (DevMenu.instance and DevMenu.instance.is_open)
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead and not ui_open:
 		var mm := event as InputEventMouseMotion
 		var sens := MOUSE_SENS * Settings.mouse_sens
 		rotate_y(-mm.relative.x * sens)
-		var min_p := LAND_MIN_PITCH if (on_land or in_base) else SWIM_MIN_PITCH
+		var min_p := LAND_MIN_PITCH if ((on_land or in_base) and not fly_mode) else SWIM_MIN_PITCH
 		_pitch = clampf(_pitch - mm.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), min_p, 1.48)
 		head.rotation.x = _pitch
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -288,13 +419,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("flashlight"):
 		flashlight_on = not flashlight_on
 		flashlight.visible = flashlight_on
+	elif event.is_action_pressed("toggle_mask"):
+		toggle_mask(not mask_worn, false)
+	elif event.is_action_pressed("quick_eat"):
+		eat_food("")
 	elif event.is_action_pressed("interact"):
 		_interact()
 	elif event.is_action_pressed("repair"):
-		if in_base:
+		if in_base and Game.instance.base.hull < 100.0:
+			Game.instance.base.repair(self)
+		elif suit_integrity < 99.5:
+			repair_suit()
+		elif in_base:
 			Game.instance.base.repair(self)
 		else:
-			Game.instance.hud.message("Repairs must be done from inside the habitat.", HUD.WARN)
+			Game.instance.hud.message("Traje al 100%. Las reparaciones del casco se hacen dentro del hábitat.", HUD.INFO)
 
 
 func set_look(yaw: float, pitch: float) -> void:
@@ -329,25 +468,48 @@ func _physics_process(delta: float) -> void:
 	surface_height = Water.wave_height(global_position.x, global_position.z)
 	submersion = _compute_submersion(global_position.y, surface_height)
 	_water_entry_t += delta
+	_fast_entry_lock = maxf(0.0, _fast_entry_lock - delta)
 	var input_v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var was_land := on_land
+	var ui_block := (InventoryUI.instance and InventoryUI.instance.is_open) or (DevMenu.instance and DevMenu.instance.is_open)
+	if ui_block:
+		input_v = Vector2.ZERO
+	if fly_mode:
+		on_land = false
+		at_surface = false
+		is_crouching = false
+		_update_crouch_shape(delta)
+		_fly_physics(input_v, delta)
+		_snow.visible = false
+		move_and_slide()
+		_update_interact()
+		RenderingServer.global_shader_parameter_set("player_pos", global_position)
+		RenderingServer.global_shader_parameter_set("water_current", Vector3.ZERO)
+		return
 	_update_land_state()
-	if on_land and not was_land and _was_in_water and not in_base:
-		# Stepping/climbing out of the sea onto a beach leaves seawater dripping on the mask glass
-		if Game.instance and Game.instance.hud:
-			Game.instance.hud.splash_mask(0.95)
 	if in_base or on_land:
 		env_state = EnvState.IN_BASE if in_base else EnvState.LAND
 		at_surface = false
-		_was_in_water = false
 		_walk_physics(input_v, delta)
 	else:
+		is_crouching = false
 		motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 		_water_air_physics(input_v, delta)
-		if (env_state == EnvState.UNDERWATER or env_state == EnvState.SURFACE) and submersion > 0.72:
-			_was_in_water = true
+	_update_crouch_shape(delta)
 	_snow.visible = env_state == EnvState.UNDERWATER and not _was_above
+	_prev_vy = velocity.y
 	move_and_slide()
+	# Post-collision high-speed water plunge safeguard: if hitting the seabed or a submerged
+	# rock at high speed while under swimmable water, immediately force swimming state
+	if not in_base:
+		var post_water := surface_height - (global_position.y + BODY_BOTTOM_Y)
+		var post_sub := _compute_submersion(global_position.y, surface_height)
+		if _prev_vy < -3.2 and (post_water > 0.72 or post_sub > 0.48):
+			on_land = false
+			is_crouching = false
+			_fast_entry_lock = 0.55
+			if env_state == EnvState.LAND or env_state == EnvState.AIRBORNE:
+				env_state = EnvState.UNDERWATER if post_sub > 0.62 else EnvState.SURFACE
+				motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	var p := global_position
 	p.x = clampf(p.x, -6000.0, 6000.0)   # no wall: open ocean beyond the shelf
 	p.z = clampf(p.z, -6000.0, 6000.0)
@@ -358,15 +520,53 @@ func _physics_process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("water_current", water_vel)
 
 
-## Fraction of the diver's body below the wave surface (0 = feet clear of water,
-## ~0.8 = shoulders at waterline, 1 = head completely submerged).
-func _compute_submersion(y: float, surf: float) -> float:
-	return clampf((surf - (y + BODY_BOTTOM_Y)) / (BODY_TOP_Y - BODY_BOTTOM_Y), 0.0, 1.0)
+func _fly_physics(input_v: Vector2, delta: float) -> void:
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	env_state = EnvState.AIRBORNE if submersion < 0.35 else EnvState.UNDERWATER
+	var raw_dir := camera.global_transform.basis * Vector3(input_v.x, 0.0, input_v.y)
+	var vert := Input.get_axis("swim_down", "swim_up")
+	var wish := raw_dir + Vector3.UP * vert
+	if wish.length() > 1.0:
+		wish = wish.normalized()
+	var spd := 28.0 if Input.is_action_pressed("sprint") else 12.0
+	velocity = velocity.lerp(wish * spd, 1.0 - exp(-10.0 * delta))
+	swim_effort = 0.0
+	walk_amt = 0.0
+	water_vel = Vector3.ZERO
+
+
+func _can_stand_up() -> bool:
+	var from := global_position + Vector3(0.0, 0.15, 0.0)
+	var to := global_position + Vector3(0.0, BODY_TOP_Y + 0.05, 0.0)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2)
+	q.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _update_crouch_shape(delta: float) -> void:
+	var allow := (on_land or in_base) and not fly_mode
+	var want := allow and Input.is_action_pressed("crouch")
+	if not want and is_crouching and allow and not _can_stand_up():
+		want = true
+	is_crouching = want
+	crouch_t = move_toward(crouch_t, 1.0 if is_crouching else 0.0, delta * 7.5)
+	var s := crouch_t * crouch_t * (3.0 - 2.0 * crouch_t)
+	if _capsule and _col_shape:
+		var h := lerpf(STAND_HEIGHT, CROUCH_HEIGHT, s)
+		_capsule.height = h
+		# Keep capsule feet pinned at BODY_BOTTOM_Y (-0.80) so crouching never sinks/floats
+		_col_shape.position.y = BODY_BOTTOM_Y + h * 0.5
+	if head:
+		head.position.y = lerpf(EYE_Y, CROUCH_EYE_Y, s)
 
 
 ## Standing water depth at the diver (surface minus ground), with hysteresis
 ## between walking (shallows, beaches, islands) and ocean states.
 ## Never allows walking underwater when deeply submerged or plunging fast into the sea.
+func _compute_submersion(y: float, surf: float) -> float:
+	return clampf((surf - (y + BODY_BOTTOM_Y)) / (BODY_TOP_Y - BODY_BOTTOM_Y), 0.0, 1.0)
+
+
 func _update_land_state() -> void:
 	if in_base:
 		on_land = false
@@ -375,20 +575,36 @@ func _update_land_state() -> void:
 	var ground := Terrain.height_at(p.x, p.z)
 	var water := surface_height - ground
 	var feet := p.y + BODY_BOTTOM_Y
+	var actual_water := surface_height - feet
+	var fast_down := velocity.y < -3.2 or _prev_vy < -3.2
+	# Any fast plunge into knee/waist+ water immediately locks out land-walking
+	if fast_down and (water > 0.72 or actual_water > 0.65 or submersion > 0.42):
+		on_land = false
+		_fast_entry_lock = 0.55
+		return
+	if _fast_entry_lock > 0.0 and (water > 0.45 or submersion > 0.30):
+		on_land = false
+		return
 	if on_land:
-		# leave land immediately once water reaches chest depth, body is submerged,
+		# leave land immediately once water reaches waist/chest depth, body is submerged,
 		# or the diver steps/jumps off a shore/rock over swimmable water
-		var actual_water := surface_height - feet
-		if water > SWIM_DEPTH or actual_water > SWIM_DEPTH or submersion > 0.72 or (not is_on_floor() and water > STAND_DEPTH) or (feet > ground + 2.5 and water > 0.6):
+		if water > SWIM_DEPTH or actual_water > SWIM_DEPTH or submersion > 0.68 or (not is_on_floor() and water > STAND_DEPTH) or (feet > ground + 2.2 and water > 0.55):
 			on_land = false
-	elif water < STAND_DEPTH and submersion < 0.58 and feet < ground + 0.45 and velocity.y <= 1.5 and (water < 0.25 or velocity.y > -4.0) and not Input.is_action_pressed("swim_down"):
+	elif water < STAND_DEPTH and actual_water < STAND_DEPTH and submersion < 0.52 and feet < ground + 0.45 and velocity.y <= 1.5 and (water < 0.25 or not fast_down) and not Input.is_action_pressed("swim_down"):
 		on_land = true
 		velocity.y = minf(velocity.y, 0.0)
 
 
-## Walking like a person: gravity, run (uses stamina), jump; slower while
-## wading through water. Also used inside the habitat.
+## Walking like a person: gravity, run (uses stamina), crouch (out of water only),
+## jump; slower while wading through water. Also used inside the habitat.
 func _walk_physics(input_v: Vector2, delta: float) -> void:
+	# Hard guard: never walk underwater outside the habitat
+	if not in_base and (surface_height - (global_position.y + BODY_BOTTOM_Y) > SWIM_DEPTH or submersion > 0.68):
+		on_land = false
+		is_crouching = false
+		env_state = EnvState.UNDERWATER
+		motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+		return
 	motion_mode = CharacterBody3D.MOTION_MODE_GROUNDED
 	at_surface = false
 	floor_snap_length = 0.4
@@ -396,8 +612,9 @@ func _walk_physics(input_v: Vector2, delta: float) -> void:
 	var dir := transform.basis * Vector3(input_v.x, 0, input_v.y)
 	dir.y = 0.0
 	var moving := input_v.length() > 0.1
-	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and moving and not in_base
-	var spd := (RUN_SPEED if sprinting else WALK_SPEED) * (1.3 if in_base and Input.is_action_pressed("sprint") else 1.0)
+	sprinting = Input.is_action_pressed("sprint") and stamina > 2.0 and moving and not in_base and not is_crouching
+	var spd := (RUN_SPEED if sprinting else WALK_SPEED) * (1.3 if in_base and Input.is_action_pressed("sprint") and not is_crouching else 1.0)
+	spd *= lerpf(1.0, 0.52, crouch_t)
 	# wading: water around the legs slows you down
 	var p := global_position
 	var wade := clampf((surface_height - (p.y + BODY_BOTTOM_Y)) / 1.0, 0.0, 1.0) if not in_base else 0.0
@@ -408,7 +625,7 @@ func _walk_physics(input_v: Vector2, delta: float) -> void:
 	velocity.z = lerpf(velocity.z, target.z, 1.0 - exp(-accel * delta))
 	if is_on_floor():
 		air_time = 0.0
-		if Input.is_action_just_pressed("swim_up"):
+		if Input.is_action_just_pressed("swim_up") and not is_crouching:
 			velocity.y = 5.2
 		var hs := Vector2(velocity.x, velocity.z).length()
 		walk_amt = lerpf(walk_amt, clampf(hs / RUN_SPEED * 1.4, 0.0, 1.0), 1.0 - exp(-8.0 * delta))
@@ -652,11 +869,15 @@ func _interact() -> void:
 		arms.grab()
 		if on_land or in_base:
 			body.one_shot("pick_up", 0.7, 4.2, 1.7)
-		var names := {"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo"}
+		var names := {
+			"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo",
+			"sea_lettuce": "Alga Comestible", "edible_clam": "Ostra Comestible",
+		}
 		for k in inventory:
 			var got := int(inventory[k]) - int(before.get(k, 0))
 			if got > 0:
-				Game.instance.hud.message("+%d %s  (total %d · Tab para ver el reloj)" % [got, names.get(k, k), int(inventory[k])], HUD.GOOD)
+				var tip := "Q para comer · Tab inventario" if FOOD_ITEMS.has(k) else "Tab inventario"
+				Game.instance.hud.message("+%d %s  (total %d · %s)" % [got, names.get(k, k), int(inventory[k]), tip], HUD.GOOD)
 
 
 func _process(delta: float) -> void:
@@ -692,10 +913,11 @@ func _process(delta: float) -> void:
 		bob += exp(-st * 3.5) * sin(st * 8.0) * 0.08
 	elif absf(head.rotation.x - _pitch) > 0.0001:
 		head.rotation.x = _pitch
+	mask_anim_t += delta
 	if on_land or in_base:
-		bob = -absf(sin(walk_phase)) * 0.055 * walk_amt
-		sx += sin(walk_phase) * 0.025 * walk_amt
-		if _pitch < LAND_MIN_PITCH:
+		bob = -absf(sin(walk_phase)) * 0.055 * walk_amt * lerpf(1.0, 0.55, crouch_t)
+		sx += sin(walk_phase) * 0.025 * walk_amt * lerpf(1.0, 0.55, crouch_t)
+		if not fly_mode and _pitch < LAND_MIN_PITCH:
 			_pitch = move_toward(_pitch, LAND_MIN_PITCH, delta * 3.8)
 			head.rotation.x = _pitch
 	# reading the watch: the view steadies so the dial can be read
@@ -714,10 +936,26 @@ func _process(delta: float) -> void:
 	var base := Game.instance.base
 	var base_air := in_base and base.has_air()
 	var o2_cap := max_oxygen()
-	if head_above or base_air:
-		oxygen = minf(o2_cap, oxygen + 34.0 * delta)
+
+	# Auto-remove diving mask with animation once the player fully exits onto dry land
+	if on_land and not in_base and submersion < 0.08:
+		_dry_land_t += delta
+		if _dry_land_t > 0.65 and mask_worn and mask_anim_t > 1.2:
+			toggle_mask(false, true)
 	else:
-		var use := (1.0 + (0.9 if sprinting else 0.0)) * (1.0 + (depth / 300.0) * depth_o2_factor())
+		_dry_land_t = 0.0
+
+	var submerged_no_mask := not head_above and not base_air and not mask_worn and not fly_mode
+	if fly_mode:
+		oxygen = minf(o2_cap, oxygen + 50.0 * delta)
+		stamina = minf(100.0, stamina + 40.0 * delta)
+	elif head_above or base_air:
+		oxygen = minf(o2_cap, oxygen + 36.0 * delta)
+	else:
+		# Suit damage & missing mask both penalize underwater endurance sharply
+		var suit_leak := lerpf(1.60, 1.0, clampf(suit_integrity / 100.0, 0.0, 1.0))
+		var mask_pen := 3.2 if not mask_worn else 1.0
+		var use := (1.0 + (0.9 if sprinting else 0.0)) * (1.0 + (depth / 300.0) * depth_o2_factor()) * suit_leak * mask_pen
 		oxygen = maxf(0.0, oxygen - use * delta)
 		var prev_b := _breath_t
 		_breath_t -= delta
@@ -727,63 +965,91 @@ func _process(delta: float) -> void:
 			_breath_t = 3.5 + randf_range(-0.3, 0.5)
 			_breath.restart()
 			Audio.play("bubbles", -9.0, 0.08)
+
+	# Clean mask-fogging state machine:
+	# - _mask_needs_clear is ONLY armed while the mask glass itself is submerged underwater
+	# - When head rises above water, it fogs/drips ONCE and clears _mask_needs_clear
+	# - If head was already above water and mask is clear, stepping onto land NEVER re-fogs!
+	if not head_above and not in_base and mask_worn and _under_t > 0.20:
+		_mask_needs_clear = true
 	if head_above != _was_above and not in_base:
 		if _water_entry_t > 0.35:
 			Audio.play("splash", -6.0 if head_above else -9.0, 0.1)
-		if head_above and _under_t > 0.25:
-			_surfaced(_under_t > 1.1)
+		if head_above and _mask_needs_clear and mask_worn:
+			_mask_needs_clear = false
+			_surfaced(_under_t > 0.9)
 	_under_t = 0.0 if head_above else _under_t + delta
 	_was_above = head_above
+
 	if _gasp_left > 0:
 		_gasp_timer -= delta
 		if _gasp_timer <= 0.0:
 			_gasp_left -= 1
 			_gasp_timer = 1.5
 			Audio.play("inhale", -6.0, 0.08)
-	if oxygen < o2_cap * 0.25 and not head_above and not base_air:
-		_alarm_t -= delta
-		if _alarm_t <= 0.0:
-			_alarm_t = 1.6 if oxygen > 0.0 else 0.9
-			Audio.play("alarm", -10.0, 0.0)
-	if oxygen <= 0.0:
-		hazards.append("NO OXYGEN")
-		take_damage(9.0 * delta, "Drowned", false)
-	elif oxygen < o2_cap * 0.25:
-		hazards.append("OXYGEN LOW")
+	if not fly_mode:
+		if submerged_no_mask:
+			hazards.append("SIN MÁSCARA [G] — O₂ Y ENERGÍA BAJAN RÁPIDO")
+		if oxygen < o2_cap * 0.25 and not head_above and not base_air:
+			_alarm_t -= delta
+			if _alarm_t <= 0.0:
+				_alarm_t = 1.6 if oxygen > 0.0 else 0.9
+				Audio.play("alarm", -10.0, 0.0)
+		if oxygen <= 0.0:
+			hazards.append("SIN OXÍGENO")
+			take_damage(10.0 * delta, "Drowned", false)
+		elif oxygen < o2_cap * 0.25:
+			hazards.append("OXÍGENO BAJO")
 
-	if sprinting:
-		stamina = maxf(0.0, stamina - 20.0 * delta)
-	else:
-		stamina = minf(100.0, stamina + 12.0 * delta)
+		# Stamina: severe underwater drain without mask; slower recovery when hungry
+		if submerged_no_mask:
+			var sdrain := 32.0 if sprinting else 14.5
+			stamina = maxf(0.0, stamina - sdrain * delta)
+		elif sprinting:
+			stamina = maxf(0.0, stamina - 20.0 * delta)
+		else:
+			var rec := 12.0 if hunger > 25.0 else 5.5
+			stamina = minf(100.0, stamina + rec * delta)
 
-	# open ocean past the shelf: nothing to hold on to, the cold and the
-	# currents slowly wear the diver down (faster the farther out)
-	var out := Terrain.outside_amount(global_position.x, global_position.z)
-	if out > 0.0:
-		hazards.append("MAR ABIERTO — REGRESA")
-		take_damage((0.8 + out * 0.015) * delta, "Lost in the open ocean", false)
-		if not _warned_open:
-			_warned_open = true
-			Game.instance.hud.message("Te alejaste del archipiélago: en mar abierto pierdes salud. Regresa hacia las islas.", HUD.DANGER)
-	elif out < -10.0:
-		_warned_open = false
-	if depth > CRUSH_DEPTH and not in_base:
-		hazards.append("CRUSH DEPTH")
-		take_damage((3.0 + (depth - CRUSH_DEPTH) * 0.2) * delta, "Crushed by the pressure of the deep", false)
-	elif depth > CRUSH_DEPTH - 20.0 and not in_base:
-		hazards.append("APPROACHING CRUSH DEPTH")
+		# Hunger drains steadily over time (eat ocean food with Q or Inventory to recover hunger & health!)
+		var h_rate := 0.65 if sprinting else (0.44 if swim_effort > 0.2 or walk_amt > 0.2 else 0.28)
+		hunger = maxf(0.0, hunger - h_rate * delta)
+		if hunger <= 0.0:
+			hazards.append("INANICIÓN — COME ALGO DEL OCÉANO")
+			take_damage(2.0 * delta, "Starved to death", false)
+		elif hunger < 25.0:
+			hazards.append("HAMBRE (Q PARA COMER)")
 
-	for v in Game.instance.vents:
-		var top: Vector3 = v
-		var rel := global_position - top
-		var horiz := Vector2(rel.x, rel.z).length()
-		if (rel.length() < 4.0) or (horiz < 2.2 and rel.y > 0.0 and rel.y < 14.0):
-			hazards.append("THERMAL BURN")
-			take_damage(22.0 * delta, "Scalded by a hydrothermal vent", false)
-			break
+		if suit_integrity < 50.0:
+			hazards.append("TRAJE DAÑADO (%d%%) — REPARA [R / Tab]" % int(suit_integrity))
 
-	if oxygen > 15.0 and health < 100.0 and _since_damage > 5.0:
-		health = minf(100.0, health + 1.2 * delta)
+		# open ocean past the shelf
+		var out := Terrain.outside_amount(global_position.x, global_position.z)
+		if out > 0.0:
+			hazards.append("MAR ABIERTO — REGRESA")
+			take_damage((0.8 + out * 0.015) * delta, "Lost in the open ocean", false)
+			if not _warned_open:
+				_warned_open = true
+				Game.instance.hud.message("Te alejaste del archipiélago: en mar abierto pierdes salud. Regresa hacia las islas.", HUD.DANGER)
+		elif out < -10.0:
+			_warned_open = false
+
+		var crush := effective_crush_depth()
+		if depth > crush and not in_base:
+			hazards.append("PROFUNDIDAD APLASTANTE")
+			take_damage((3.5 + (depth - crush) * 0.22) * delta, "Crushed by the pressure of the deep", false)
+		elif depth > crush - 20.0 and not in_base:
+			hazards.append("CERCA DEL LÍMITE DE PRESIÓN")
+
+		for v in Game.instance.vents:
+			var top: Vector3 = v
+			var rel := global_position - top
+			var horiz := Vector2(rel.x, rel.z).length()
+			if (rel.length() < 4.0) or (horiz < 2.2 and rel.y > 0.0 and rel.y < 14.0):
+				hazards.append("QUEMADURA TÉRMICA")
+				take_damage(22.0 * delta, "Scalded by a hydrothermal vent", false)
+				break
+	# NO automatic health regeneration: player must eat ocean food to heal!
 
 
 ## Third-person view: the camera backs off behind and above the head (pulled
@@ -812,7 +1078,7 @@ func _update_view(delta: float) -> void:
 ## The head just broke the surface after a dive: water sheets and drips down
 ## the mask glass, plus a breath gasp & hand wipe after a longer dive.
 func _surfaced(full_breath := true) -> void:
-	if Game.instance and Game.instance.hud:
+	if mask_worn and Game.instance and Game.instance.hud:
 		Game.instance.hud.splash_mask(1.0)
 	if not full_breath:
 		return
@@ -870,8 +1136,14 @@ func respawn(pos: Vector3) -> void:
 	for k in inventory:
 		inventory[k] = int(inventory[k]) / 2
 	health = 100.0
+	hunger = 100.0
+	suit_integrity = 100.0
 	oxygen = max_oxygen()
 	stamina = 100.0
+	mask_worn = true
+	_mask_needs_clear = false
+	is_crouching = false
+	crouch_t = 0.0
 	velocity = Vector3.ZERO
 	global_position = pos
 	dead = false
@@ -879,4 +1151,5 @@ func respawn(pos: Vector3) -> void:
 	env_state = EnvState.UNDERWATER
 	air_time = 0.0
 	_water_entry_t = 99.0
+	_fast_entry_lock = 0.0
 	_since_damage = 99.0

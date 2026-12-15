@@ -1,29 +1,20 @@
 class_name InventoryUI
 extends CanvasLayer
-## ARK-style diegetic holographic forearm / wrist computer interface.
-## Toggled with Tab or I: raises the diver's left forearm, projects a glowing
-## cyan holographic beam from the wrist dive computer, frees the cursor in
-## real time (ocean stays live behind it), and lets the player inspect their
-## inventory, craft progressive Flashlight & Oxygen Mask upgrades, and jump
-## directly into Habitat building.
+## ARK-style diegetic holographic forearm inventory, 3D rotating item slots,
+## live per-slot crafting / missing-material indicator, habitat builder catalog,
+## and Galápagos Marine Species Encyclopedia.
 
 static var instance: InventoryUI
 
-enum Tab { INVENTORY, UPGRADES, HABITAT }
-
-const RESOURCE_INFO := [
-	{"id": "titanium", "name": "Titanio", "hint": "Placas estructurales del arrecife y paredes basálticas."},
-	{"id": "copper", "name": "Cobre", "hint": "Conductores eléctricos cerca de rocas y fumarolas."},
-	{"id": "quartz", "name": "Cuarzo", "hint": "Cristales ópticos para visores, paneles solares y focos."},
-]
+enum Tab { GEAR, HABITAT, SPECIES }
 
 const HABITAT_INFO := [
-	{"name": "Sala de Hábitat", "desc": "Módulo principal presurizado con aire respirable."},
-	{"name": "Pasillo", "desc": "Conecta módulos y amplía la estructura del hábitat."},
-	{"name": "Escotilla", "desc": "Acceso hermético para entrar y salir de la base."},
-	{"name": "Panel Solar", "desc": "Genera energía en aguas someras iluminadas."},
-	{"name": "Generador Térmico", "desc": "Alta energía junto a fumarolas hidrotermales."},
-	{"name": "Refuerzo de Casco", "desc": "Aumenta la integridad estructural contra presión y ataques."},
+	{"id": "room", "name": "Sala de Hábitat", "desc": "Módulo principal presurizado con aire respirable."},
+	{"id": "corridor", "name": "Pasillo", "desc": "Conecta módulos y amplía la estructura del hábitat."},
+	{"id": "hatch", "name": "Escotilla", "desc": "Acceso hermético para entrar y salir de la base."},
+	{"id": "solar", "name": "Panel Solar", "desc": "Genera energía en aguas someras iluminadas."},
+	{"id": "thermal", "name": "Generador Térmico", "desc": "Alta energía junto a fumarolas hidrotermales."},
+	{"id": "reinforce", "name": "Refuerzo de Casco", "desc": "Aumenta la integridad estructural contra presión y ataques."},
 ]
 
 const HOLO_SCANLINE_SHADER := """
@@ -33,25 +24,26 @@ void fragment() {
 	float scan = 0.94 + 0.06 * sin(UV.y * 260.0 - t * 6.0);
 	float edge = smoothstep(0.0, 0.03, UV.x) * smoothstep(1.0, 0.97, UV.x) * smoothstep(0.0, 0.03, UV.y) * smoothstep(1.0, 0.97, UV.y);
 	float shimmer = 0.025 * sin(UV.y * 12.0 - t * 2.4);
-	vec3 col = vec3(0.015, 0.075, 0.115) * scan + vec3(0.05, 0.24, 0.30) * shimmer;
+	vec3 col = vec3(0.014, 0.070, 0.108) * scan + vec3(0.05, 0.24, 0.30) * shimmer;
 	float border_glow = (1.0 - edge) * 0.22;
-	COLOR = vec4(col + vec3(0.18, 0.72, 0.85) * border_glow, 0.80);
+	COLOR = vec4(col + vec3(0.18, 0.72, 0.85) * border_glow, 0.84);
 }
 """
 
 var is_open := false
-var active_tab: int = Tab.INVENTORY
+var active_tab: int = Tab.GEAR
+var selected_id := "flashlight"
 
 var _root: Control
 var _rays: _HoloRays
 var _panel: PanelContainer
 var _scan_mat: ShaderMaterial
-var _content_box: VBoxContainer
-var _summary_label: Label
+var _res_strip: HBoxContainer
+var _grid_box: GridContainer
+var _inspector_box: VBoxContainer
 var _tab_buttons: Array[Button] = []
 var _open_t := 0.0
 var _t := 0.0
-var _refresh_timer := 0.0
 
 
 func _ready() -> void:
@@ -68,26 +60,24 @@ func _build() -> void:
 	_root.visible = false
 	add_child(_root)
 
-	# Live holographic projection rays from the 3D wrist computer to the panel corners
 	_rays = _HoloRays.new()
 	_rays.ui = self
 	_rays.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_rays)
 
-	# Main floating holographic projection panel (positioned cleanly above the raised left forearm)
 	_panel = PanelContainer.new()
 	_panel.anchor_left = 0.5
 	_panel.anchor_right = 0.5
 	_panel.anchor_top = 0.5
 	_panel.anchor_bottom = 0.5
-	_panel.offset_left = -360
-	_panel.offset_right = 475
+	_panel.offset_left = -455
+	_panel.offset_right = 495
 	_panel.offset_top = -355
-	_panel.offset_bottom = 265
+	_panel.offset_bottom = 275
 	var pstyle := StyleBoxFlat.new()
-	pstyle.bg_color = Color(0.015, 0.07, 0.105, 0.84)
-	pstyle.border_color = Color(0.32, 0.90, 1.0, 0.78)
+	pstyle.bg_color = Color(0.015, 0.07, 0.105, 0.86)
+	pstyle.border_color = Color(0.32, 0.90, 1.0, 0.80)
 	pstyle.set_border_width_all(2)
 	pstyle.set_corner_radius_all(12)
 	pstyle.set_content_margin_all(0)
@@ -97,7 +87,6 @@ func _build() -> void:
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(_panel)
 
-	# Subtle animated holographic scanline backdrop inside panel
 	var scan := ColorRect.new()
 	scan.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scan.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -109,8 +98,8 @@ func _build() -> void:
 	_panel.add_child(scan)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 22)
-	margin.add_theme_constant_override("margin_right", 22)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
 	margin.add_theme_constant_override("margin_top", 14)
 	margin.add_theme_constant_override("margin_bottom", 14)
 	_panel.add_child(margin)
@@ -119,65 +108,76 @@ func _build() -> void:
 	main_vb.add_theme_constant_override("separation", 10)
 	margin.add_child(main_vb)
 
-	# --- Header bar
+	# --- Compact icon-based header + resource strip (no cluttered wall of text!)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	main_vb.add_child(header)
 
-	var title_vb := VBoxContainer.new()
-	title_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_vb.add_theme_constant_override("separation", 2)
-	header.add_child(title_vb)
-
-	var htitle := _lbl("SISTEMA DE MUÑECA · GALÁPAGOS", 21, Color(0.55, 0.96, 1.0))
-	title_vb.add_child(htitle)
-	_summary_label = _lbl("EN LÍNEA · TIEMPO REAL", 13, Color(0.68, 0.85, 0.90))
-	title_vb.add_child(_summary_label)
+	_res_strip = HBoxContainer.new()
+	_res_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_res_strip.add_theme_constant_override("separation", 14)
+	header.add_child(_res_strip)
 
 	var close_btn := Button.new()
-	close_btn.text = "✕  [Tab]"
-	close_btn.custom_minimum_size = Vector2(96, 36)
-	close_btn.add_theme_font_size_override("font_size", 14)
+	close_btn.text = "✕ [Tab]"
+	close_btn.custom_minimum_size = Vector2(90, 34)
+	close_btn.add_theme_font_size_override("font_size", 13)
 	close_btn.pressed.connect(close)
 	header.add_child(close_btn)
 
-	# --- Tab bar
+	# --- 3 Tabs: Gear/Crafting 3D Grid | Habitat 3D Grid | Species Encyclopedia
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	main_vb.add_child(tabs)
-
 	var tab_defs := [
-		[Tab.INVENTORY, "1 · INVENTARIO"],
-		[Tab.UPGRADES, "2 · MEJORAS (EQUIPO)"],
-		[Tab.HABITAT, "3 · HÁBITAT (CASA)"],
+		[Tab.GEAR, "1 · INVENTARIO Y EQUIPO"],
+		[Tab.HABITAT, "2 · HÁBITAT"],
+		[Tab.SPECIES, "3 · ENCICLOPEDIA MARINA"],
 	]
 	for td: Array in tab_defs:
 		var idx: int = td[0]
 		var btn := Button.new()
 		btn.text = td[1]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 38)
-		btn.add_theme_font_size_override("font_size", 15)
+		btn.custom_minimum_size = Vector2(0, 36)
+		btn.add_theme_font_size_override("font_size", 14)
 		btn.pressed.connect(func(): set_tab(idx))
 		tabs.add_child(btn)
 		_tab_buttons.append(btn)
 
-	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0, 1)
-	sep.color = Color(0.35, 0.9, 1.0, 0.35)
-	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	main_vb.add_child(sep)
+	# --- Split layout: Clean 3D Model Grid (left) + Selected Item Inspector (right)
+	var split := HBoxContainer.new()
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 14)
+	main_vb.add_child(split)
 
-	# --- Scrollable body area
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_stretch_ratio = 1.65
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	main_vb.add_child(scroll)
+	split.add_child(scroll)
 
-	_content_box = VBoxContainer.new()
-	_content_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content_box.add_theme_constant_override("separation", 12)
-	scroll.add_child(_content_box)
+	_grid_box = GridContainer.new()
+	_grid_box.columns = 3
+	_grid_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid_box.add_theme_constant_override("h_separation", 10)
+	_grid_box.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(_grid_box)
+
+	# Right-hand detail inspector (only populates details for the clicked 3D slot!)
+	var insp_panel := _card(Color(0.35, 0.90, 1.0, 0.48), 0.56)
+	insp_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	insp_panel.size_flags_stretch_ratio = 1.0
+	split.add_child(insp_panel)
+
+	var insp_scroll := ScrollContainer.new()
+	insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	insp_panel.add_child(insp_scroll)
+
+	_inspector_box = VBoxContainer.new()
+	_inspector_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inspector_box.add_theme_constant_override("separation", 8)
+	insp_scroll.add_child(_inspector_box)
 
 
 func toggle() -> void:
@@ -199,11 +199,12 @@ func open(tab := -1) -> void:
 		g.player.builder.set_active(false)
 	if tab >= 0:
 		active_tab = clampi(tab, 0, 2)
+		_default_selection_for_tab()
 	is_open = true
 	_root.visible = true
 	g.player.arms.set_watch(true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_rebuild_content()
+	_rebuild_all()
 	Audio.play("ui_hover", -10.0, 0.04)
 
 
@@ -215,17 +216,27 @@ func close() -> void:
 	var g := Game.instance
 	if g and g.player and g.player.arms:
 		g.player.arms.set_watch(false)
-	var menu_open := g != null and g.menu != null and g.menu.mode != GameMenu.Mode.NONE
-	var map_open := MapView.instance != null and MapView.instance.is_open
-	if not menu_open and not map_open:
+	var other_open := (DevMenu.instance and DevMenu.instance.is_open) or (MapView.instance and MapView.instance.is_open) or (g and g.menu and g.menu.mode != GameMenu.Mode.NONE)
+	if not other_open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	Audio.play("ui_click", -12.0, 0.04)
 
 
 func set_tab(tab: int) -> void:
 	active_tab = clampi(tab, 0, 2)
+	_default_selection_for_tab()
 	Audio.play("ui_click", -12.0, 0.04)
-	_rebuild_content()
+	_rebuild_all()
+
+
+func _default_selection_for_tab() -> void:
+	match active_tab:
+		Tab.GEAR:
+			selected_id = "flashlight"
+		Tab.HABITAT:
+			selected_id = "hab_0"
+		Tab.SPECIES:
+			selected_id = String(SpeciesData.ENTRIES[0]["id"])
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -243,13 +254,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if is_open:
 		if kc == KEY_1:
-			set_tab(Tab.INVENTORY)
+			set_tab(Tab.GEAR)
 			get_viewport().set_input_as_handled()
 		elif kc == KEY_2:
-			set_tab(Tab.UPGRADES)
+			set_tab(Tab.HABITAT)
 			get_viewport().set_input_as_handled()
 		elif kc == KEY_3:
-			set_tab(Tab.HABITAT)
+			set_tab(Tab.SPECIES)
 			get_viewport().set_input_as_handled()
 
 
@@ -265,300 +276,468 @@ func _process(delta: float) -> void:
 		_scan_mat.set_shader_parameter("t", _t)
 	var s := _open_t * _open_t * (3.0 - 2.0 * _open_t)
 	_panel.modulate.a = s
-	_panel.scale = Vector2(lerpf(0.92, 1.0, s), lerpf(0.92, 1.0, s))
+	_panel.scale = Vector2(lerpf(0.93, 1.0, s), lerpf(0.93, 1.0, s))
 	_panel.pivot_offset = _panel.size * 0.5
 	_rays.queue_redraw()
-	_refresh_timer += delta
-	if _refresh_timer >= 0.35:
-		_refresh_timer = 0.0
-		_update_header_summary()
 
 
-func _update_header_summary() -> void:
-	var g := Game.instance
-	if g == null or g.player == null:
-		return
-	var pl := g.player
-	var ft: Dictionary = Player.FLASHLIGHT_TIERS[pl.flashlight_tier]
-	var mt: Dictionary = Player.MASK_TIERS[pl.mask_tier]
-	_summary_label.text = "EN LÍNEA · TIEMPO REAL   |   O₂ %d/%ds (%s)   ·   Linterna %s   ·   Prof. %dm" % [
-		int(ceil(pl.oxygen)), int(pl.max_oxygen()), mt["short"].get_slice(" ", 0),
-		ft["short"].get_slice(" ", 0), int(pl.get_depth())]
-
-
-func _rebuild_content() -> void:
-	_update_header_summary()
+func _rebuild_all() -> void:
+	_rebuild_resource_strip()
 	for i in _tab_buttons.size():
 		var sel := i == active_tab
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.12, 0.42, 0.52, 0.85) if sel else Color(0.04, 0.14, 0.20, 0.65)
+		sb.bg_color = Color(0.12, 0.42, 0.52, 0.86) if sel else Color(0.04, 0.14, 0.20, 0.65)
 		sb.border_color = Color(0.45, 0.98, 1.0, 0.95) if sel else Color(0.32, 0.78, 0.90, 0.28)
 		sb.set_border_width_all(2 if sel else 1)
 		sb.set_corner_radius_all(7)
-		sb.content_margin_top = 8
-		sb.content_margin_bottom = 8
+		sb.content_margin_top = 7
+		sb.content_margin_bottom = 7
 		_tab_buttons[i].add_theme_stylebox_override("normal", sb)
 		_tab_buttons[i].add_theme_stylebox_override("hover", sb)
 		_tab_buttons[i].add_theme_color_override("font_color", Color.WHITE if sel else Color(0.72, 0.88, 0.94))
 
-	for c in _content_box.get_children():
+	for c in _grid_box.get_children():
 		c.queue_free()
-
 	match active_tab:
-		Tab.INVENTORY:
-			_build_inventory_tab()
-		Tab.UPGRADES:
-			_build_upgrades_tab()
+		Tab.GEAR:
+			_grid_box.columns = 3
+			_populate_gear_grid()
 		Tab.HABITAT:
-			_build_habitat_tab()
+			_grid_box.columns = 3
+			_populate_habitat_grid()
+		Tab.SPECIES:
+			_grid_box.columns = 3
+			_populate_species_grid()
+	_rebuild_inspector()
 
 
-func _build_inventory_tab() -> void:
+func _rebuild_resource_strip() -> void:
+	for c in _res_strip.get_children():
+		c.queue_free()
 	var pl := Game.instance.player
-	_content_box.add_child(_lbl("RECURSOS RECOLECTADOS", 14, Color(0.55, 0.90, 0.98)))
-
-	var res_row := HBoxContainer.new()
-	res_row.add_theme_constant_override("separation", 10)
-	_content_box.add_child(res_row)
-
-	for r: Dictionary in RESOURCE_INFO:
-		var card := _card()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		res_row.add_child(card)
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 6)
-		card.add_child(vb)
-
-		var top := HBoxContainer.new()
-		top.add_theme_constant_override("separation", 10)
-		vb.add_child(top)
-		top.add_child(HudIcons.rect(r["id"], 32))
-		var name_l := _lbl(r["name"], 17, Color.WHITE)
-		name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(name_l)
-		var qty := int(pl.inventory.get(r["id"], 0))
-		var qty_l := _lbl(str(qty), 26, Color(1.0, 0.92, 0.55) if qty > 0 else Color(0.55, 0.68, 0.75))
-		top.add_child(qty_l)
-
-		var hint := _lbl(r["hint"], 12, Color(0.68, 0.82, 0.88))
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		vb.add_child(hint)
-
-	_content_box.add_child(_lbl("EQUIPO ACTUAL DEL BUZO", 14, Color(0.55, 0.90, 0.98)))
-
-	var eq_row := HBoxContainer.new()
-	eq_row.add_theme_constant_override("separation", 10)
-	_content_box.add_child(eq_row)
-
-	var ft: Dictionary = Player.FLASHLIGHT_TIERS[pl.flashlight_tier]
-	var mt: Dictionary = Player.MASK_TIERS[pl.mask_tier]
-	var eq_cards := [
-		["flashlight", ft["name"], "Alcance %d m · Haz %d° · Tecla [F]" % [int(ft["range"]), int(ft["angle"])], ft["desc"], Tab.UPGRADES],
-		["mask", mt["name"], "Reserva %d s O₂ · Eficiencia prof. %d%%" % [int(mt["max_oxygen"]), int(round((1.0 - float(mt["depth_factor"])) * 100.0))], mt["desc"], Tab.UPGRADES],
-		["habitat", "Hábitat Submarino", "Módulos: %d · Generadores: %d · Casco: %d%%" % [Game.instance.base.modules.size(), Game.instance.base.generators.size(), int(Game.instance.base.hull)], "Construye tu refugio presurizado con aire y energía bajo el mar.", Tab.HABITAT],
-	]
-	for ec: Array in eq_cards:
-		var card := _card()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		eq_row.add_child(card)
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 6)
-		card.add_child(vb)
-
-		var top := HBoxContainer.new()
-		top.add_theme_constant_override("separation", 8)
-		vb.add_child(top)
-		top.add_child(HudIcons.rect(ec[0], 26))
-		var tl := _lbl(ec[1], 15, Color(0.82, 0.98, 1.0))
-		tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(tl)
-
-		vb.add_child(_lbl(ec[2], 13, Color(0.50, 0.95, 0.72)))
-		var dl := _lbl(ec[3], 12, Color(0.68, 0.82, 0.88))
-		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		dl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		vb.add_child(dl)
-
-		var target_tab: int = ec[4]
-		var go_btn := Button.new()
-		go_btn.text = "Ver mejoras →" if target_tab == Tab.UPGRADES else "Abrir catálogo →"
-		go_btn.add_theme_font_size_override("font_size", 13)
-		go_btn.custom_minimum_size = Vector2(0, 32)
-		go_btn.pressed.connect(func(): set_tab(target_tab))
-		vb.add_child(go_btn)
+	for rid in ["titanium", "copper", "quartz", "sea_lettuce", "edible_clam"]:
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 5)
+		chip.add_child(HudIcons.rect(rid, 22))
+		var qty := int(pl.inventory.get(rid, 0))
+		chip.add_child(_lbl(str(qty), 16, Color(1.0, 0.92, 0.55) if qty > 0 else Color(0.55, 0.66, 0.72)))
+		_res_strip.add_child(chip)
 
 
-func _build_upgrades_tab() -> void:
+# ------------------------------------------------------------------ 3D Slots
+
+func _populate_gear_grid() -> void:
 	var pl := Game.instance.player
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 14)
-	_content_box.add_child(cols)
 
-	# Column 1: Flashlights
-	var col_f := VBoxContainer.new()
-	col_f.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col_f.add_theme_constant_override("separation", 6)
-	cols.add_child(col_f)
-	col_f.add_child(_section_header("flashlight", "LINTERNAS DE BUCEO"))
-	for i in Player.FLASHLIGHT_TIERS.size():
-		col_f.add_child(_upgrade_card("flashlight", i, Player.FLASHLIGHT_TIERS[i], pl.flashlight_tier))
+	# 1. Flashlight (shows next craftable tier 3D rotating model, or maxed Mk3)
+	var f_next := mini(pl.flashlight_tier + 1, Player.FLASHLIGHT_TIERS.size() - 1)
+	var f_maxed := pl.flashlight_tier >= Player.FLASHLIGHT_TIERS.size() - 1
+	var f_cost: Dictionary = {} if f_maxed else Player.FLASHLIGHT_TIERS[f_next]["cost"]
+	_add_3d_slot("flashlight", "Mk%d" % (pl.flashlight_tier + 1),
+		AssetFactory.flashlight_item_mesh(f_next), 1.75,
+		f_cost, "Craftear" if not f_maxed else "", "✓ Mk3" if f_maxed else "",
+		func():
+			if pl.craft_upgrade("flashlight", f_next):
+				_rebuild_all()
+	)
 
-	# Column 2: Oxygen Masks
-	var col_m := VBoxContainer.new()
-	col_m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col_m.add_theme_constant_override("separation", 6)
-	cols.add_child(col_m)
-	col_m.add_child(_section_header("mask", "MÁSCARAS Y OXÍGENO"))
-	for i in Player.MASK_TIERS.size():
-		col_m.add_child(_upgrade_card("mask", i, Player.MASK_TIERS[i], pl.mask_tier))
+	# 2. Diving Mask / Oxygen (3D rotating mask/rebreather model)
+	var m_next := mini(pl.mask_tier + 1, Player.MASK_TIERS.size() - 1)
+	var m_maxed := pl.mask_tier >= Player.MASK_TIERS.size() - 1
+	var m_cost: Dictionary = {} if m_maxed else Player.MASK_TIERS[m_next]["cost"]
+	_add_3d_slot("mask", "Mk%d" % (pl.mask_tier + 1),
+		AssetFactory.mask_item_mesh(m_next), 1.65,
+		m_cost, "Craftear" if not m_maxed else "", "✓ Mk3" if m_maxed else "",
+		func():
+			if pl.craft_upgrade("mask", m_next):
+				_rebuild_all()
+	)
+
+	# 3. Diving Suit Repair (3D rotating suit model; live check against 1 Ti + 1 Cu!)
+	var s_full := pl.suit_integrity >= 99.5
+	_add_3d_slot("suit", "%d%%" % int(pl.suit_integrity),
+		AssetFactory.suit_item_mesh(), 1.55,
+		{} if s_full else Player.SUIT_REPAIR_COST,
+		"Reparar" if not s_full else "", "✓ 100%" if s_full else "",
+		func():
+			if pl.repair_suit():
+				_rebuild_all()
+	)
+
+	# 4. Sea Lettuce (edible ocean food — 3D rotating model + Eat button / red 0)
+	var sl_cnt := int(pl.inventory.get("sea_lettuce", 0))
+	_add_food_3d_slot("sea_lettuce", "x%d" % sl_cnt, SpeciesData.preview_mesh("sea_lettuce"), 1.65, sl_cnt)
+
+	# 5. Edible Clam (edible ocean food — 3D rotating model + Eat button / red 0)
+	var ec_cnt := int(pl.inventory.get("edible_clam", 0))
+	_add_food_3d_slot("edible_clam", "x%d" % ec_cnt, SpeciesData.preview_mesh("edible_clam"), 1.55, ec_cnt)
+
+	# 6. Titanium / Copper / Quartz rotating 3D raw mineral displays (inspectable!)
+	for mat_id in ["titanium", "copper", "quartz"]:
+		var cnt := int(pl.inventory.get(mat_id, 0))
+		var om := AssetFactory.get_mesh("ore_%s_0" % mat_id, func(): return AssetFactory.ore_mesh(mat_id, 800))
+		_add_3d_slot(mat_id, "x%d" % cnt, om, 2.25, {}, "", "", Callable())
 
 
-func _upgrade_card(kind: String, tier: int, spec: Dictionary, current_tier: int) -> PanelContainer:
+func _populate_habitat_grid() -> void:
 	var pl := Game.instance.player
-	var owned := tier <= current_tier
-	var is_next := tier == current_tier + 1
-	var cost: Dictionary = spec["cost"]
-	var affordable := is_next and pl.can_afford(cost)
+	for i in Builder.PIECES.size():
+		var p: Dictionary = Builder.PIECES[i]
+		var info: Dictionary = HABITAT_INFO[i]
+		var pid: String = info["id"]
+		var mesh := _habitat_preview_mesh(pid)
+		var idx := i
+		_add_3d_slot("hab_%d" % i, "[%d]" % (i + 1), mesh, 4.2 if pid in ["room", "corridor"] else 2.6,
+			p["cost"], "Craftear", "",
+			func():
+				close()
+				if pl.builder:
+					pl.builder.open_with_piece(idx)
+		)
 
-	var accent := Color(0.32, 0.92, 0.62, 0.75) if owned else (Color(0.35, 0.95, 1.0, 0.90) if affordable else Color(0.32, 0.65, 0.76, 0.30))
-	var card := _card(accent, 0.56 if is_next else 0.40)
+
+func _populate_species_grid() -> void:
+	for sp: Dictionary in SpeciesData.ENTRIES:
+		var sid: String = sp["id"]
+		var status: String = sp["status"]
+		var col := SpeciesData.status_color(status)
+		var short_tag := "COMESTIBLE" if status == "edible" else ("EN PELIGRO" if status == "endangered" else ("HOSTIL" if status == "monster" else "PROTEGIDA"))
+		var cam_d := 9.5 if sid == "vent_wraith" else (3.6 if sid in ["hammerhead", "eagle_ray"] else (2.4 if sid == "turtle" else 1.55))
+		_add_species_3d_slot(sid, short_tag, col, SpeciesData.preview_mesh(sid), cam_d)
+
+
+func _habitat_preview_mesh(pid: String) -> Mesh:
+	match pid:
+		"solar":
+			return AssetFactory.get_mesh("solar_panel", AssetFactory.solar_panel_mesh)
+		"thermal":
+			return AssetFactory.get_mesh("thermal_gen", AssetFactory.thermal_gen_mesh)
+		"room":
+			return AssetFactory.get_mesh("base_room_floor", func(): return AssetFactory.cyl(3.0, 3.0, 2.4, 12))
+		"corridor":
+			return AssetFactory.get_mesh("base_corridor", func(): return AssetFactory.box(Vector3(3.0, 2.2, 2.0)))
+		"hatch":
+			return AssetFactory.get_mesh("base_hatch", func(): return AssetFactory.cyl(1.1, 1.1, 0.45, 14))
+		_:
+			return AssetFactory.get_mesh("base_reinforce", func(): return AssetFactory.box(Vector3(2.2, 2.0, 0.35)))
+
+
+## Clean 3D rotating item slot (ZERO text clutter inside the grid!) with
+## live crafting check directly underneath (Craft button OR red missing counts).
+func _add_3d_slot(id: String, corner_tag: String, mesh: Mesh, cam_dist: float,
+		cost: Dictionary, action_label: String, done_label: String, on_action: Callable) -> void:
+	var pl := Game.instance.player
+	var is_sel := selected_id == id
+	var border := Color(0.45, 0.98, 1.0, 0.95) if is_sel else Color(0.32, 0.72, 0.85, 0.32)
+	var card := _card(border, 0.62 if is_sel else 0.44)
+	card.custom_minimum_size = Vector2(158, 184)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid_box.add_child(card)
+
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 5)
 	card.add_child(vb)
 
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 8)
-	vb.add_child(top)
-	var title := _lbl(spec["name"], 15, Color.WHITE if (owned or is_next) else Color(0.65, 0.78, 0.84))
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(title)
-	var badge_txt: String = "EQUIPADO" if tier == current_tier else ("BASE" if owned else String(spec["short"]))
-	var badge_col := Color(0.45, 1.0, 0.68) if owned else Color(0.55, 0.94, 1.0)
-	top.add_child(_lbl(badge_txt, 12, badge_col))
+	# Clickable 3D rotating model preview box
+	var preview_holder := Control.new()
+	preview_holder.custom_minimum_size = Vector2(132, 122)
+	preview_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	preview_holder.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			selected_id = id
+			Audio.play("ui_hover", -14.0, 0.05)
+			_rebuild_all()
+	)
+	vb.add_child(preview_holder)
 
-	var stats_str := ""
-	if kind == "flashlight":
-		stats_str = "Alcance: %d m  ·  Haz: %d°  ·  Potencia: %.1f" % [int(spec["range"]), int(spec["angle"]), float(spec["energy"])]
-	else:
-		var save_pct := int(round((1.0 - float(spec["depth_factor"])) * 100.0))
-		stats_str = "Oxígeno: %d s%s" % [int(spec["max_oxygen"]), ("  ·  -%d%% consumo profundo" % save_pct) if save_pct > 0 else ""]
-	vb.add_child(_lbl(stats_str, 13, Color(0.62, 0.96, 0.85)))
+	var vp3d := _ModelSlot3D.new()
+	vp3d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vp3d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp3d.setup(mesh, cam_dist)
+	preview_holder.add_child(vp3d)
 
-	var dl := _lbl(spec["desc"], 12, Color(0.70, 0.82, 0.88))
-	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(dl)
+	if corner_tag != "":
+		var tag := _lbl(corner_tag, 12, Color(0.62, 0.96, 1.0))
+		tag.position = Vector2(4, 2)
+		preview_holder.add_child(tag)
+
+	# Live crafting check directly beneath the rotating 3D model!
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	footer.custom_minimum_size = Vector2(0, 32)
+	footer.add_theme_constant_override("separation", 6)
+	vb.add_child(footer)
 
 	if not cost.is_empty():
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		vb.add_child(row)
-		var cost_box := _cost_chips(cost)
-		cost_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(cost_box)
-
-		if owned:
-			row.add_child(_lbl("✓ Desbloqueado", 13, Color(0.45, 0.98, 0.65)))
-		else:
+		if pl.can_afford(cost) and on_action.is_valid():
 			var btn := Button.new()
+			btn.text = action_label
+			btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			btn.custom_minimum_size = Vector2(0, 30)
 			btn.add_theme_font_size_override("font_size", 13)
-			btn.custom_minimum_size = Vector2(146, 32)
-			if is_next and affordable:
-				btn.text = "CRAFTEAR"
-				btn.pressed.connect(func():
-					if pl.craft_upgrade(kind, tier):
-						_rebuild_content()
-				)
-			elif is_next:
-				btn.text = "Faltan materiales"
-				btn.disabled = true
-			else:
-				btn.text = "Requiere Mk%d" % tier
-				btn.disabled = true
-			row.add_child(btn)
-	return card
+			btn.pressed.connect(on_action)
+			footer.add_child(btn)
+		else:
+			# Missing materials: show each insufficient material's icon + red have/need (e.g., 5/6)
+			for k: String in cost:
+				var need := int(cost[k])
+				var have := int(pl.inventory.get(k, 0))
+				if have < need:
+					var chip := HBoxContainer.new()
+					chip.add_theme_constant_override("separation", 3)
+					chip.add_child(HudIcons.rect(k, 18))
+					chip.add_child(_lbl("%d/%d" % [have, need], 13, Color(1.0, 0.34, 0.30)))
+					footer.add_child(chip)
+	elif done_label != "":
+		footer.add_child(_lbl(done_label, 13, Color(0.45, 0.98, 0.65)))
+	else:
+		# Raw resource slot: icon only underneath
+		footer.add_child(HudIcons.rect(id, 20))
 
 
-func _build_habitat_tab() -> void:
+func _add_food_3d_slot(id: String, corner_tag: String, mesh: Mesh, cam_dist: float, count: int) -> void:
 	var pl := Game.instance.player
-	var base := Game.instance.base
-	var status_txt := "HÁBITAT ACTUAL:  %d módulos  ·  %d generadores  ·  Energía %d/%d  ·  Casco %d%%" % [
-		base.modules.size(), base.generators.size(), int(base.power), int(base.capacity()), int(base.hull)]
-	_content_box.add_child(_lbl(status_txt, 13, Color(0.58, 0.95, 0.88)))
+	var is_sel := selected_id == id
+	var border := Color(0.45, 0.98, 1.0, 0.95) if is_sel else Color(0.32, 0.72, 0.85, 0.32)
+	var card := _card(border, 0.62 if is_sel else 0.44)
+	card.custom_minimum_size = Vector2(158, 184)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid_box.add_child(card)
 
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	_content_box.add_child(grid)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 5)
+	card.add_child(vb)
 
-	for i in Builder.PIECES.size():
-		var p: Dictionary = Builder.PIECES[i]
-		var info: Dictionary = HABITAT_INFO[i] if i < HABITAT_INFO.size() else {"name": p["name"], "desc": ""}
-		var cost: Dictionary = p["cost"]
-		var ok := pl.can_afford(cost)
-		var card := _card(Color(0.35, 0.92, 1.0, 0.72) if ok else Color(0.32, 0.65, 0.76, 0.28), 0.50)
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(card)
+	var preview_holder := Control.new()
+	preview_holder.custom_minimum_size = Vector2(132, 122)
+	preview_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	preview_holder.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			selected_id = id
+			Audio.play("ui_hover", -14.0, 0.05)
+			_rebuild_all()
+	)
+	vb.add_child(preview_holder)
 
-		var vb := VBoxContainer.new()
-		vb.add_theme_constant_override("separation", 5)
-		card.add_child(vb)
+	var vp3d := _ModelSlot3D.new()
+	vp3d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vp3d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp3d.setup(mesh, cam_dist)
+	preview_holder.add_child(vp3d)
 
-		var top := HBoxContainer.new()
-		top.add_theme_constant_override("separation", 8)
-		vb.add_child(top)
-		top.add_child(HudIcons.rect("habitat", 22))
-		var tl := _lbl("[%d] %s" % [i + 1, info["name"]], 15, Color.WHITE)
-		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(tl)
+	var tag := _lbl(corner_tag, 12, Color(0.55, 1.0, 0.65) if count > 0 else Color(1.0, 0.42, 0.38))
+	tag.position = Vector2(4, 2)
+	preview_holder.add_child(tag)
 
-		var dl := _lbl(info["desc"], 12, Color(0.70, 0.82, 0.88))
-		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		vb.add_child(dl)
-
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		vb.add_child(row)
-		var chips := _cost_chips(cost)
-		chips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(chips)
-
-		var idx := i
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	footer.custom_minimum_size = Vector2(0, 32)
+	vb.add_child(footer)
+	if count > 0:
 		var btn := Button.new()
-		btn.text = "Construir" if ok else "Sin material"
-		btn.disabled = not ok
+		btn.text = "Comer"
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 30)
 		btn.add_theme_font_size_override("font_size", 13)
-		btn.custom_minimum_size = Vector2(104, 30)
+		btn.pressed.connect(func():
+			if pl.eat_food(id):
+				_rebuild_all()
+		)
+		footer.add_child(btn)
+	else:
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 4)
+		chip.add_child(HudIcons.rect(id, 18))
+		chip.add_child(_lbl("0/1", 13, Color(1.0, 0.34, 0.30)))
+		footer.add_child(chip)
+
+
+func _add_species_3d_slot(sid: String, badge: String, col: Color, mesh: Mesh, cam_dist: float) -> void:
+	var is_sel := selected_id == sid
+	var border := Color(0.45, 0.98, 1.0, 0.95) if is_sel else Color(col, 0.45)
+	var card := _card(border, 0.62 if is_sel else 0.44)
+	card.custom_minimum_size = Vector2(158, 174)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid_box.add_child(card)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 4)
+	card.add_child(vb)
+
+	var preview_holder := Control.new()
+	preview_holder.custom_minimum_size = Vector2(132, 118)
+	preview_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	preview_holder.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			selected_id = sid
+			Audio.play("ui_hover", -14.0, 0.05)
+			_rebuild_all()
+	)
+	vb.add_child(preview_holder)
+
+	var vp3d := _ModelSlot3D.new()
+	vp3d.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vp3d.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vp3d.setup(mesh, cam_dist)
+	preview_holder.add_child(vp3d)
+
+	var bl := _lbl(badge, 12, col)
+	bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(bl)
+
+
+# ------------------------------------------------------------------ Side Inspector
+
+func _rebuild_inspector() -> void:
+	for c in _inspector_box.get_children():
+		c.queue_free()
+	var pl := Game.instance.player
+
+	if active_tab == Tab.SPECIES:
+		var found: Dictionary = SpeciesData.ENTRIES[0]
+		for sp: Dictionary in SpeciesData.ENTRIES:
+			if String(sp["id"]) == selected_id:
+				found = sp
+				break
+		var col := SpeciesData.status_color(String(found["status"]))
+		_inspector_box.add_child(_lbl(String(found["name"]), 18, Color.WHITE, true))
+		_inspector_box.add_child(_lbl(String(found["sci"]), 13, Color(0.65, 0.85, 0.92), true))
+		var badge_card := _card(col, 0.42)
+		badge_card.add_child(_lbl(String(found["badge"]), 14, col, true))
+		_inspector_box.add_child(badge_card)
+		_inspector_box.add_child(_lbl("COMESTIBILIDAD", 12, Color(0.55, 0.90, 0.98)))
+		_inspector_box.add_child(_lbl(String(found["edible_text"]), 13, col, true))
+		_inspector_box.add_child(_lbl("HÁBITAT", 12, Color(0.55, 0.90, 0.98)))
+		_inspector_box.add_child(_lbl(String(found["depth"]), 13, Color(0.85, 0.95, 0.98), true))
+		_inspector_box.add_child(_lbl("DESCRIPCIÓN", 12, Color(0.55, 0.90, 0.98)))
+		_inspector_box.add_child(_lbl(String(found["desc"]), 13, Color(0.75, 0.86, 0.92), true))
+		return
+
+	if active_tab == Tab.HABITAT or selected_id.begins_with("hab_"):
+		var idx := clampi(int(selected_id.trim_prefix("hab_")), 0, Builder.PIECES.size() - 1)
+		var p: Dictionary = Builder.PIECES[idx]
+		var info: Dictionary = HABITAT_INFO[idx]
+		_inspector_box.add_child(_lbl(String(info["name"]), 18, Color.WHITE, true))
+		_inspector_box.add_child(_lbl(String(info["desc"]), 13, Color(0.76, 0.88, 0.92), true))
+		_inspector_box.add_child(_lbl("MATERIALES REQUERIDOS", 12, Color(0.55, 0.90, 0.98)))
+		_inspector_box.add_child(_cost_chips_full(p["cost"]))
+		var btn := Button.new()
+		btn.text = "Construir en el mar [B]" if pl.can_afford(p["cost"]) else "Faltan materiales"
+		btn.disabled = not pl.can_afford(p["cost"])
+		btn.custom_minimum_size = Vector2(0, 36)
+		btn.add_theme_font_size_override("font_size", 14)
 		btn.pressed.connect(func():
 			close()
 			if pl.builder:
 				pl.builder.open_with_piece(idx)
 		)
-		row.add_child(btn)
+		_inspector_box.add_child(btn)
+		return
+
+	# Gear / Item Inspector (clicked 3D slot details & upgrade ladder!)
+	match selected_id:
+		"flashlight":
+			_inspect_upgrade_ladder("flashlight", Player.FLASHLIGHT_TIERS, pl.flashlight_tier)
+		"mask":
+			_inspect_upgrade_ladder("mask", Player.MASK_TIERS, pl.mask_tier)
+		"suit":
+			_inspector_box.add_child(_lbl("Traje de Buceo Presurizado", 18, Color.WHITE, true))
+			_inspector_box.add_child(_lbl("Integridad actual: %d%%" % int(pl.suit_integrity), 15, Color(0.45, 0.98, 0.78) if pl.suit_integrity > 60 else Color(1.0, 0.42, 0.35)))
+			_inspector_box.add_child(_lbl("Profundidad segura: %d m" % int(pl.effective_crush_depth()), 13, Color(0.68, 0.92, 0.98)))
+			_inspector_box.add_child(_lbl("Las mordidas de monstruos abisales rasgan el traje, reduciendo tu resistencia a la presión y provocando fugas de oxígeno. Repáralo con materiales del océano.", 13, Color(0.75, 0.86, 0.92), true))
+			_inspector_box.add_child(_lbl("COSTE DE REPARACIÓN (+45%)", 12, Color(0.55, 0.90, 0.98)))
+			_inspector_box.add_child(_cost_chips_full(Player.SUIT_REPAIR_COST))
+			var rb := Button.new()
+			rb.text = "Reparar Traje (+45%)" if (pl.suit_integrity < 99.5 and pl.can_afford(Player.SUIT_REPAIR_COST)) else ("Traje al 100%" if pl.suit_integrity >= 99.5 else "Faltan materiales")
+			rb.disabled = pl.suit_integrity >= 99.5 or not pl.can_afford(Player.SUIT_REPAIR_COST)
+			rb.custom_minimum_size = Vector2(0, 36)
+			rb.add_theme_font_size_override("font_size", 14)
+			rb.pressed.connect(func():
+				if pl.repair_suit():
+					_rebuild_all()
+			)
+			_inspector_box.add_child(rb)
+		"sea_lettuce", "edible_clam":
+			var spec: Dictionary = Player.FOOD_ITEMS[selected_id]
+			var qty := int(pl.inventory.get(selected_id, 0))
+			_inspector_box.add_child(_lbl(String(spec["name"]), 18, Color.WHITE, true))
+			_inspector_box.add_child(_lbl("En inventario: %d" % qty, 14, Color(0.55, 1.0, 0.68)))
+			_inspector_box.add_child(_lbl("+%d Hambre   ·   +%d Salud" % [int(spec["hunger"]), int(spec["health"])], 14, Color(1.0, 0.82, 0.42)))
+			_inspector_box.add_child(_lbl(String(spec["desc"]), 13, Color(0.75, 0.86, 0.92), true))
+			var eb := Button.new()
+			eb.text = "Comer ahora [Q]" if qty > 0 else "Sin existencias"
+			eb.disabled = qty <= 0
+			eb.custom_minimum_size = Vector2(0, 36)
+			eb.add_theme_font_size_override("font_size", 14)
+			eb.pressed.connect(func():
+				if pl.eat_food(selected_id):
+					_rebuild_all()
+			)
+			_inspector_box.add_child(eb)
+		_:
+			var mnames := {"titanium": ["Titanio", "Metal resistente extraído de rocas volcánicas del arrecife. Base para trajes, máscaras y hábitats."],
+				"copper": ["Cobre", "Conductor eléctrico abundante cerca de fumarolas y rocas. Clave para linternas, energía y reparaciones."],
+				"quartz": ["Cuarzo", "Cristal óptico translúcido para lentes de linterna, visores de máscara y paneles solares."]}
+			var info: Array = mnames.get(selected_id, [selected_id.capitalize(), "Material marino recolectado."])
+			_inspector_box.add_child(_lbl(String(info[0]), 18, Color.WHITE, true))
+			_inspector_box.add_child(_lbl("Cantidad: %d" % int(pl.inventory.get(selected_id, 0)), 15, Color(1.0, 0.92, 0.55)))
+			_inspector_box.add_child(_lbl(String(info[1]), 13, Color(0.76, 0.88, 0.92), true))
 
 
-func _section_header(icon_id: String, title: String) -> HBoxContainer:
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 8)
-	hb.add_child(HudIcons.rect(icon_id, 22))
-	hb.add_child(_lbl(title, 14, Color(0.55, 0.94, 1.0)))
-	return hb
+func _inspect_upgrade_ladder(kind: String, tiers: Array, current_tier: int) -> void:
+	var pl := Game.instance.player
+	var cur: Dictionary = tiers[current_tier]
+	_inspector_box.add_child(_lbl(String(cur["name"]), 18, Color.WHITE, true))
+	_inspector_box.add_child(_lbl(String(cur["desc"]), 13, Color(0.75, 0.86, 0.92), true))
+	_inspector_box.add_child(_lbl("MEJORAS DISPONIBLES", 12, Color(0.55, 0.90, 0.98)))
+	for i in tiers.size():
+		var sp: Dictionary = tiers[i]
+		var owned := i <= current_tier
+		var is_next := i == current_tier + 1
+		var c := _card(Color(0.35, 0.95, 0.65, 0.65) if owned else (Color(0.35, 0.94, 1.0, 0.80) if is_next else Color(0.35, 0.60, 0.70, 0.25)), 0.48)
+		var vb := VBoxContainer.new()
+		vb.add_theme_constant_override("separation", 4)
+		c.add_child(vb)
+		var hdr := HBoxContainer.new()
+		vb.add_child(hdr)
+		var tl := _lbl(String(sp["name"]), 13, Color.WHITE, true)
+		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hdr.add_child(tl)
+		var st_str: String = "EQUIPADO" if i == current_tier else ("BASE" if owned else String(sp["short"]))
+		hdr.add_child(_lbl(st_str, 11, Color(0.45, 1.0, 0.68) if owned else Color(0.55, 0.94, 1.0)))
+		if not (sp["cost"] as Dictionary).is_empty() and not owned:
+			vb.add_child(_cost_chips_full(sp["cost"]))
+			if is_next:
+				var btn := Button.new()
+				var ok := pl.can_afford(sp["cost"])
+				btn.text = "Craftear y equipar" if ok else "Faltan materiales"
+				btn.disabled = not ok
+				btn.custom_minimum_size = Vector2(0, 30)
+				btn.add_theme_font_size_override("font_size", 12)
+				var ti := i
+				btn.pressed.connect(func():
+					if pl.craft_upgrade(kind, ti):
+						_rebuild_all()
+				)
+				vb.add_child(btn)
+		_inspector_box.add_child(c)
 
 
-func _cost_chips(cost: Dictionary) -> HBoxContainer:
+func _cost_chips_full(cost: Dictionary) -> HBoxContainer:
 	var pl := Game.instance.player
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 8)
-	var names := {"titanium": "Ti", "copper": "Cu", "quartz": "Qz"}
+	hb.add_theme_constant_override("separation", 10)
 	for k: String in cost:
 		var need := int(cost[k])
 		var have := int(pl.inventory.get(k, 0))
 		var ok := have >= need
 		var chip := HBoxContainer.new()
-		chip.add_theme_constant_override("separation", 3)
-		chip.add_child(HudIcons.rect(k, 16))
-		chip.add_child(_lbl("%s %d/%d" % [names.get(k, k), have, need], 12, Color(0.50, 1.0, 0.68) if ok else Color(1.0, 0.52, 0.45)))
+		chip.add_theme_constant_override("separation", 4)
+		chip.add_child(HudIcons.rect(k, 18))
+		chip.add_child(_lbl("%d/%d" % [have, need], 13, Color(0.45, 1.0, 0.65) if ok else Color(1.0, 0.34, 0.30)))
 		hb.add_child(chip)
 	return hb
 
@@ -570,25 +749,84 @@ func _card(border := Color(0.35, 0.85, 1.0, 0.35), alpha := 0.45) -> PanelContai
 	sb.border_color = border
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(8)
-	sb.content_margin_left = 11
-	sb.content_margin_right = 11
-	sb.content_margin_top = 7
-	sb.content_margin_bottom = 7
+	sb.content_margin_left = 10
+	sb.content_margin_right = 10
+	sb.content_margin_top = 8
+	sb.content_margin_bottom = 8
 	pc.add_theme_stylebox_override("panel", sb)
 	return pc
 
 
-func _lbl(text: String, size := 14, color := Color.WHITE) -> Label:
+func _lbl(text: String, size := 14, color := Color.WHITE, wrap := false) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return l
 
 
-## Draws glowing cyan projection rays connecting the 3D wrist dive computer
-## directly up to the holographic panel (ARK forearm-implant projection feel!).
+## Dedicated isolated 3D turntable SubViewport displaying a rotating 3D item/creature model.
+class _ModelSlot3D extends SubViewportContainer:
+	var _pivot: Node3D
+	var _speed := 0.85
+
+	func setup(mesh: Mesh, cam_dist := 1.8) -> void:
+		stretch = true
+		var vp := SubViewport.new()
+		vp.own_world_3d = true
+		vp.transparent_bg = true
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+		vp.size = Vector2i(112, 102)
+		add_child(vp)
+
+		var env := Environment.new()
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.38, 0.72, 0.84)
+		env.ambient_light_energy = 0.75
+		var we := WorldEnvironment.new()
+		we.environment = env
+		vp.add_child(we)
+
+		var key := DirectionalLight3D.new()
+		key.light_energy = 1.6
+		key.light_color = Color(0.95, 0.98, 1.0)
+		key.rotation = Vector3(-0.6, 0.7, 0.0)
+		vp.add_child(key)
+
+		var rim := DirectionalLight3D.new()
+		rim.light_energy = 0.9
+		rim.light_color = Color(0.35, 0.92, 1.0)
+		rim.rotation = Vector3(0.3, -2.2, 0.0)
+		vp.add_child(rim)
+
+		var cam := Camera3D.new()
+		cam.fov = 38.0
+		var cam_pos := Vector3(0.0, cam_dist * 0.28, cam_dist)
+		cam.transform = Transform3D(Basis.looking_at((Vector3.ZERO - cam_pos).normalized(), Vector3.UP), cam_pos)
+		vp.add_child(cam)
+
+		_pivot = Node3D.new()
+		vp.add_child(_pivot)
+		if mesh != null:
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			var aabb := mesh.get_aabb()
+			var max_dim := maxf(0.001, maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z)))
+			var target_sz := cam_dist * 0.56
+			var sc := target_sz / max_dim
+			mi.scale = Vector3.ONE * sc
+			mi.position = -aabb.get_center() * sc
+			_pivot.add_child(mi)
+
+	func _process(delta: float) -> void:
+		if _pivot and is_visible_in_tree():
+			_pivot.rotate_y(delta * _speed)
+
+
 class _HoloRays extends Control:
 	var ui: InventoryUI
 
@@ -605,11 +843,7 @@ class _HoloRays extends Control:
 		var a := ui._open_t * 0.55
 		var bl := Vector2(r.position.x + 14.0, r.position.y + r.size.y)
 		var br := Vector2(r.position.x + r.size.x - 14.0, r.position.y + r.size.y)
-		var tl := Vector2(r.position.x + 10.0, r.position.y + r.size.y * 0.45)
-		# Soft translucent cyan projector cone from wrist to holographic panel
-		draw_colored_polygon(PackedVector2Array([origin, bl, br]), Color(0.22, 0.88, 1.0, a * 0.16))
-		draw_colored_polygon(PackedVector2Array([origin, tl, bl]), Color(0.22, 0.88, 1.0, a * 0.08))
-		draw_line(origin, bl, Color(0.45, 0.96, 1.0, a * 0.65), 1.6, true)
-		draw_line(origin, br, Color(0.45, 0.96, 1.0, a * 0.42), 1.2, true)
-		draw_circle(origin, 5.0, Color(0.55, 0.98, 1.0, a * 0.85))
-		draw_arc(origin, 11.0 + sin(ui._t * 5.0) * 2.0, 0.0, TAU, 24, Color(0.45, 0.96, 1.0, a * 0.55), 1.5, true)
+		draw_colored_polygon(PackedVector2Array([origin, bl, br]), Color(0.22, 0.88, 1.0, a * 0.14))
+		draw_line(origin, bl, Color(0.45, 0.96, 1.0, a * 0.62), 1.6, true)
+		draw_line(origin, br, Color(0.45, 0.96, 1.0, a * 0.38), 1.2, true)
+		draw_circle(origin, 4.5, Color(0.55, 0.98, 1.0, a * 0.85))

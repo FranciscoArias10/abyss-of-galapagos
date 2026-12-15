@@ -228,11 +228,26 @@ func _process(delta: float) -> void:
 	# gentle heading weave (the body wave itself is done by the swim shader)
 	desired = desired.rotated(Vector3.UP, sin(_t * 1.3) * (0.12 if state != State.ATTACK else 0.04))
 
-	# Look-ahead terrain avoidance: steer smoothly up & away from shallow shelves, slopes and islands
-	var ahead := global_position + desired * (4.5 if state == State.ATTACK else 6.5)
+	# Horror proximity dread pulse & camera shudder when the abyssal monster closes in
+	if dist < 34.0 and not pl.dead and not pl.fly_mode:
+		var dread_w := clampf(1.0 - dist / 34.0, 0.0, 1.0)
+		if Game.instance.hud:
+			Game.instance.hud.dread = maxf(Game.instance.hud.dread, dread_w * (1.0 if state == State.ATTACK else 0.65))
+		if state == State.ATTACK and dist < 20.0:
+			pl.shake = maxf(pl.shake, dread_w * 0.22)
+
+	# Look-ahead terrain + real 3D solid-world whisker raycasts (boulders, arch, vents, habitat!)
+	var space := get_world_3d().direct_space_state
+	var mask_solid := 1 if state == State.RAM_BASE else (1 | 2)
+	var probe_len := 5.5 if state == State.ATTACK else 8.0
+	var ahead := global_position + desired * probe_len
 	var ahead_g := Terrain.height_at(ahead.x, ahead.z)
 	var avoid_clear := 1.05 if state == State.ATTACK else (FLOOR_CLEARANCE + 0.7)
-	if ahead_g > -MIN_WATER_DEPTH:
+	var ray_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(global_position, ahead, mask_solid))
+	if not ray_hit.is_empty():
+		var hit_n: Vector3 = ray_hit["normal"]
+		desired = (desired + hit_n * 1.65 + Vector3(0.0, 0.28, 0.0)).normalized()
+	elif ahead_g > -MIN_WATER_DEPTH:
 		var tn := Terrain.normal_at(ahead.x, ahead.z)
 		var away_slope := Vector3(tn.x, 0.0, tn.z)
 		if away_slope.length_squared() < 0.01:
@@ -245,6 +260,15 @@ func _process(delta: float) -> void:
 
 	vel = vel.lerp(desired * speed, 1.0 - exp(-turn * delta))
 	var p := global_position + vel * delta
+	# Hard solid-object sweep + rock-hash push: never phase through rocks, arch pillars, or walls!
+	var step_hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(global_position, p + vel.normalized() * 2.1, mask_solid))
+	if not step_hit.is_empty():
+		var sn: Vector3 = step_hit["normal"]
+		p = (step_hit["position"] as Vector3) + sn * 2.15
+		vel = vel.slide(sn)
+		if vel.length() < speed * 0.4:
+			vel = (vel + sn * speed * 0.8 + Vector3(0, 1.2, 0)).normalized() * speed * 0.75
+	p = WorldDecor.push_out_of_rocks(p, 2.2)
 	var ground := Terrain.height_at(p.x, p.z)
 	# Hard horizontal water-only barrier: never enter beaches, islands or unswimmable shallows
 	if ground > -4.0:
@@ -329,12 +353,15 @@ func _update_jaw(delta: float) -> void:
 		match state:
 			State.ATTACK:
 				var d := _dist_to_player()
-				target = 1.0 if d < 18.0 else 0.45
-				rate = 7.0
+				# Unhinged abyssal horror gape + erratic predatory head twitching
+				target = 1.35 if d < 20.0 else 0.65
+				rate = 8.5
+				if d < 22.0:
+					_body.rotation.z = sin(_t * 24.0) * 0.08
 			State.STALK:
-				target = 0.18 + 0.12 * maxf(0.0, sin(_t * 0.8))
+				target = 0.28 + 0.22 * maxf(0.0, sin(_t * 1.4))
 			State.RAM_BASE:
-				target = 0.7
+				target = 0.95
 	_jaw = lerpf(_jaw, target, 1.0 - exp(-rate * delta))
 	_body.set_instance_shader_parameter("jaw_open", _jaw)
 
@@ -354,31 +381,36 @@ func snout_position() -> Vector3:
 
 
 func _bite(pl: Player, to_player: Vector3) -> void:
-	bite_cooldown = 2.5
-	_snap = 0.7
-	Audio.play("bite", 0.0, 0.05)
-	pl.shake = maxf(pl.shake, 0.9)
-	pl.take_damage(28.0, "Devoured by a Vent Wraith")
-	pl.velocity += to_player.normalized() * 10.0
+	bite_cooldown = 2.4
+	_snap = 0.75
+	Audio.play("bite", 2.0, 0.05)
+	pl.shake = maxf(pl.shake, 1.25)
+	pl.take_damage(42.0, "Devorado por el Vent Wraith")
+	pl.damage_suit(26.0)
+	pl.velocity += to_player.normalized() * 12.5
 	if Game.instance.hud:
-		Game.instance.hud.message("The Vent Wraith bites you!", HUD.DANGER)
+		Game.instance.hud.message("¡El Vent Wraith te muerde (-42 salud) y rasga tu traje (-26%)!", HUD.DANGER)
 	_set_state(State.RETREAT)
 
 
 func _update_glow(delta: float) -> void:
-	var target := 0.6
-	var col := Color(0.25, 0.9, 1.0)
+	var target := 0.85 + 0.35 * sin(_t * 3.1)
+	var col := Color(0.18, 0.85, 0.92)
 	match state:
 		State.STALK:
-			target = 1.6 + sin(_t * 5.0) * 1.0
+			# Sinister flickering crimson-orange hunter glare through the murky deep
+			var flick := 1.0 if sin(_t * 17.0) > -0.4 else 0.35
+			target = (2.4 + sin(_t * 6.5) * 1.2) * flick
+			col = Color(0.95, 0.16, 0.10)
 		State.ATTACK, State.RAM_BASE:
-			target = 4.5
-			col = Color(1.0, 0.22, 0.08)
+			target = 6.2
+			col = Color(1.0, 0.08, 0.04)
 		State.RETREAT:
-			target = 0.9
-	_glow = lerpf(_glow, target, 1.0 - exp(-5.0 * delta))
-	_glow_col = _glow_col.lerp(col, 1.0 - exp(-4.0 * delta))
+			target = 1.2
+			col = Color(0.75, 0.18, 0.28)
+	_glow = lerpf(_glow, target, 1.0 - exp(-6.0 * delta))
+	_glow_col = _glow_col.lerp(col, 1.0 - exp(-5.0 * delta))
 	_body.set_instance_shader_parameter("glow", _glow)
 	_body.set_instance_shader_parameter("glow_color", _glow_col)
 	_lure.light_color = _glow_col
-	_lure.light_energy = 0.6 + _glow * 0.7
+	_lure.light_energy = 1.0 + _glow * 0.85

@@ -64,7 +64,7 @@ func open_with_piece(idx: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if player.dead or (InventoryUI.instance and InventoryUI.instance.is_open):
+	if player.dead or (InventoryUI.instance and InventoryUI.instance.is_open) or (DevMenu.instance and DevMenu.instance.is_open):
 		return
 	if event.is_action_pressed("build_mode"):
 		set_active(not active)

@@ -70,9 +70,14 @@ var _upper := 0.3              # arm segment lengths (skeleton units)
 var _fore := 0.24
 var _time := 0.0
 var _grab := 99.0              # seconds since the right hand reached out to take something
+var _eat := 99.0               # seconds since eating ocean food
 var _w := 0.0                  # gesture weights this frame
 var _wipe := 0.0
 var _wipe_y := 0.0
+var _mask_w := 0.0             # two-hand mask put-on / take-off animation weight
+var _mask_prog := 0.0          # 0..1 progress along mask toggle gesture
+var _eat_w := 0.0              # right hand bringing ocean food to mouth
+var _crouch := 0.0             # smoothed procedural crouch leg/spine blend (out of water only)
 var _gw := 0.0
 var _drown := 0.0              # 0 .. 1: out of air, clawing for the surface
 var _crawl := 0.0              # 0 .. 1: forward surface front crawl
@@ -360,6 +365,11 @@ func grab() -> void:
 	_grab = 0.0
 
 
+## Quick hand-to-mouth gesture when eating ocean food.
+func eat_gesture() -> void:
+	_eat = 0.0
+
+
 func set_watch(on: bool) -> void:
 	if on == watch_open:
 		return
@@ -424,6 +434,7 @@ func _process(delta: float) -> void:
 		watch_open = false
 	_time += delta
 	_grab += delta
+	_eat += delta
 	watch = move_toward(watch, 1.0 if watch_open else 0.0, delta * 3.2)
 	_w = watch * watch * (3.0 - 2.0 * watch)
 	var cam := get_parent() as Camera3D
@@ -437,10 +448,15 @@ func _process(delta: float) -> void:
 	if _face:
 		_face.queue_redraw()
 	var airborne := player.is_airborne()
-	# surfacing: the right hand comes up to the mask and wipes it top to bottom (not mid-air)
+	# surfacing: snappy right-hand wipe top-to-bottom across the mask glass (only if wearing mask)
 	var st := player.surfacing_t
-	_wipe = _env(st, 0.4, 0.68, 1.3, 1.65) if not player.dead and not player.on_land and not airborne else 0.0
-	_wipe_y = lerpf(0.07, -0.13, smoothstep(0.7, 1.35, st))
+	_wipe = _env(st, 0.14, 0.30, 0.72, 0.98) if (not player.dead and player.mask_worn and not airborne and not watch_open) else 0.0
+	_wipe_y = lerpf(0.08, -0.14, smoothstep(0.28, 0.76, st))
+	# two-hand put-on / take-off mask animation (0.85 s total)
+	var mt := player.mask_anim_t
+	_mask_w = _env(mt, 0.0, 0.18, 0.62, 0.85) if (not player.dead and not watch_open) else 0.0
+	_mask_prog = clampf(mt / 0.85, 0.0, 1.0)
+	_eat_w = _env(_eat, 0.0, 0.18, 0.52, 0.75) if (not player.dead and not watch_open) else 0.0
 	_gw = _env(_grab, 0.0, 0.16, 0.28, 0.6) if not player.dead else 0.0
 	var no_air := player.oxygen <= 0.0 and player.env_state == Player.EnvState.UNDERWATER and not player.dead
 	_drown = move_toward(_drown, 1.0 if no_air else 0.0, delta * 2.5)
@@ -448,6 +464,7 @@ func _process(delta: float) -> void:
 	_crawl = move_toward(_crawl, 1.0 if pose == "surface_crawl" and not player.dead else 0.0, delta * crawl_blend_speed)
 	_back_swim = move_toward(_back_swim, 1.0 if pose == "surface_back" and not player.dead else 0.0, delta * crawl_blend_speed)
 	_air = move_toward(_air, 1.0 if pose == "air" and not player.dead else 0.0, delta * (air_blend_speed if pose == "air" else 4.0))
+	_crouch = player.crouch_t if (pose == "stand" and not player.dead) else 0.0
 
 
 ## Rotates a bone's global pose by an incremental rotation expressed in `ref_basis` space.
@@ -500,7 +517,14 @@ func _apply(delta: float) -> void:
 			_rotate_bone_in(skel, clav, tb_h, Vector3.UP, side * protract)
 			_rotate_bone_in(skel, clav, tb_h, Vector3.BACK, side * shrug)
 
-	# --- 2. Arms: camera-space gestures (watch, mask wipe, grab, drown) and
+	# Gentle stealth forward torso lean while crouching out of water
+	if _crouch > 0.001:
+		var cw_c := _crouch * _crouch * (3.0 - 2.0 * _crouch)
+		_rotate_bone_in(skel, _torso["spine"], tb_h, Vector3.RIGHT, -0.16 * cw_c)
+		_rotate_bone_in(skel, _torso["chest"], tb_h, Vector3.RIGHT, -0.14 * cw_c)
+		_rotate_bone_in(skel, _torso["neck"], tb_h, Vector3.RIGHT, 0.24 * cw_c)
+
+	# --- 2. Arms: camera-space gestures (watch, mask toggle, wipe, eat, grab, drown) and
 	# body-horizon biomechanical locomotion (front crawl, back scull, airborne brace)
 	for a in 2:
 		var arm: Dictionary = _arms[a]
@@ -546,9 +570,35 @@ func _apply(delta: float) -> void:
 			hand_up = hand_up.rotated(hand_fwd, sin(_time * 0.57 + 1.0) * 0.06)
 			fore_up = (face - d * face.dot(d)).normalized()
 			curl = 0.45 + 0.04 * sin(_time * 1.3)
-		elif side > 0.0 and maxf(_wipe, _gw) > 0.001:
+		elif _mask_w > 0.001:
+			# Two-hand diving mask take-off / put-on animation:
+			# Both hands reach up to the sides of the mask frame and lift it off the brow (or pull it cleanly onto the eyes)
+			wt = _mask_w
+			var u := _mask_prog if player.mask_anim_putting_on else (1.0 - _mask_prog)
+			# u = 0 (forehead/off) <-> u = 1 (fitted over eyes)
+			var y_m := lerpf(0.11, -0.02, smoothstep(0.15, 0.85, u))
+			var z_m := lerpf(-0.20, -0.13, smoothstep(0.20, 0.80, u))
+			var x_m := lerpf(0.16, 0.11, smoothstep(0.20, 0.80, u)) * side
+			var tgt := Vector3(x_m, y_m, z_m)
+			var res := _solve_elbow(S, tgt, side, up_c, fo_c, 0.35)
+			E = res[0]
+			hinge = res[1]
+			H = E + (tgt - E).normalized() * fo_c
+			hand_fwd = Vector3(-side * 0.45, 0.65, -0.55).normalized()
+			hand_up = Vector3(-side * 0.85, 0.15, 0.35).normalized()
+			curl = 0.72
+			tuck = 0.55
+		elif side > 0.0 and maxf(_eat_w, maxf(_wipe, _gw)) > 0.001:
 			var tgt: Vector3
-			if _wipe >= _gw:
+			if _eat_w >= maxf(_wipe, _gw):
+				# Right hand lifts ocean food toward mouth then lowers
+				wt = _eat_w
+				tgt = Vector3(0.05, -0.11, -0.16)
+				hand_fwd = Vector3(-0.35, 0.65, 0.65).normalized()
+				hand_up = Vector3(-0.6, 0.4, -0.4).normalized()
+				curl = 0.82
+				tuck = 0.6
+			elif _wipe >= _gw:
 				# palm on the mask, fingers up, sliding down across the glass
 				wt = _wipe
 				tgt = Vector3(0.02, _wipe_y, -0.13)
@@ -704,9 +754,9 @@ func _apply(delta: float) -> void:
 			var fg := skel.get_bone_global_pose(i_f) * (arm["rest_fore"] as Transform3D).affine_inverse()
 			(arm["fore"] as Node3D).transform = Ti * fg
 
-	# --- 3. Legs: freestyle flutter kick at surface (replaces frog-kick) and
-	# natural upright airborne leg poise (replaces mid-air swimming/treading)
-	if _crawl > 0.001 or _air > 0.001:
+	# --- 3. Legs: freestyle flutter kick at surface, upright airborne leg poise,
+	# and anatomical knee/hip bend when crouching out of water
+	if _crawl > 0.001 or _air > 0.001 or _crouch > 0.001:
 		_apply_legs(skel, TH, THi, cl)
 
 	# the hand passing over the mask clears the drops above it
@@ -773,6 +823,15 @@ func _apply_legs(skel: Skeleton3D, TH: Transform3D, THi: Transform3D, cl: float)
 			thigh_dir = Vector3(side * 0.03, sin(th_a), cos(th_a)).normalized()
 			shin_dir = Vector3(side * 0.02, sin(sh_a), cos(sh_a)).normalized()
 			foot_dir = Vector3(side * 0.02, sin(fo_a), cos(fo_a)).normalized()
+		elif _crouch > 0.001:
+			# Out-of-water stealth crouch: thighs pitch forward, knees flex ~58 deg, feet stay grounded
+			wt = _crouch * _crouch * (3.0 - 2.0 * _crouch)
+			var stride := sin(player.walk_phase) * 0.18 * player.walk_amt * side
+			var th_fwd := 0.76 + stride
+			var sh_back := 0.72 - stride * 0.5
+			thigh_dir = Vector3(side * 0.05, -cos(th_fwd), -sin(th_fwd)).normalized()
+			shin_dir = Vector3(side * 0.04, -cos(sh_back), sin(sh_back)).normalized()
+			foot_dir = Vector3(side * 0.04, -0.12, -0.99).normalized()
 		if wt > 0.001:
 			var knee_h := hip_h + thigh_dir * l_th
 			var ank_h := knee_h + shin_dir * l_sh
@@ -866,41 +925,57 @@ class _ArmPose extends SkeletonModifier3D:
 
 
 class _WatchFace extends Control:
+	## Minimalist icon-only smartwatch display (zero cluttered text; full details live in InventoryUI).
 	var arms: DiverArms
 
 	func _draw() -> void:
-		var font := ThemeDB.fallback_font
 		var c := Vector2(128, 128)
 		var p := arms.player
-		draw_circle(c, 126.0, Color(0.015, 0.03, 0.035))
-		# minute ticks
-		for i in 60:
-			var a := TAU * i / 60.0
+		draw_circle(c, 126.0, Color(0.014, 0.028, 0.036))
+		# Clean minimalist bezel ticks (12 hour dots, no numbers)
+		for i in 12:
+			var a := TAU * i / 12.0
 			var d := Vector2(sin(a), -cos(a))
-			var l := 10.0 if i % 5 == 0 else 5.0
-			draw_line(c + d * 122.0, c + d * (122.0 - l), Color(0.3, 0.75, 0.72, 0.8 if i % 5 == 0 else 0.4), 2.0 if i % 5 == 0 else 1.0)
+			draw_circle(c + d * 117.0, 3.0 if i % 3 == 0 else 1.8, Color(0.32, 0.80, 0.82, 0.75 if i % 3 == 0 else 0.38))
 		if p == null:
 			return
 		var o2_cap := p.max_oxygen()
 		var o2 := clampf(p.oxygen / o2_cap, 0.0, 1.0)
-		var o2c := Color(0.3, 0.85, 1.0) if o2 > 0.25 else Color(1.0, 0.35, 0.25)
-		# oxygen ring
-		draw_arc(c, 108.0, -PI * 0.5, -PI * 0.5 + TAU * o2, 64, o2c, 6.0, true)
-		var white := Color(0.88, 0.98, 0.96)
-		var dim := Color(0.45, 0.75, 0.72)
-		if arms.watch > 0.35:
-			# Glowing hologram link indicator on the physical wrist watch face
-			draw_arc(c, 92.0, 0.0, TAU, 48, Color(0.32, 0.95, 1.0, 0.55), 3.0, true)
-			_center(font, "HOLO-LINK", 76, 18, Color(0.45, 0.96, 1.0))
-			_center(font, "ACTIVO", 104, 24, white)
-			_center(font, "Ti:%d  Cu:%d  Qz:%d" % [int(p.inventory.get("titanium", 0)), int(p.inventory.get("copper", 0)), int(p.inventory.get("quartz", 0))], 148, 17, Color(1.0, 0.92, 0.6))
-			_center(font, "O₂ %d/%ds" % [int(ceil(p.oxygen)), int(o2_cap)], 186, 18, o2c)
-			_center(font, "PROF. %dm" % int(p.get_depth()), 216, 15, dim)
-		else:
-			_center(font, "PROF.", 76, 18, dim)
-			_center(font, "%d m" % int(p.get_depth()), 142, 58, white)
-			_center(font, "O₂ %ds" % int(ceil(p.oxygen)), 186, 22, o2c)
+		var hp := clampf(p.health / 100.0, 0.0, 1.0)
+		var hg := clampf(p.hunger / 100.0, 0.0, 1.0)
+		var st := clampf(p.suit_integrity / 100.0, 0.0, 1.0)
+		var o2c := Color(0.32, 0.88, 1.0) if o2 > 0.25 else Color(1.0, 0.32, 0.25)
 
-	func _center(font: Font, s: String, y: float, fs: int, col: Color) -> void:
-		var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		draw_string(font, Vector2(128 - w * 0.5, y), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		# Outer ring: Oxygen gauge (pure graphic arc)
+		draw_arc(c, 102.0, 0.0, TAU, 48, Color(0.32, 0.88, 1.0, 0.14), 8.0, true)
+		if o2 > 0.01:
+			draw_arc(c, 102.0, -PI * 0.5, -PI * 0.5 + TAU * o2, 56, o2c, 8.0, true)
+
+		# Three minimalist inner status arcs: Health (top-left), Hunger (bottom), Suit (top-right)
+		_mini_arc(c, 82.0, deg_to_rad(155.0), deg_to_rad(250.0), hp, Color(0.96, 0.32, 0.30))
+		_mini_arc(c, 82.0, deg_to_rad(35.0), deg_to_rad(130.0), hg, Color(0.96, 0.62, 0.24))
+		_mini_arc(c, 82.0, deg_to_rad(280.0), deg_to_rad(375.0), st, Color(0.35, 0.92, 0.76))
+
+		# Center status icon ONLY (no text!)
+		var icon_id := "oxygen"
+		if arms.watch > 0.35:
+			icon_id = "holo"
+			draw_arc(c, 58.0, 0.0, TAU, 36, Color(0.38, 0.96, 1.0, 0.45), 2.5, true)
+		elif not p.hazards.is_empty():
+			icon_id = "warning"
+		elif not p.mask_worn:
+			icon_id = "mask"
+		elif p.on_land or p.in_base:
+			icon_id = "suit"
+		var tex := HudIcons.tex(icon_id, 68)
+		if tex:
+			draw_texture_rect(tex, Rect2(c - Vector2(34, 34), Vector2(68, 68)), false)
+
+		# Tiny glowing status dots for flashlight & mask along inner dial edge (purely iconic)
+		draw_circle(c + Vector2(-40, 44), 5.0, Color(1.0, 0.94, 0.55) if p.flashlight_on else Color(0.25, 0.32, 0.36))
+		draw_circle(c + Vector2(40, 44), 5.0, Color(0.38, 0.94, 1.0) if p.mask_worn else Color(1.0, 0.35, 0.28))
+
+	func _mini_arc(c: Vector2, r: float, a0: float, a1: float, frac: float, col: Color) -> void:
+		draw_arc(c, r, a0, a1, 20, Color(col, 0.16), 5.5, true)
+		if frac > 0.01:
+			draw_arc(c, r, a0, lerpf(a0, a1, frac), 20, col, 5.5, true)

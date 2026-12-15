@@ -52,6 +52,29 @@ const SVG := {
 	"warning": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
 <path d='M12 2.5L22 20.5H2z' fill='#ff5a3c' stroke='#2b0702' stroke-width='1.3' stroke-linejoin='round'/>
 <path d='M12 8.5v6' stroke='#fff' stroke-width='2.2' stroke-linecap='round'/><circle cx='12' cy='17.5' r='1.3' fill='#fff'/></svg>""",
+	"hunger": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<path d='M5 12c0-4.2 3.2-7 7.5-7 3.8 0 6.5 2.4 6.5 5.5 0 2.8-2.2 5.2-5.5 5.8L12 20.5l-2.2-3.5C6.8 16.4 5 14.5 5 12z' fill='#f28b3c' stroke='#2b1203' stroke-width='1.2'/>
+<path d='M9.5 9.2c1.2-.8 2.8-.9 4.2-.3' fill='none' stroke='#ffe0b8' stroke-width='1.4' stroke-linecap='round'/></svg>""",
+	"suit": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<path d='M12 2.5L4.5 6v6.2c0 4.6 3.2 8.2 7.5 9.8 4.3-1.6 7.5-5.2 7.5-9.8V6L12 2.5z' fill='#45b8c8' stroke='#062229' stroke-width='1.2' stroke-linejoin='round'/>
+<path d='M9 12.2l2.1 2.2 4.2-4.6' fill='none' stroke='#e6fcff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>""",
+	"sea_lettuce": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<path d='M12 21c-1-4-5-6-5-11 0-3 2-6 5-7 3 1 5 4 5 7 0 5-4 7-5 11z' fill='#47b854' stroke='#0d2e11' stroke-width='1.2'/>
+<path d='M12 20c-3-2-7-2-8-6 2-1 5 0 7 2M12 20c3-2 7-2 8-6-2-1-5 0-7 2' fill='#66d96f' stroke='#0d2e11' stroke-width='1'/>
+<path d='M12 6v14' stroke='#b4f7b8' stroke-width='1.1' stroke-linecap='round'/></svg>""",
+	"edible_clam": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<path d='M3 14c0-5 4-9 9-9s9 4 9 9c0 2.5-2.5 5-9 5s-9-2.5-9-5z' fill='#d6cbb8' stroke='#2b241c' stroke-width='1.2'/>
+<path d='M6 14c1.5-2 3.5-3 6-3s4.5 1 6 3' fill='#f5a373' stroke='#5e2a12' stroke-width='1.1'/>
+<path d='M12 5v6M8 6.5l2 5M16 6.5l-2 5' stroke='#857867' stroke-width='1'/></svg>""",
+	"species": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<path d='M3 12c2.5-4 7-6 11-5 2 .5 3.6 1.8 4.8 3.2L22 8v8l-3.2-2.2C17.6 15.2 16 16.5 14 17c-4 1-8.5-1-11-5z' fill='#52c8e8' stroke='#072530' stroke-width='1.2' stroke-linejoin='round'/>
+<circle cx='7.5' cy='11' r='1.3' fill='#072530'/></svg>""",
+	"wrench": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<path d='M14.7 6.3a4.5 4.5 0 00-5.8 5.8L4 17a1.8 1.8 0 002.6 2.6l4.9-4.9a4.5 4.5 0 005.8-5.8l-2.4 2.4-2.6-2.6 2.4-2.4z' fill='#d0dde3' stroke='#162126' stroke-width='1.2' stroke-linejoin='round'/></svg>""",
+	"holo": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<circle cx='12' cy='12' r='8.5' fill='none' stroke='#66f0ff' stroke-width='1.6'/>
+<circle cx='12' cy='12' r='4.2' fill='#66f0ff' opacity='.45'/>
+<path d='M12 2v3M12 19v3M2 12h3M19 12h3' stroke='#aef7ff' stroke-width='1.8' stroke-linecap='round'/></svg>""",
 }
 
 static var _cache := {}
