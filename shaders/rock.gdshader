@@ -56,90 +56,93 @@ float tri_tex(sampler2D t, vec3 p, vec3 w, float s) {
 
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 float caustic_at(vec2 p, float t) {
-	float a = texture(caustics_tex, p / 7.0 + vec2(0.031, 0.017) * t).r;
-	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 9.0 - vec2(0.019, 0.027) * t).r;
-	return min(a, b) * 2.6 + a * b * 1.5;
+	float a = texture(caustics_tex, p / 6.2 + vec2(0.036, 0.020) * t).r;
+	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 8.2 - vec2(0.022, 0.031) * t).r;
+	float web = min(a, b) * 2.4 + a * b * 1.9;
+	return pow(clamp(web, 0.0, 2.5), 1.42);
 }
 
 void fragment() {
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float near_detail = 1.0 - smoothstep(20.0, 42.0, dist);
 	vec3 w = tri_w(wn);
-	float v_ao = mix(1.0, clamp(vcol.r, 0.22, 1.0), use_vcol);
+	float v_ao = mix(1.0, clamp(vcol.r, 0.18, 1.0), use_vcol);
 	float v_moss = mix(smoothstep(0.15, 0.72, wn.y), clamp(vcol.g, 0.0, 1.0), use_vcol);
-	float v_cor = mix(1.0, 0.45 + 0.85 * clamp(vcol.b, 0.0, 1.0), use_vcol);
+	float v_cor = mix(1.0, 0.45 + 0.90 * clamp(vcol.b, 0.0, 1.0), use_vcol);
 
-	vec3 nw = wn + tri_perturb(wp, w, 0.22) * relief;
-	nw = normalize(nw);
+	vec3 nw = wn;
+	if (near_detail > 0.02) {
+		nw += tri_perturb(wp, w, 0.24) * relief * 1.25 * near_detail;
+	}
 	float mott = tri_tex(macro, wp, w, 0.075);
 	float mott2 = tri_tex(macro, wp + vec3(5.3, 1.7, 8.9), w, 0.19);
-	float g = tri_tex(grain, wp, w, 2.2);
+	float g = near_detail > 0.02 ? mix(0.5, tri_tex(grain, wp, w, 2.2), near_detail) : 0.5;
 
-	// Base wet volcanic basalt color with macro geological mottling
-	vec3 col = rock_color.rgb * mix(0.62, 1.48, mott) * mix(0.84, 1.14, g);
+	// Base wet dark volcanic Galápagos basalt with high-contrast geological strata
+	vec3 col = rock_color.rgb * mix(0.45, 1.60, mott) * mix(0.80, 1.18, g);
 	// Triplanar fractured volcanic basalt maps (1.4 m tile)
-	float bs = 0.70;
+	float bs = 0.72;
 	vec3 ba = texture(rock_albedo_tex, wp.zy * bs).rgb * w.x + texture(rock_albedo_tex, wp.xz * bs).rgb * w.y + texture(rock_albedo_tex, wp.xy * bs).rgb * w.z;
 	vec3 bh = texture(rock_height_tex, wp.zy * bs).rgb * w.x + texture(rock_height_tex, wp.xz * bs).rgb * w.y + texture(rock_height_tex, wp.xy * bs).rgb * w.z;
 	vec3 bx = texture(rock_normal_tex, wp.zy * bs).xyz * 2.0 - 1.0;
 	vec3 by = texture(rock_normal_tex, wp.xz * bs).xyz * 2.0 - 1.0;
 	vec3 bz = texture(rock_normal_tex, wp.xy * bs).xyz * 2.0 - 1.0;
 	vec3 rock_n = vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, -by.y) * w.y + vec3(bz.x, bz.y, 0.0) * w.z;
-	nw = normalize(nw + rock_n * relief * 1.35);
+	nw = normalize(nw + rock_n * relief * 1.75);
 
 	float underwater = 1.0 - smoothstep(-1.2, -0.15, wp.y);
-	float crust = bh.b * coralline * underwater * v_cor * smoothstep(0.28, 0.72, mott2 + 0.12);
-	vec3 bas = ba / ROCK_MEAN;
-	col *= mix(vec3(1.0), clamp(bas, 0.0, 2.8), 0.82 * (1.0 - bh.b * 0.7));
-	// Rusty / mineral streaks in volcanic lava bands
-	col = mix(col, col * vec3(1.45, 1.08, 0.78), smoothstep(0.58, 0.84, tri_tex(macro, wp + 3.0, w, 0.18)) * 0.55);
-	// Crusty dusty-rose coralline algae colonies (Lithothamnion, subtle and organic)
-	vec3 cor_col = mix(vec3(0.36, 0.19, 0.25), vec3(0.48, 0.28, 0.34), g) * mix(0.75, 1.12, bh.g);
-	col = mix(col, cor_col, clamp(crust * 0.72, 0.0, 0.72));
+	float crust = bh.b * coralline * underwater * v_cor * smoothstep(0.24, 0.68, mott2 + 0.14);
+	vec3 bas = clamp(ba / ROCK_MEAN, 0.0, 2.8);
+	// Stretch basalt fracture contrast so dark cracks & sharp rock facets stand out clearly
+	col *= mix(vec3(1.0), pow(bas, vec3(1.28)), 0.88 * (1.0 - bh.b * 0.65));
+	// Warm iron-oxide volcanic streaks
+	col = mix(col, col * vec3(1.50, 1.04, 0.72), smoothstep(0.56, 0.84, mott2) * 0.48);
+	// Vibrant dusty-rose / magenta coralline crust contrasting sharply against dark basalt
+	vec3 cor_col = mix(vec3(0.46, 0.18, 0.28), vec3(0.64, 0.30, 0.42), g) * mix(0.75, 1.15, bh.g);
+	col = mix(col, cor_col, clamp(crust * 0.82, 0.0, 0.80));
 
-	// Subtle damp Galápagos marine moss biofilm on rounded upward rock tops ONLY
-	// (uses true triplanar projection + steepness gate so vertical walls NEVER stretch!).
-	// Lush 3D waving algae fronds sit physically on top of this dark wet rock base.
-	float shallow = 1.0 - smoothstep(24.0, 54.0, -wp.y);
-	float moss_patch = smoothstep(0.24, 0.65, mott * 0.65 + mott2 * 0.55 + (g - 0.5) * 0.25);
-	float moss_up = smoothstep(0.42, 0.84, wn.y) * (0.45 + 0.55 * v_moss);
-	float alg = clamp(moss_up * shallow * underwater * moss_patch * algae * 0.85, 0.0, 0.68);
-	alg *= (1.0 - crust * 0.55);
+	// Restrained sunlit crown moss ONLY on flat upper shelves so dark rugged basalt faces stay crisp
+	float shallow = 1.0 - smoothstep(22.0, 48.0, -wp.y);
+	float moss_patch = smoothstep(0.32, 0.72, mott * 0.62 + mott2 * 0.52 + (g - 0.5) * 0.22);
+	float moss_up = smoothstep(0.58, 0.90, wn.y) * (0.35 + 0.65 * v_moss);
+	float alg = clamp(moss_up * shallow * underwater * moss_patch * algae * 0.72, 0.0, 0.42);
+	alg *= (1.0 - crust * 0.65);
 
-	vec3 moss_col = mix(algae_color.rgb * 0.72, algae_color.rgb * vec3(1.15, 1.10, 0.55), g);
-	float moss_rough = 0.90;
+	vec3 moss_col = mix(algae_color.rgb * 0.68, algae_color.rgb * vec3(1.12, 1.10, 0.52), g);
+	float moss_rough = 0.88;
 	if (use_moss_tex > 0.5 && alg > 0.01) {
-		// True triplanar moss albedo eliminates any vertical stretching on sloped rocks!
 		float ms = 0.78;
 		vec3 ma = texture(moss_albedo_tex, wp.zy * ms).rgb * w.x + texture(moss_albedo_tex, wp.xz * ms).rgb * w.y + texture(moss_albedo_tex, wp.xy * ms).rgb * w.z;
-		vec3 tint_shift = mix(vec3(0.68, 0.90, 0.56), vec3(0.92, 0.84, 0.46), smoothstep(0.35, 0.72, mott2));
-		moss_col = ma * tint_shift * 0.82;
+		vec3 tint_shift = mix(vec3(0.64, 0.90, 0.54), vec3(0.88, 0.82, 0.44), smoothstep(0.35, 0.72, mott2));
+		moss_col = ma * tint_shift * 0.80;
 	}
 	col = mix(col, moss_col, alg);
 
-	// Light coral sand dust settled in sheltered non-mossy hollows
-	float up = smoothstep(0.55, 0.90, nw.y + (g - 0.5) * 0.25);
-	float d = up * dust * smoothstep(0.35, 0.68, mott + 0.12) * (1.0 - alg * 0.82) * underwater;
-	col = mix(col, dust_color.rgb, d * 0.75);
+	// Minimal coral sand dust only in flat horizontal pockets
+	float up = smoothstep(0.68, 0.94, nw.y + (g - 0.5) * 0.20);
+	float d = up * dust * smoothstep(0.42, 0.74, mott + 0.10) * (1.0 - alg * 0.85) * underwater;
+	col = mix(col, dust_color.rgb, d * 0.62);
 
-	// Apply sculpted vertex cavity AO so crevices & overhangs stay richly grounded
-	col *= mix(0.68, 1.06, v_ao);
+	// Strong sculpted crevice AO so ridges pop and overhangs drop into dark volcanic shadow
+	col *= mix(0.42, 1.18, v_ao);
 
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(0.76, 0.95, d), moss_rough, alg);
-	SPECULAR = mix(0.42, 0.22, alg);
-	AO = v_ao * mix(0.68, 1.0, bh.g);
-	AO_LIGHT_AFFECT = 0.45;
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(nw, wn, d * 0.45)), 0.0)).xyz);
+	ROUGHNESS = mix(mix(0.58, 0.92, d), moss_rough, alg);
+	SPECULAR = mix(0.52, 0.22, alg);
+	AO = v_ao * mix(0.55, 1.0, bh.g);
+	AO_LIGHT_AFFECT = 0.52;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(nw, wn, d * 0.35)), 0.0)).xyz);
 
-	float dist = length(wp - CAMERA_POSITION_WORLD);
 	caus = caustic_at(wp.xz, TIME)
-		* exp(-max(-wp.y, 0.0) / 24.0) * smoothstep(0.15, 0.75, wn.y)
+		* exp(-max(-wp.y, 0.0) / 28.0) * smoothstep(0.10, 0.70, wn.y)
 		* underwater * (1.0 - smoothstep(32.0, 75.0, dist));
 }
 
 void light() {
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
-	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * 1.85 : 1.0;
-	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost;
+	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * 2.65 : 1.0;
+	vec3 caustic_tint = LIGHT_IS_DIRECTIONAL ? vec3(0.40, 0.92, 1.0) * caus * 0.24 * ndl * ATTENUATION : vec3(0.0);
+	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caustic_tint;
 	vec3 hv = normalize(LIGHT + VIEW);
-	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 20.0) * ndl * ATTENUATION * LIGHT_COLOR * 0.05;
+	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 22.0) * ndl * ATTENUATION * LIGHT_COLOR * 0.075 * boost;
 }

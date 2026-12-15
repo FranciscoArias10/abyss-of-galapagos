@@ -19,8 +19,8 @@ uniform float ripple_slope = 0.26;
 varying vec3 wp;
 varying vec3 wn;
 varying float caus;
-uniform float caustic_strength = 1.75;
-uniform float caustic_fade_depth = 24.0;
+uniform float caustic_strength = 2.30;
+uniform float caustic_fade_depth = 28.0;
 uniform float hole_radius = 0.0;    // far mesh: cut out where detailed chunks are
 global uniform vec3 player_pos;
 
@@ -52,9 +52,10 @@ vec3 tn(sampler2D t, vec2 uv) {
 
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 float caustic_at(vec2 p, float t) {
-	float a = texture(caustics_tex, p / 7.0 + vec2(0.031, 0.017) * t).r;
-	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 9.0 - vec2(0.019, 0.027) * t).r;
-	return min(a, b) * 2.6 + a * b * 1.5;
+	float a = texture(caustics_tex, p / 6.2 + vec2(0.036, 0.020) * t).r;
+	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 8.2 - vec2(0.022, 0.031) * t).r;
+	float web = min(a, b) * 2.35 + a * b * 1.85;
+	return pow(clamp(web, 0.0, 2.4), 1.55);
 }
 
 void fragment() {
@@ -134,11 +135,14 @@ void fragment() {
 	nw += tri_perturb(wp, wn, 0.3) * mix(1.0, 0.18, sandm);
 	nw += tri_perturb(wp, wn, 1.4) * mix(0.35, 0.0, sandm);
 	vec3 sn = tn(sand_normal_tex, suv) * near_k + tn(sand_normal_tex, suv2) * 0.5 * mid_k * (1.0 - near_k);
-	nw += vec3(sn.x, 0.0, -sn.y) * 0.8 * sandm * (1.0 - moss_mask * 0.8);
-	vec3 rx = tn(rock_normal_tex, wp.zy * 0.5);
-	vec3 ry = tn(rock_normal_tex, wp.xz * 0.5);
-	vec3 rz = tn(rock_normal_tex, wp.xy * 0.5);
-	nw += (vec3(0.0, rx.y, rx.x) * tw.x + vec3(ry.x, 0.0, -ry.y) * tw.y + vec3(rz.x, rz.y, 0.0) * tw.z) * 1.2 * (1.0 - sandm) * (1.0 - smoothstep(20.0, 50.0, dist));
+	nw += vec3(sn.x, 0.0, -sn.y) * 0.85 * sandm * (1.0 - moss_mask * 0.8);
+	float rock_n_fade = (1.0 - sandm) * (1.0 - smoothstep(20.0, 48.0, dist));
+	if (rock_n_fade > 0.02) {
+		vec3 rx = tn(rock_normal_tex, wp.zy * 0.5);
+		vec3 ry = tn(rock_normal_tex, wp.xz * 0.5);
+		vec3 rz = tn(rock_normal_tex, wp.xy * 0.5);
+		nw += (vec3(0.0, rx.y, rx.x) * tw.x + vec3(ry.x, 0.0, -ry.y) * tw.y + vec3(rz.x, rz.y, 0.0) * tw.z) * 1.45 * rock_n_fade;
+	}
 
 	// Dual-scale Galápagos green marine moss / algal turf overlay on seabed reef zones
 	float moss_ao = 1.0;
@@ -173,10 +177,12 @@ void fragment() {
 void light() {
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	float boost = 1.0;
+	vec3 caustic_tint = vec3(0.0);
 	if (LIGHT_IS_DIRECTIONAL) {
 		boost += caus * caustic_strength;
+		caustic_tint = vec3(0.42, 0.94, 1.0) * caus * 0.14 * ndl * ATTENUATION;
 	}
-	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost;
+	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caustic_tint;
 	vec3 hv = normalize(LIGHT + VIEW);
-	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 24.0) * ndl * ATTENUATION * LIGHT_COLOR * 0.04 * boost;
+	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 24.0) * ndl * ATTENUATION * LIGHT_COLOR * 0.055 * boost;
 }

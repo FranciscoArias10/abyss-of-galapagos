@@ -44,9 +44,10 @@ float hash12(vec2 p) {
 }
 
 float caustic_at(vec2 p, float t) {
-	float a = texture(caustics_tex, p / 7.0 + vec2(0.031, 0.017) * t).r;
-	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 9.0 - vec2(0.019, 0.027) * t).r;
-	return min(a, b) * 2.6 + a * b * 1.5;
+	float a = texture(caustics_tex, p / 6.2 + vec2(0.036, 0.020) * t).r;
+	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 8.2 - vec2(0.022, 0.031) * t).r;
+	float web = min(a, b) * 2.4 + a * b * 1.9;
+	return pow(clamp(web, 0.0, 2.5), 1.42);
 }
 
 void vertex() {
@@ -103,7 +104,7 @@ void fragment() {
 	SPECULAR = 0.32;
 	RIM = sheen;
 	RIM_TINT = 0.5;
-	BACKLIGHT = c * translucency;
+	BACKLIGHT = mix(c, c * vec3(0.22, 0.88, 0.74), 0.45) * translucency * 1.45;
 
 	if (use_textures > 0.5 && normal_scale > 0.01) {
 		NORMAL_MAP = texture(normal_tex, uv).rgb;
@@ -121,10 +122,13 @@ void fragment() {
 void light() {
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
-	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost;
-	// translucent sunlit tissue glow from behind
-	float back = clamp(dot(-NORMAL, LIGHT), 0.0, 1.0);
-	DIFFUSE_LIGHT += back * ATTENUATION * LIGHT_COLOR * (BACKLIGHT * 0.65 / PI) * boost;
+	vec3 caus_add = LIGHT_IS_DIRECTIONAL ? vec3(0.38, 0.92, 1.0) * caus * 0.16 * ndl * ATTENUATION : vec3(0.0);
+	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caus_add;
+	// Subsurface scattering: wrap-light + view-through-sun translucency so sunlit fronds glow from any angle
+	float wrap_sss = clamp((dot(-NORMAL, LIGHT) + 0.55) / 1.55, 0.0, 1.0);
+	float view_sss = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 2.4);
+	float sss = wrap_sss * 0.65 + view_sss * 0.90;
+	DIFFUSE_LIGHT += sss * ATTENUATION * LIGHT_COLOR * (BACKLIGHT / PI) * boost;
 	vec3 hv = normalize(LIGHT + VIEW);
-	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 22.0) * ndl * ATTENUATION * LIGHT_COLOR * (0.045 * (1.0 - ROUGHNESS * 0.6));
+	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 22.0) * ndl * ATTENUATION * LIGHT_COLOR * (0.05 * (1.0 - ROUGHNESS * 0.6));
 }

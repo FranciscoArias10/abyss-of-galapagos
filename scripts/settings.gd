@@ -98,24 +98,29 @@ static func apply() -> void:
 	vp.scaling_3d_scale = render_scale
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_DISABLED, Viewport.MSAA_2X][quality]
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED if quality == 0 else Viewport.SCREEN_SPACE_AA_FXAA
+	vp.mesh_lod_threshold = [6.0, 4.0, 2.8, 1.5][quality]
 	if g.env:
-		g.env.tonemap_exposure = 1.1 * brightness
-		g.env.ssao_enabled = quality >= 2
-		g.env.volumetric_fog_enabled = quality >= 1
-		g.env.volumetric_fog_length = [32.0, 40.0, 48.0, 64.0][quality]
+		g.env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		g.env.tonemap_exposure = 1.15 * brightness
+		g.env.ssao_enabled = quality >= 3
+		g.env.volumetric_fog_enabled = false
 		g.env.glow_enabled = quality >= 1
 	if g.sun:
 		g.sun.shadow_enabled = quality >= 1
-		g.sun.directional_shadow_max_distance = [40.0, 50.0, 60.0, 90.0][quality]
-	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 4096, 8192][quality], true)
+		g.sun.shadow_blur = 2.6
+		g.sun.light_angular_distance = 2.0
+		g.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if quality <= 1 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		g.sun.directional_shadow_max_distance = [32.0, 42.0, 52.0, 75.0][quality]
+	RenderingServer.directional_shadow_atlas_set_size([1024, 1536, 2048, 4096][quality], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality(
 		[RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][quality])
 	var flora_shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if quality >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var vis_mult: float = [0.60, 0.80, 1.0, 1.25][quality]
 	for mmi in WorldDecor.flora:
 		if is_instance_valid(mmi):
-			mmi.cast_shadow = flora_shadow
-			mmi.visibility_range_end = [60.0, 80.0, 95.0, 140.0][quality]
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if mmi.get_meta("small_flora", false) else flora_shadow
+			mmi.visibility_range_end = float(mmi.get_meta("base_vis", 60.0)) * vis_mult
 	if g.player and g.player.camera:
 		g.player.camera.fov = fov
 	var bus := AudioServer.get_bus_index("Master")

@@ -22,6 +22,8 @@ var env: Environment
 var sun: DirectionalLight3D
 var water_mat: ShaderMaterial
 var water_node: MeshInstance3D
+var god_rays_mmi: MultiMeshInstance3D
+var god_rays_mat: ShaderMaterial
 var terrain: Terrain
 var far_sea_mat: ShaderMaterial
 var _max_dt := 0.0
@@ -177,28 +179,34 @@ func _build_environment() -> void:
 	env.ambient_light_color = Color(0.2, 0.45, 0.55)
 	env.ambient_light_energy = 0.6
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.1
+	env.tonemap_exposure = 1.15
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.03, 0.25, 0.32)
-	env.fog_light_energy = 1.0
-	env.fog_density = 0.025
+	env.fog_light_color = Color(0.03, 0.34, 0.44)
+	env.fog_light_energy = 1.05
+	env.fog_density = 0.024
 	env.fog_sky_affect = 0.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.9
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 0.9
-	env.ssao_enabled = true
+	env.glow_normalized = false
+	env.glow_intensity = 1.05
+	env.glow_strength = 1.12
+	env.glow_bloom = 0.14
+	env.glow_hdr_threshold = 1.18
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.set_glow_level(0, 0.0)
+	env.set_glow_level(1, 0.75)
+	env.set_glow_level(2, 1.0)
+	env.set_glow_level(3, 0.80)
+	env.set_glow_level(4, 0.45)
+	env.set_glow_level(5, 0.20)
+	env.ssao_enabled = false
 	env.ssao_radius = 1.2
-	env.ssao_intensity = 2.2
+	env.ssao_intensity = 2.0
 	env.ssao_power = 1.6
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.006
-	env.volumetric_fog_albedo = Color(0.3, 0.6, 0.7)
-	env.volumetric_fog_anisotropy = 0.55
-	env.volumetric_fog_length = 48.0
-	env.volumetric_fog_ambient_inject = 0.15
+	env.volumetric_fog_enabled = false
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.1
+	env.adjustment_brightness = 1.02
+	env.adjustment_contrast = 1.10
+	env.adjustment_saturation = 1.18
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://shaders/sky.gdshader")
 	var sky := Sky.new()
@@ -217,10 +225,11 @@ func _build_environment() -> void:
 	sun.directional_shadow_max_distance = 60.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.light_volumetric_fog_energy = 1.6
-	sun.shadow_blur = 1.0
-	sun.directional_shadow_split_1 = 0.22
+	sun.shadow_blur = 2.6
+	sun.light_angular_distance = 2.0
+	sun.directional_shadow_split_1 = 0.24
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM)
-	RenderingServer.directional_shadow_atlas_set_size(4096, true)
+	RenderingServer.directional_shadow_atlas_set_size(2048, true)
 	add_child(sun)
 
 
@@ -238,6 +247,7 @@ func _build_surface() -> void:
 	water.material_override = water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
+	_build_god_rays()
 	# emergency beacon buoy at the spawn
 	var beacon := MeshInstance3D.new()
 	beacon.mesh = AssetFactory.get_mesh("beacon", func(): return AssetFactory.beacon_mesh())
@@ -253,11 +263,68 @@ func _build_surface() -> void:
 	beacon_light = bl
 
 
+func _sunbeam_mesh(sides := 14, r_top := 0.65, r_bot := 2.65, height := 24.0) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in sides:
+		var u0 := float(i) / float(sides)
+		var u1 := float(i + 1) / float(sides)
+		var a0 := u0 * TAU
+		var a1 := u1 * TAU
+		var n0 := Vector3(cos(a0), 0.12, sin(a0)).normalized()
+		var n1 := Vector3(cos(a1), 0.12, sin(a1)).normalized()
+		var t0 := Vector3(cos(a0) * r_top, 0.0, sin(a0) * r_top)
+		var t1 := Vector3(cos(a1) * r_top, 0.0, sin(a1) * r_top)
+		var b0 := Vector3(cos(a0) * r_bot, -height, sin(a0) * r_bot)
+		var b1 := Vector3(cos(a1) * r_bot, -height, sin(a1) * r_bot)
+		# Clockwise outward winding in Godot (+X viewer sees +Z left, -Y down -> t0 -> b1 -> t1 is CW)
+		st.set_normal(n0); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(t0)
+		st.set_normal(n1); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(b1)
+		st.set_normal(n1); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(t1)
+		st.set_normal(n0); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(t0)
+		st.set_normal(n0); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(b0)
+		st.set_normal(n1); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(b1)
+	return st.commit()
+
+
+func _build_god_rays() -> void:
+	var shaft_mesh := _sunbeam_mesh(14, 0.45, 2.05, 24.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = shaft_mesh
+	var count := 22
+	mm.instance_count = count
+	var r := RandomNumberGenerator.new()
+	r.seed = 4242
+	for i in count:
+		# Distinct golden-angle spiral shafts from 6m..36m anchored just beneath the wave plane
+		var ring := float(i) / float(count)
+		var ang := i * 2.399963 + r.randf_range(-0.22, 0.22)
+		var dist := lerpf(6.5, 36.0, sqrt(ring))
+		var pos := Vector3(cos(ang) * dist, -0.15, sin(ang) * dist)
+		var sx := r.randf_range(0.75, 1.45)
+		var sy := r.randf_range(0.80, 1.20)
+		var b := Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(sx, sy, sx))
+		mm.set_instance_transform(i, Transform3D(b, pos))
+		mm.set_instance_custom_data(i, Color(r.randf(), 0.0, 0.0, 0.0))
+	mm.custom_aabb = AABB(Vector3(-55.0, -36.0, -55.0), Vector3(110.0, 42.0, 110.0))
+	god_rays_mat = ShaderMaterial.new()
+	god_rays_mat.shader = load("res://shaders/god_rays.gdshader")
+	god_rays_mmi = MultiMeshInstance3D.new()
+	god_rays_mmi.name = "GodRays"
+	god_rays_mmi.multimesh = mm
+	god_rays_mmi.material_override = god_rays_mat
+	god_rays_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	god_rays_mmi.extra_cull_margin = 40.0
+	add_child(god_rays_mmi)
+
+
 ## Wave patch around the diver: rings growing geometrically from ~20 cm
 ## spacing under the camera to a few metres at the rim, so short waves stay
 ## smooth nearby without millions of vertices.
 static func _sea_patch_mesh(radius: float) -> ArrayMesh:
-	var seg := 192
+	var seg := 112
 	var rings: Array[float] = [0.0]
 	var r := 0.6
 	while r < radius:
@@ -509,17 +576,19 @@ func _update_atmosphere(delta: float) -> void:
 	var cam_y := cp.y - Water.wave_height(cp.x, cp.z)
 	var d := maxf(0.0, -cp.y)
 	var k := clampf(d / 180.0, 0.0, 1.0)
-	var shallow := Color(0.04, 0.3, 0.38)
-	var mid := Color(0.01, 0.1, 0.17)
-	var deep := Color(0.0, 0.012, 0.025)
+	var shallow := Color(0.03, 0.34, 0.44)
+	var mid := Color(0.008, 0.10, 0.18)
+	var deep := Color(0.0, 0.008, 0.020)
 	var c := shallow.lerp(mid, k / 0.35) if k < 0.35 else mid.lerp(deep, (k - 0.35) / 0.65)
 	# the sea gets dark at night (a little moonlight stays in the shallows)
 	var lum := lerpf(0.12, 1.0, daylight)
 	c = Color(c.r * lum, c.g * lum, c.b * lum)
 	var skyc := sky_colors()
-	var density := lerpf(0.024, 0.05, k)
-	# above water the whole archipelago is visible; below, fog hides everything past ~400 m
-	player.camera.far = 6000.0 if cam_y > 0.0 else 450.0
+	var density := lerpf(0.024, 0.052, k)
+	# above water the whole archipelago is visible; below, cull right past opaque fog for high FPS
+	player.camera.far = 6000.0 if cam_y > 0.0 else lerpf(135.0, 82.0, k)
+	if terrain and terrain._far:
+		terrain._far.visible = cam_y > -2.5
 	env.background_mode = Environment.BG_SKY if cam_y > 0.0 else Environment.BG_COLOR
 	# under water the background must take the same fog as everything else, or
 	# open water past the last geometry shows up as a dark band; in the air the
@@ -540,6 +609,21 @@ func _update_atmosphere(delta: float) -> void:
 		env.ambient_light_color = Color(0.82, 0.83, 0.82).lerp(Color(0.3, 0.4, 0.6), 1.0 - daylight)
 		env.ambient_light_energy = lerpf(0.12, 0.75, daylight)
 	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0))
+	if god_rays_mmi and god_rays_mat:
+		var ray_vis := cam_y <= 0.0 and d < 34.0 and daylight > 0.12
+		god_rays_mmi.visible = ray_vis
+		if ray_vis:
+			god_rays_mmi.global_position = Vector3(snappedf(cp.x, 8.0), 0.0, snappedf(cp.z, 8.0))
+			# Tilt the sunbeam shafts smoothly along the refracted underwater sun vector
+			var beam_up := Vector3(sun_dir.x * 0.52, maxf(sun_dir.y, 0.45), sun_dir.z * 0.52).normalized()
+			var bx := beam_up.cross(Vector3.BACK)
+			if bx.length_squared() < 0.001:
+				bx = Vector3.RIGHT
+			bx = bx.normalized()
+			var bz := bx.cross(beam_up).normalized()
+			god_rays_mmi.global_transform.basis = Basis(bx, beam_up, bz)
+			var depth_fade := 1.0 - smoothstep(12.0, 32.0, d)
+			god_rays_mat.set_shader_parameter("intensity", 0.25 * depth_fade * daylight)
 	if water_mat:
 		var under := c if cam_y <= 0.0 else Color(0.04 * lum, 0.3 * lum, 0.38 * lum)
 		var sd := sun.global_transform.basis.z

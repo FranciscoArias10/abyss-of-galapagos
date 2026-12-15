@@ -10,7 +10,7 @@ extends Node3D
 
 const CHUNK := 64.0
 const STEP := 2.0
-const RADIUS := 3                 # chunks loaded on each side of the diver
+const RADIUS := 2                 # chunks loaded on each side of the diver (5x5 = 25 chunks; FarTerrain stitches seamlessly at 118 m)
 const FAR_STEP := 24.0
 const OCEAN_MARGIN := 120.0       # open ocean (health drain) starts this far inside the grid edge
 

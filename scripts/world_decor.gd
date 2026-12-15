@@ -237,7 +237,7 @@ static func populate_chunk(chunk: Node3D, key: Vector2i, size: float) -> void:
 			mm.set_instance_transform(ri, list[ri])
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.visibility_range_end = 195.0 if (mid.begins_with("ledge") or mid.begins_with("pinnacle")) else 150.0
+		mmi.visibility_range_end = 145.0 if (mid.begins_with("ledge") or mid.begins_with("pinnacle")) else 110.0
 		chunk.add_child(mmi)
 
 	# 4. Living reef ecosystems: Pavona mounds, honeycomb & branching corals, giant clams,
@@ -283,8 +283,13 @@ static func _emit_multimesh(parent: Node3D, mesh: Mesh, mat: Material, list: Arr
 	mmi.multimesh = mm
 	if mat != null:
 		mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = vis_end
+	var allow_sh := shadows and Settings.quality >= 2
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if allow_sh else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not shadows:
+		mmi.set_meta("small_flora", true)
+	mmi.set_meta("base_vis", vis_end)
+	var vis_mult: float = [0.60, 0.80, 1.0, 1.25][Settings.quality]
+	mmi.visibility_range_end = vis_end * vis_mult
 	parent.add_child(mmi)
 	flora.append(mmi)
 	mmi.tree_exiting.connect(func(): flora.erase(mmi))
@@ -393,17 +398,17 @@ static func _chunk_meshes() -> Dictionary:
 		"urchin_black": AssetFactory.reef_material("gorgonian", Color(0.10, 0.09, 0.13), Color(0.16, 0.11, 0.18), 0.04, 0.06, 0.48, 0.0, 0.7, 2.0, Color(0, 0, 0), 0.0, false, 0.35),
 		# Seagrass & lush 3D swaying feathery Galápagos marine algae (Photos 2, 3 & 4!)
 		# Grounded deep olive-emerald & sea-green palette (natural under sunlit blue-teal water, never neon!)
-		"algae_feathery": AssetFactory.reef_material("algae_frond", Color(0.46, 0.70, 0.34), Color(0.36, 0.58, 0.38), 0.65, 1.35, 0.48, 0.46, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.28, false, 0.36),
-		"algae_turf_green": AssetFactory.reef_material("algae_turf", Color(0.44, 0.66, 0.32), Color(0.35, 0.56, 0.30), 0.50, 1.15, 0.52, 0.38, 0.70, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.36),
-		"algae_turf_olive": AssetFactory.reef_material("algae_turf", Color(0.64, 0.62, 0.30), Color(0.46, 0.56, 0.28), 0.52, 1.18, 0.52, 0.38, 0.70, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.36),
-		"grass_emerald": AssetFactory.reef_material("kelp", Color(0.28, 0.64, 0.20), Color(0.46, 0.68, 0.22), 0.45, 0.95, 0.44, 0.80, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
-		"grass_gold": AssetFactory.reef_material("kelp", Color(0.86, 0.70, 0.24), Color(0.48, 0.66, 0.22), 0.45, 0.95, 0.42, 0.85, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
-		# Multi-stipe underwater kelp forest clumps: warm olive-amber translucent blades + subtle golden bladders
-		"kelp": AssetFactory.reef_material("kelp", Color(0.62, 0.58, 0.24), Color(0.38, 0.56, 0.22), 0.55, 1.05, 0.38, 0.95, 0.85, 1.0, Color(1.0, 0.76, 0.20), 1.4, true, 0.35),
-		# Shallow reef anemones / cup corals (Tubastraea): teal-coral flesh + warm glowing golden heart
-		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.64, 0.62), Color(0.76, 0.38, 0.34), 0.24, 0.65, 0.40, 0.45, 0.85, 1.0, Color(1.0, 0.74, 0.14), 2.4, true, 0.4),
-		# Deep / vent bioluminescent anemones: dark indigo flesh + bright cyan-teal bioluminescence
-		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.20, 0.26, 0.40), Color(0.32, 0.20, 0.42), 0.24, 0.65, 0.38, 0.40, 0.85, 1.0, Color(0.14, 0.96, 0.86), 3.4, true, 0.45),
+		"algae_feathery": AssetFactory.reef_material("algae_frond", Color(0.46, 0.72, 0.36), Color(0.34, 0.62, 0.42), 0.65, 1.35, 0.46, 0.62, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.30, false, 0.36),
+		"algae_turf_green": AssetFactory.reef_material("algae_turf", Color(0.44, 0.68, 0.34), Color(0.32, 0.58, 0.36), 0.50, 1.15, 0.50, 0.54, 0.70, 1.0, Color(0, 0, 0), 0.0, false, 0.28, false, 0.36),
+		"algae_turf_olive": AssetFactory.reef_material("algae_turf", Color(0.64, 0.64, 0.30), Color(0.44, 0.58, 0.30), 0.52, 1.18, 0.50, 0.54, 0.70, 1.0, Color(0, 0, 0), 0.0, false, 0.28, false, 0.36),
+		"grass_emerald": AssetFactory.reef_material("kelp", Color(0.28, 0.68, 0.24), Color(0.44, 0.72, 0.28), 0.45, 0.95, 0.42, 0.95, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.38),
+		"grass_gold": AssetFactory.reef_material("kelp", Color(0.88, 0.72, 0.24), Color(0.46, 0.68, 0.26), 0.45, 0.95, 0.40, 0.98, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.38),
+		# Multi-stipe underwater kelp forest clumps: warm olive-amber translucent blades + glowing golden bladders
+		"kelp": AssetFactory.reef_material("kelp", Color(0.62, 0.60, 0.24), Color(0.36, 0.58, 0.24), 0.55, 1.05, 0.36, 1.15, 0.85, 1.0, Color(1.0, 0.78, 0.18), 3.2, true, 0.38),
+		# Shallow reef anemones / cup corals (Tubastraea): teal-coral flesh + vivid glowing golden heart
+		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.68, 0.66), Color(0.82, 0.38, 0.34), 0.24, 0.65, 0.38, 0.55, 0.85, 1.0, Color(1.0, 0.74, 0.12), 4.4, true, 0.42),
+		# Deep / vent bioluminescent anemones: dark indigo flesh + intense cyan-teal bioluminescence
+		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.18, 0.26, 0.42), Color(0.34, 0.20, 0.46), 0.24, 0.65, 0.36, 0.50, 0.85, 1.0, Color(0.12, 0.98, 0.90), 5.8, true, 0.48),
 	}
 	return _meshes
 
@@ -598,7 +603,7 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 
 		# Lush emerald-green & golden seagrass skirt hugging shallow mossy rocks + sun-anemone accents
 		if shallow:
-			var n_grass := rng.randi_range(6, 11)
+			var n_grass := rng.randi_range(3, 6)
 			for _g in n_grass:
 				var a := rng.randf() * TAU
 				var dist := rrad * rng.randf_range(0.88, 1.75)
@@ -607,7 +612,7 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 				var gh := Terrain.height_at(px, pz)
 				if gh > -1.4 or gh < -28.0:
 					continue
-				var s := rng.randf_range(0.95, 1.65)
+				var s := rng.randf_range(1.10, 1.85)
 				var k := "sea_grass_%d|%s" % [rng.randi() % 2, "grass_emerald" if rng.randf() < 0.58 else "grass_gold"]
 				add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(px, pz), rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.8, 1.25), s), 0.65), Vector3(px, gh - 0.05, pz)))
 			for _an in rng.randi_range(1, 2):
@@ -624,7 +629,7 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 					add_inst.call(k, Transform3D(_aligned_basis(Terrain.normal_at(px, pz), rng.randf() * TAU, Vector3.ONE * s, 0.7), Vector3(px, gh - 0.03, pz)))
 
 	# --- 2. SUNLIT SHALLOW EMERALD-MOSSY SEAGRASS CARPETS & PAVONA CORAL GARDENS
-	var meadow_centers := _count(rng, 760)
+	var meadow_centers := _count(rng, 480)
 	var tries := 0
 	var placed := 0
 	while placed < meadow_centers and tries < meadow_centers * 4:
@@ -640,7 +645,7 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 			continue
 		placed += 1
 		var mat_id := "grass_emerald" if _patch_field(p.x, p.y, 0.082, 4.3) > -0.18 else "grass_gold"
-		for _cl in rng.randi_range(5, 8):
+		for _cl in rng.randi_range(3, 5):
 			var a := rng.randf() * TAU
 			var d := rng.randf_range(0.0, 2.7)
 			var gx := p.x + cos(a) * d
@@ -649,7 +654,7 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 			if gh > -1.4 or gh < -29.0 or is_blocked(gx, gz, 0.25):
 				continue
 			var nrm := Terrain.normal_at(gx, gz)
-			var s := rng.randf_range(0.95, 1.75) * (1.1 - d * 0.11)
+			var s := rng.randf_range(1.10, 1.92) * (1.1 - d * 0.11)
 			var k: String
 			if rng.randf() < 0.32:
 				k = "feathery_algae_%d|algae_feathery" % (rng.randi() % 2)
@@ -757,7 +762,7 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 			continue
 		var s := rng.randf_range(0.8, 2.5)
 		crystals.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), pos))
-	_emit_multimesh(chunk, m["deep_crystal"], null, crystals, 105.0, true)
+	_emit_multimesh(chunk, m["deep_crystal"], null, crystals, 85.0, false)
 
 	# --- Emit all grouped MultiMeshes (optimized visibility ranges & shadow casters for 60+ FPS!)
 	for bkey: String in buckets:
@@ -768,8 +773,11 @@ static func _populate_reef_flora(chunk: Node3D, m: Dictionary, rng: RandomNumber
 		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("feathery_algae")
 		var is_grass := mesh_id.begins_with("sea_grass") or is_algae_cutout
 		var is_low_coral := mesh_id.begins_with("honeycomb_") or mesh_id.begins_with("brain_") or mesh_id.begins_with("branch_")
-		var cast_sh := not (is_grass or is_micro or is_low_coral)
-		var vis := 50.0 if is_algae_cutout else (52.0 if is_micro else (64.0 if is_grass else (74.0 if is_low_coral else (108.0 if mesh_id.begins_with("kelp") else 88.0))))
+		var is_tall_kelp := mesh_id.begins_with("kelp")
+		# Only tall kelp casts directional shadows; all small/mid ground corals, mounds,
+		# sponges, anemones, pebbles & grass disable shadow casting for major GPU savings!
+		var cast_sh := is_tall_kelp
+		var vis := 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (84.0 if is_tall_kelp else 60.0))))
 		_emit_multimesh(chunk, m.get(mesh_id), mats.get(mat_id), buckets[bkey], vis, cast_sh)
 
 
@@ -887,7 +895,7 @@ static func _arch(root: Node3D) -> void:
 	for bkey: String in arch_buckets:
 		var parts := bkey.split("|")
 		var is_alg := parts[0].begins_with("rock_algae_turf") or parts[0].begins_with("feathery_algae")
-		_emit_multimesh(arch, m.get(parts[0]), mats.get(parts[1]), arch_buckets[bkey], 85.0 if is_alg else 130.0, not is_alg)
+		_emit_multimesh(arch, m.get(parts[0]), mats.get(parts[1]), arch_buckets[bkey], 55.0 if is_alg else 95.0, false)
 
 
 ## Random sea point around a centre, at least min_depth deep.

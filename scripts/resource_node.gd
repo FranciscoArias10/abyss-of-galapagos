@@ -27,7 +27,8 @@ func _ready() -> void:
 	add_to_group("harvestable")
 	var mi := MeshInstance3D.new()
 	mi.mesh = AssetFactory.get_mesh("ore_%s_%d" % [kind, variant], func(): return AssetFactory.ore_mesh(kind, 800 + variant))
-	mi.visibility_range_end = 160.0
+	mi.visibility_range_end = 68.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	var cs := CollisionShape3D.new()
 	var sh := SphereShape3D.new()

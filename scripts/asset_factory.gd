@@ -246,31 +246,31 @@ static func shared(id: String) -> Material:
 		return _shared[id]
 	var m: Material
 	match id:
-		"basalt": m = rock_material(Color(0.095, 0.092, 0.090), 0.55)
+		"basalt": m = rock_material(Color(0.055, 0.056, 0.062), 0.22, 1.55, 0.32)
 		"mossy_rock":
-			var mr := rock_material(Color(0.095, 0.096, 0.098), 0.28, 1.05, 0.72, true)
-			mr.set_shader_parameter("coralline", 0.85)
+			var mr := rock_material(Color(0.058, 0.060, 0.066), 0.15, 1.65, 0.42, true)
+			mr.set_shader_parameter("coralline", 1.05)
 			m = mr
 		"mossy_ledge":
-			var ml := rock_material(Color(0.088, 0.092, 0.096), 0.25, 1.10, 0.68, true)
-			ml.set_shader_parameter("coralline", 0.92)
+			var ml := rock_material(Color(0.052, 0.056, 0.064), 0.14, 1.65, 0.38, true)
+			ml.set_shader_parameter("coralline", 1.10)
 			m = ml
 		"arch_rock":
-			var ar := rock_material(Color(0.105, 0.102, 0.104), 0.22, 1.10, 0.72, true)
-			ar.set_shader_parameter("coralline", 0.88)
+			var ar := rock_material(Color(0.062, 0.062, 0.068), 0.12, 1.70, 0.40, true)
+			ar.set_shader_parameter("coralline", 1.05)
 			m = ar
 		"basalt_col":
-			var bc := rock_material(Color(0.09, 0.09, 0.10), 0.45, 0.6, 0.45)
-			bc.set_shader_parameter("coralline", 0.22)
+			var bc := rock_material(Color(0.055, 0.058, 0.065), 0.25, 1.15, 0.28)
+			bc.set_shader_parameter("coralline", 0.32)
 			m = bc
-		"ash_rock": m = rock_material(Color(0.26, 0.23, 0.21), 0.6)
-		"vent_rock": m = rock_material(Color(0.2, 0.11, 0.06), 0.15, 0.9, 0.0)
-		"vent_glow": m = mat(Color(0.3, 0.08, 0.0), 0.6, 0.0, Color(1.0, 0.35, 0.05), 4.0)
-		"titanium": m = mat(Color(0.78, 0.8, 0.84), 0.25, 0.95, Color(0.7, 0.8, 0.9), 0.35)
-		"copper": m = mat(Color(0.78, 0.45, 0.2), 0.3, 0.9, Color(0.6, 0.3, 0.1), 0.3)
-		"malachite": m = mat(Color(0.1, 0.55, 0.42), 0.4, 0.1, Color(0.1, 0.6, 0.45), 0.4)
-		"quartz": m = mat(Color(0.75, 0.9, 1.0), 0.05, 0.2, Color(0.4, 0.8, 1.0), 1.6)
-		"deep_crystal": m = mat(Color(0.5, 0.3, 0.9), 0.1, 0.1, Color(0.55, 0.25, 1.0), 2.5)
+		"ash_rock": m = rock_material(Color(0.22, 0.20, 0.19), 0.45, 1.25, 0.0)
+		"vent_rock": m = rock_material(Color(0.14, 0.08, 0.05), 0.10, 1.35, 0.0)
+		"vent_glow": m = mat(Color(0.35, 0.09, 0.0), 0.5, 0.0, Color(1.0, 0.38, 0.06), 6.2)
+		"titanium": m = mat(Color(0.78, 0.82, 0.88), 0.22, 0.95, Color(0.65, 0.82, 0.95), 0.65)
+		"copper": m = mat(Color(0.84, 0.48, 0.20), 0.28, 0.9, Color(0.85, 0.42, 0.14), 0.55)
+		"malachite": m = mat(Color(0.12, 0.62, 0.48), 0.35, 0.1, Color(0.14, 0.88, 0.68), 1.35)
+		"quartz": m = mat(Color(0.78, 0.94, 1.0), 0.05, 0.2, Color(0.38, 0.88, 1.0), 3.4)
+		"deep_crystal": m = mat(Color(0.55, 0.32, 0.98), 0.08, 0.1, Color(0.58, 0.28, 1.0), 5.2)
 		"sulfide": m = rock_material(Color(0.3, 0.2, 0.1), 0.1, 1.2, 0.0)
 		"wraith_skin": m = mat(Color(0.04, 0.05, 0.07), 0.3, 0.25)
 		"wraith_belly": m = mat(Color(0.12, 0.1, 0.12), 0.4, 0.1)
