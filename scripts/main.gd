@@ -16,6 +16,7 @@ var player: Player
 var base: Base
 var hud: HUD
 var menu: GameMenu
+var inventory_ui: InventoryUI
 var env: Environment
 var sun: DirectionalLight3D
 var water_mat: ShaderMaterial
@@ -81,6 +82,9 @@ func _ready() -> void:
 	var map := MapView.new()
 	map.name = "Map"
 	add_child(map)
+	inventory_ui = InventoryUI.new()
+	inventory_ui.name = "InventoryUI"
+	add_child(inventory_ui)
 	menu = GameMenu.new()
 	menu.name = "Menu"
 	add_child(menu)
@@ -104,6 +108,11 @@ func _ready() -> void:
 		menu._show_settings(true)
 	if args.has("map"):
 		map.open.call_deferred()
+	if args.has("inv"):
+		var tab := int(args.get("invtab", "0"))
+		inventory_ui.open.call_deferred(tab)
+	if args.has("wet"):
+		hud.splash_mask(float(args["wet"]))
 	if args.has("hover"):   # test: hold the camera still (e.g. above the water)
 		player.set_physics_process(false)
 		player.set_process_unhandled_input(false)   # and ignore the real mouse

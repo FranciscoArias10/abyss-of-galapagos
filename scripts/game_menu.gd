@@ -49,6 +49,8 @@ func open_pause() -> void:
 	var g := Game.instance
 	if mode != Mode.NONE or g.player.dead:
 		return
+	if InventoryUI.instance and InventoryUI.instance.is_open:
+		InventoryUI.instance.close()
 	mode = Mode.PAUSE
 	_build()
 	get_tree().paused = true
@@ -82,6 +84,10 @@ func _input(event: InputEvent) -> void:
 		return
 	if MapView.instance and MapView.instance.is_open:
 		MapView.instance.close()
+		get_viewport().set_input_as_handled()
+		return
+	if InventoryUI.instance and InventoryUI.instance.is_open:
+		InventoryUI.instance.close()
 		get_viewport().set_input_as_handled()
 		return
 	if mode == Mode.PAUSE:

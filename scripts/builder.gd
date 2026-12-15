@@ -56,8 +56,15 @@ func set_active(on: bool) -> void:
 	placement = {}
 
 
+func open_with_piece(idx: int) -> void:
+	selected = clampi(idx, 0, PIECES.size() - 1)
+	set_active(true)
+	if Game.instance and Game.instance.hud:
+		Game.instance.hud.message("Modo construcción: %s — Clic izq. colocar · X desmantelar · B salir" % PIECES[selected]["name"], HUD.INFO)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if player.dead:
+	if player.dead or (InventoryUI.instance and InventoryUI.instance.is_open):
 		return
 	if event.is_action_pressed("build_mode"):
 		set_active(not active)

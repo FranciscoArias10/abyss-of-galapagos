@@ -29,7 +29,7 @@ const ITEMS := {
 }
 const DEFAULT_OUTFIT := ["shorts", "wetsuit", "gloves", "boots"]
 const FIRST_PERSON_HIDDEN := [Region.HEAD]
-const NEAR_TORSO := 0.2        # first person: torso closer than this to the eyes is not drawn
+const NEAR_TORSO := 0.115      # first person: only collar/neck right against the lens is clipped
 
 signal outfit_changed
 

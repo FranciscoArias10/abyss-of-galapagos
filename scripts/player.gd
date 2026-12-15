@@ -17,9 +17,72 @@ const STAND_DEPTH := 0.88    # water shallower than this: feet on the bottom, wa
 const SWIM_DEPTH := 1.12     # deeper than this: seamlessly start swimming (waist/chest deep)
 const MOUSE_SENS := 0.0022
 const EYE_Y := 0.72           # eyes above the capsule centre (1.52 m above the feet)
-const MAX_OXYGEN := 75.0
+const MAX_OXYGEN := 75.0      # base (Mk1) oxygen reserve; see MASK_TIERS for upgraded masks
 const CRUSH_DEPTH := 160.0
 const BOUND := 225.0
+const LAND_MIN_PITCH := -1.08 # anatomical chin-to-chest downward look limit on land (~-62 deg)
+const SWIM_MIN_PITCH := -1.48 # full downward pitch while diving underwater
+const FLASHLIGHT_TIERS := [
+	{
+		"name": "Linterna Estándar (Mk1)",
+		"short": "Mk1 · 45 m",
+		"range": 45.0,
+		"angle": 26.0,
+		"energy": 3.2,
+		"color": Color(0.85, 0.95, 1.0),
+		"detect_bonus": 14.0,
+		"cost": {},
+		"desc": "Linterna frontal básica incluida con tu equipo de buceo.",
+	},
+	{
+		"name": "Linterna de Arrecife (Mk2)",
+		"short": "Mk2 · 75 m",
+		"range": 75.0,
+		"angle": 34.0,
+		"energy": 5.4,
+		"color": Color(0.90, 0.97, 1.0),
+		"detect_bonus": 18.0,
+		"cost": {"copper": 2, "quartz": 2, "titanium": 1},
+		"desc": "Óptica de cuarzo con haz amplio y mayor alcance para explorar arrecifes y grietas.",
+	},
+	{
+		"name": "Reflector Abisal (Mk3)",
+		"short": "Mk3 · 120 m",
+		"range": 120.0,
+		"angle": 44.0,
+		"energy": 8.2,
+		"color": Color(0.86, 0.96, 1.0),
+		"detect_bonus": 22.0,
+		"cost": {"copper": 4, "quartz": 4, "titanium": 3},
+		"desc": "Foco LED marino de ultra penetración diseñado para las profundidades de la fosa.",
+	},
+]
+const MASK_TIERS := [
+	{
+		"name": "Máscara Estándar (Mk1)",
+		"short": "Mk1 · 75 s O₂",
+		"max_oxygen": 75.0,
+		"depth_factor": 1.0,
+		"cost": {},
+		"desc": "Máscara y regulador iniciales con 75 segundos de reserva de oxígeno.",
+	},
+	{
+		"name": "Máscara de Flujo Mejorado (Mk2)",
+		"short": "Mk2 · 120 s O₂",
+		"max_oxygen": 120.0,
+		"depth_factor": 0.85,
+		"cost": {"titanium": 3, "quartz": 2, "copper": 1},
+		"desc": "Sello de cuarzo y válvula de alto flujo: 120 s de oxígeno y 15% menos gasto en profundidad.",
+	},
+	{
+		"name": "Máscara Rebreather Abisal (Mk3)",
+		"short": "Mk3 · 180 s O₂",
+		"max_oxygen": 180.0,
+		"depth_factor": 0.60,
+		"cost": {"titanium": 5, "quartz": 4, "copper": 3},
+		"desc": "Recirculador de circuito cerrado: 180 s de oxígeno y 40% menos consumo a gran profundidad.",
+	},
+]
 const DRAG_LIN := 0.9
 const DRAG_QUAD := 0.22
 const BODY_BOTTOM_Y := -0.80  # capsule feet relative to origin
@@ -42,6 +105,8 @@ var health := 100.0
 var oxygen := MAX_OXYGEN
 var stamina := 100.0
 var inventory := {"titanium": 0, "copper": 0, "quartz": 0}
+var flashlight_tier := 0
+var mask_tier := 0
 var in_base := false
 var dead := false
 var sprinting := false
@@ -68,6 +133,7 @@ var swim_effort := 0.0
 var water_vel := Vector3.ZERO
 var _roll := 0.0
 var _was_above := true
+var _was_in_water := false
 var _alarm_t := 0.0
 var _warned_open := false
 var on_land := false        # walking on an island / in the shallows
@@ -152,21 +218,72 @@ func _ready() -> void:
 	builder = Builder.new()
 	builder.name = "Builder"
 	add_child(builder)
+	apply_equipment()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+func max_oxygen() -> float:
+	return float(MASK_TIERS[clampi(mask_tier, 0, MASK_TIERS.size() - 1)]["max_oxygen"])
+
+
+func depth_o2_factor() -> float:
+	return float(MASK_TIERS[clampi(mask_tier, 0, MASK_TIERS.size() - 1)]["depth_factor"])
+
+
+func flashlight_detect_bonus() -> float:
+	return float(FLASHLIGHT_TIERS[clampi(flashlight_tier, 0, FLASHLIGHT_TIERS.size() - 1)]["detect_bonus"])
+
+
+func apply_equipment() -> void:
+	var ft: Dictionary = FLASHLIGHT_TIERS[clampi(flashlight_tier, 0, FLASHLIGHT_TIERS.size() - 1)]
+	if flashlight:
+		flashlight.spot_range = float(ft["range"])
+		flashlight.spot_angle = float(ft["angle"])
+		flashlight.light_energy = float(ft["energy"])
+		flashlight.light_color = ft["color"]
+	oxygen = minf(oxygen, max_oxygen())
+
+
+func craft_upgrade(kind: String, tier: int) -> bool:
+	var table: Array = FLASHLIGHT_TIERS if kind == "flashlight" else MASK_TIERS
+	var cur := flashlight_tier if kind == "flashlight" else mask_tier
+	if tier != cur + 1 or tier >= table.size():
+		return false
+	var spec: Dictionary = table[tier]
+	var cost: Dictionary = spec["cost"]
+	if not can_afford(cost):
+		return false
+	pay(cost)
+	if kind == "flashlight":
+		flashlight_tier = tier
+		flashlight_on = true
+		if flashlight:
+			flashlight.visible = true
+	else:
+		mask_tier = tier
+		oxygen = max_oxygen()
+	apply_equipment()
+	Audio.play("build", -4.0, 0.05)
+	if Game.instance and Game.instance.hud:
+		Game.instance.hud.message("Equipado: %s" % spec["name"], HUD.GOOD)
+	return true
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead:
+	var ui_open := (InventoryUI.instance and InventoryUI.instance.is_open) or (MapView.instance and MapView.instance.is_open)
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead and not ui_open:
 		var mm := event as InputEventMouseMotion
 		var sens := MOUSE_SENS * Settings.mouse_sens
 		rotate_y(-mm.relative.x * sens)
-		_pitch = clampf(_pitch - mm.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), -1.55, 1.55)
+		var min_p := LAND_MIN_PITCH if (on_land or in_base) else SWIM_MIN_PITCH
+		_pitch = clampf(_pitch - mm.relative.y * sens * (-1.0 if Settings.invert_y else 1.0), min_p, 1.48)
 		head.rotation.x = _pitch
 	elif event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		get_viewport().set_input_as_handled()
+		if not ui_open:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			get_viewport().set_input_as_handled()
 		return
-	if dead:
+	if dead or ui_open:
 		return
 	if event.is_action_pressed("flashlight"):
 		flashlight_on = not flashlight_on
@@ -182,8 +299,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func set_look(yaw: float, pitch: float) -> void:
 	rotation.y = yaw
-	_pitch = pitch
-	head.rotation.x = pitch
+	var min_p := LAND_MIN_PITCH if (on_land or in_base) else SWIM_MIN_PITCH
+	_pitch = clampf(pitch, min_p, 1.48)
+	head.rotation.x = _pitch
 
 
 func get_depth() -> float:
@@ -212,14 +330,22 @@ func _physics_process(delta: float) -> void:
 	submersion = _compute_submersion(global_position.y, surface_height)
 	_water_entry_t += delta
 	var input_v := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var was_land := on_land
 	_update_land_state()
+	if on_land and not was_land and _was_in_water and not in_base:
+		# Stepping/climbing out of the sea onto a beach leaves seawater dripping on the mask glass
+		if Game.instance and Game.instance.hud:
+			Game.instance.hud.splash_mask(0.95)
 	if in_base or on_land:
 		env_state = EnvState.IN_BASE if in_base else EnvState.LAND
 		at_surface = false
+		_was_in_water = false
 		_walk_physics(input_v, delta)
 	else:
 		motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 		_water_air_physics(input_v, delta)
+		if (env_state == EnvState.UNDERWATER or env_state == EnvState.SURFACE) and submersion > 0.72:
+			_was_in_water = true
 	_snow.visible = env_state == EnvState.UNDERWATER and not _was_above
 	move_and_slide()
 	var p := global_position
@@ -432,20 +558,17 @@ func _water_air_physics(input_v: Vector2, delta: float) -> void:
 		if submersion > s_eq:
 			buoy += (submersion - s_eq) * 16.0 * surface_buoyancy_gain
 		velocity.y += (buoy - air_gravity) * delta
-		# wave-following vertical damping + entry cushion
+		# wave-following vertical damping + entry cushion (no Space jumping out of water!)
 		var extra_damp := water_entry_damp * maxf(0.0, 1.0 - _water_entry_t / 0.45)
 		var vd := minf(1.0, (surface_vertical_damp + extra_damp) * submersion * delta)
 		velocity.y -= (velocity.y - water_vel.y) * vd
-		# tapping Space at the surface gives a brief natural bob/hop (cannot levitate)
-		if Input.is_action_just_pressed("swim_up") and submersion > 0.65 and stamina > 8.0 and velocity.y < 1.2:
-			velocity.y = maxf(velocity.y, surface_hop_speed)
-			stamina = maxf(0.0, stamina - 6.0)
-			Audio.play("splash", -14.0, 0.12)
 	elif submersion < 0.99:
 		# breaching upward or diving just under the film: real gravity minus partial buoyancy
 		var buoy := air_gravity * (submersion / s_eq)
 		var net_y := minf(buoy - air_gravity, 0.0)   # above s_eq gravity wins smoothly
 		velocity.y += net_y * delta
+		if vert_in > 0.0 and velocity.y > 1.8:
+			velocity.y = lerpf(velocity.y, 1.8, 1.0 - exp(-8.0 * delta))
 		if _water_entry_t < 0.45:
 			var ed := minf(1.0, water_entry_damp * (1.0 - _water_entry_t / 0.45) * submersion * delta)
 			velocity.y -= velocity.y * ed
@@ -457,7 +580,9 @@ func _water_air_physics(input_v: Vector2, delta: float) -> void:
 			velocity.y -= velocity.y * ed
 		if global_position.y > surf - 1.6 and not diving and vert_in >= 0.0:
 			var near_top := smoothstep(surf - 1.6, surf - 0.6, global_position.y)
-			velocity.y += lerpf(0.15, 2.8, near_top) * delta
+			velocity.y += lerpf(0.15, 2.2, near_top) * delta
+			if global_position.y > surf - 0.95 and velocity.y > 2.2:
+				velocity.y = lerpf(velocity.y, 2.2, 1.0 - exp(-7.0 * delta))
 		else:
 			velocity.y += 0.15 * delta
 
@@ -570,6 +695,9 @@ func _process(delta: float) -> void:
 	if on_land or in_base:
 		bob = -absf(sin(walk_phase)) * 0.055 * walk_amt
 		sx += sin(walk_phase) * 0.025 * walk_amt
+		if _pitch < LAND_MIN_PITCH:
+			_pitch = move_toward(_pitch, LAND_MIN_PITCH, delta * 3.8)
+			head.rotation.x = _pitch
 	# reading the watch: the view steadies so the dial can be read
 	var steady := 1.0 - 0.75 * arms.watch
 	camera.h_offset = sx * steady
@@ -581,13 +709,15 @@ func _process(delta: float) -> void:
 	_since_damage += delta
 	hazards.clear()
 	var depth := get_depth()
-	var head_above := head.global_position.y > Water.wave_height(head.global_position.x, head.global_position.z) - 0.1
+	var cam_wave := Water.wave_height(camera.global_position.x, camera.global_position.z)
+	var head_above := camera.global_position.y > cam_wave - 0.04
 	var base := Game.instance.base
 	var base_air := in_base and base.has_air()
+	var o2_cap := max_oxygen()
 	if head_above or base_air:
-		oxygen = minf(MAX_OXYGEN, oxygen + 30.0 * delta)
+		oxygen = minf(o2_cap, oxygen + 34.0 * delta)
 	else:
-		var use := (1.0 + (0.9 if sprinting else 0.0)) * (1.0 + depth / 300.0)
+		var use := (1.0 + (0.9 if sprinting else 0.0)) * (1.0 + (depth / 300.0) * depth_o2_factor())
 		oxygen = maxf(0.0, oxygen - use * delta)
 		var prev_b := _breath_t
 		_breath_t -= delta
@@ -600,8 +730,8 @@ func _process(delta: float) -> void:
 	if head_above != _was_above and not in_base:
 		if _water_entry_t > 0.35:
 			Audio.play("splash", -6.0 if head_above else -9.0, 0.1)
-		if head_above and _under_t > 1.2 and not on_land:
-			_surfaced()
+		if head_above and _under_t > 0.25:
+			_surfaced(_under_t > 1.1)
 	_under_t = 0.0 if head_above else _under_t + delta
 	_was_above = head_above
 	if _gasp_left > 0:
@@ -610,7 +740,7 @@ func _process(delta: float) -> void:
 			_gasp_left -= 1
 			_gasp_timer = 1.5
 			Audio.play("inhale", -6.0, 0.08)
-	if oxygen < MAX_OXYGEN * 0.25 and not head_above and not base_air:
+	if oxygen < o2_cap * 0.25 and not head_above and not base_air:
 		_alarm_t -= delta
 		if _alarm_t <= 0.0:
 			_alarm_t = 1.6 if oxygen > 0.0 else 0.9
@@ -618,7 +748,7 @@ func _process(delta: float) -> void:
 	if oxygen <= 0.0:
 		hazards.append("NO OXYGEN")
 		take_damage(9.0 * delta, "Drowned", false)
-	elif oxygen < MAX_OXYGEN * 0.25:
+	elif oxygen < o2_cap * 0.25:
 		hazards.append("OXYGEN LOW")
 
 	if sprinting:
@@ -679,18 +809,19 @@ func _update_view(delta: float) -> void:
 	body.third_person = view_t > 0.35
 
 
-## The head just broke the surface after a dive: a breath (a desperate gasp
-## and panting when the air ran out), water on the mask, and the arms'
-## surfacing animation (DiverArms reads surfacing_t / gasp).
-func _surfaced() -> void:
+## The head just broke the surface after a dive: water sheets and drips down
+## the mask glass, plus a breath gasp & hand wipe after a longer dive.
+func _surfaced(full_breath := true) -> void:
+	if Game.instance and Game.instance.hud:
+		Game.instance.hud.splash_mask(1.0)
+	if not full_breath:
+		return
 	surfacing_t = 0.0
-	gasp = clampf(1.0 - oxygen / (MAX_OXYGEN * 0.4), 0.0, 1.0)
+	gasp = clampf(1.0 - oxygen / (max_oxygen() * 0.4), 0.0, 1.0)
 	Audio.play("inhale", lerpf(-8.0, 0.0, gasp), 0.05)
 	if gasp > 0.5:
 		_gasp_left = 2
 		_gasp_timer = 1.3
-	if Game.instance.hud:
-		Game.instance.hud.splash_mask(1.0)
 
 
 func take_damage(amount: float, cause: String, flash := true) -> void:
@@ -739,7 +870,7 @@ func respawn(pos: Vector3) -> void:
 	for k in inventory:
 		inventory[k] = int(inventory[k]) / 2
 	health = 100.0
-	oxygen = MAX_OXYGEN
+	oxygen = max_oxygen()
 	stamina = 100.0
 	velocity = Vector3.ZERO
 	global_position = pos

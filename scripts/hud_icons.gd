@@ -28,6 +28,11 @@ const SVG := {
 	"flashlight": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
 <path d='M3 9.5h8l3-3h4v11h-4l-3-3H3z' fill='#d8dde0' stroke='#1a1e20' stroke-width='1.2' stroke-linejoin='round'/>
 <path d='M19.5 7.5l3-2M20 12h3M19.5 16.5l3 2' stroke='#fff2a0' stroke-width='1.6' stroke-linecap='round'/></svg>""",
+	"mask": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
+<path d='M4 9.5C4 7 6.2 5.5 12 5.5s8 1.5 8 4v4.2c0 2.1-1.7 3.6-4.1 3.6-1.4 0-2.5-.7-3.1-1.9-.4-.7-1.2-.7-1.6 0-.6 1.2-1.7 1.9-3.1 1.9-2.4 0-4.1-1.5-4.1-3.6V9.5z' fill='#28353c' stroke='#091318' stroke-width='1.2'/>
+<path d='M6 9.8c0-1.4 1.6-2.3 6-2.3s6 .9 6 2.3v3.2c0 1.2-1.1 2.1-2.5 2.1-1 0-1.7-.5-2.2-1.5-.6-1-2-.9-2.6 0-.5 1-1.2 1.5-2.2 1.5-1.4 0-2.5-.9-2.5-2.1V9.8z' fill='#64dcff' stroke='#0d2b36' stroke-width='1'/>
+<path d='M7.8 9.2c1.6-.6 3.5-.8 5.2-.7' fill='none' stroke='#dcf9ff' stroke-width='1.3' stroke-linecap='round'/>
+<path d='M12 16.5v3.5m-2.5-1.5h5' stroke='#9fe6ff' stroke-width='1.4' stroke-linecap='round'/></svg>""",
 	"titanium": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
 <path d='M3 16l4-8h10l4 8z' fill='#b9c4cc' stroke='#1c2328' stroke-width='1.2' stroke-linejoin='round'/>
 <path d='M3 16h18v3H3z' fill='#7f8c95' stroke='#1c2328' stroke-width='1.2'/>

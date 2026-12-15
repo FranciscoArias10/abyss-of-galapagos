@@ -88,6 +88,8 @@ func toggle() -> void:
 func open() -> void:
 	if is_open:
 		return
+	if InventoryUI.instance and InventoryUI.instance.is_open:
+		InventoryUI.instance.close()
 	is_open = true
 	if _depth_tex == null:
 		_depth_tex = _render_depth()

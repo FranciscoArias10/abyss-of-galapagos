@@ -84,41 +84,43 @@ void fragment() {
 	float sheet = smoothstep(0.55, 1.0, wet) * (1.0 - clean);
 	vec2 off = vec2(0.0);
 	float cover = 0.0;
-	// three sizes of beads; after the wipe only a few small ones stay
-	vec3 b1 = beads(p, 8.0, mix(0.22, 0.02, clean), wet);
-	vec3 b2 = beads(p + 3.1, 15.0, mix(0.3, 0.06, clean), wet);
-	vec3 b3 = beads(p + 7.7, 28.0, mix(0.35, 0.12, clean), wet);
-	off += b1.xy + b2.xy + b3.xy;
+	// three sizes of beads; richer coverage so water on the mask glass reads immediately
+	vec3 b1 = beads(p, 6.5, mix(0.32, 0.04, clean), wet);
+	vec3 b2 = beads(p + 3.1, 13.5, mix(0.42, 0.08, clean), wet);
+	vec3 b3 = beads(p + 7.7, 25.0, mix(0.48, 0.14, clean), wet);
+	off += (b1.xy + b2.xy + b3.xy) * 1.25;
 	cover = max(b1.z, max(b2.z, b3.z));
-	// drops running down, each with a thin trail
-	for (int k = 0; k < 2; k++) {
-		vec2 pp = p * (k == 0 ? 7.0 : 11.0) + vec2(float(k) * 0.37, 0.0);
+	// drops running down, each with a glistening trail
+	for (int k = 0; k < 3; k++) {
+		float sc = k == 0 ? 5.5 : (k == 1 ? 9.5 : 14.0);
+		vec2 pp = p * sc + vec2(float(k) * 0.43, 0.0);
 		float ci = floor(pp.x);
-		vec2 rr = h2(vec2(ci, float(k) * 7.0));
-		float y = (fract(t * (0.08 + rr.y * 0.18) + rr.x) * 1.3 - 0.15) * (k == 0 ? 7.0 : 11.0);
+		vec2 rr = h2(vec2(ci, float(k) * 7.3));
+		float y = (fract(t * (0.10 + rr.y * 0.22) + rr.x) * 1.35 - 0.15) * sc;
 		vec2 c = vec2(ci + 0.5 + (rr.x - 0.5) * 0.5, y);
 		vec2 dd = pp - c;
-		float drop = smoothstep(0.3, 0.18, length(dd * vec2(1.0, 0.8)));
-		float trail = smoothstep(0.05, 0.01, abs(dd.x)) * step(dd.y, 0.0) * smoothstep(-2.5, 0.0, dd.y) * 0.45;
-		float on = step(0.35, rr.y) * smoothstep(0.15, 0.5, wet) * (1.0 - clean);
-		off += (-dd * 0.05 * drop / (k == 0 ? 7.0 : 11.0) * 7.0 + vec2(dd.x, 0.0) * 0.02 * trail) * on;
+		float drop = smoothstep(0.34, 0.18, length(dd * vec2(1.0, 0.78)));
+		float trail = smoothstep(0.06, 0.012, abs(dd.x)) * step(dd.y, 0.0) * smoothstep(-3.0, 0.0, dd.y) * 0.52;
+		float on = step(0.28, rr.y) * smoothstep(0.10, 0.45, wet) * (1.0 - clean * 0.85);
+		off += (-dd * 0.06 * drop / sc * 7.5 + vec2(dd.x, 0.0) * 0.024 * trail) * on;
 		cover = max(cover, max(drop, trail) * on);
 	}
 	// the water pushed along by the palm
 	float edge = UV.y - clear_y + 0.07 + 0.012 * sin(UV.x * 38.0 + t * 3.0) + 0.008 * sin(UV.x * 91.0);
-	float ridge = exp(-pow(edge / 0.018, 2.0)) * step(0.02, clear_y) * smoothstep(0.05, 0.3, wet) * step(clear_y, 1.05);
-	off += vec2(0.0, -edge * 0.6) * ridge;
+	float ridge = exp(-pow(edge / 0.020, 2.0)) * step(0.02, clear_y) * smoothstep(0.05, 0.3, wet) * step(clear_y, 1.05);
+	off += vec2(0.0, -edge * 0.65) * ridge;
 	cover = max(cover, ridge);
-	// the sheet ripples and blurs everything
-	off += vec2(sin(UV.y * 40.0 + t * 2.0), cos(UV.x * 31.0 - t * 1.7)) * 0.006 * sheet;
-	float blur = sheet * 3.0 + (1.0 - clean) * smoothstep(0.2, 0.7, wet) * 0.8;
-	vec3 col = textureLod(screen, SCREEN_UV + off, blur * (1.0 - cover * 0.8)).rgb;
-	// a drop is clear water: a thin dark edge and a small bright highlight
+	// the sheet ripples and blurs everything slightly like real seawater running off glass
+	off += vec2(sin(UV.y * 40.0 + t * 2.0), cos(UV.x * 31.0 - t * 1.7)) * 0.0085 * sheet;
+	float blur = sheet * 3.4 + (1.0 - clean) * smoothstep(0.15, 0.65, wet) * 1.05;
+	vec3 col = textureLod(screen, SCREEN_UV + off, blur * (1.0 - cover * 0.85)).rgb;
+	// a drop is clear water: subtle dark rim + cool crisp specular highlight + faint aqua sheen
 	float edge_d = cover * (1.0 - cover) * 4.0;
-	col *= 1.0 - 0.1 * edge_d;
-	col += vec3(0.22, 0.25, 0.26) * smoothstep(0.012, 0.03, -off.y) * cover;
-	float a = max(max(sheet, cover), (1.0 - clean) * smoothstep(0.1, 0.5, wet) * 0.6);
-	COLOR = vec4(col, a * clamp(wet * 4.0, 0.0, 1.0));
+	col *= 1.0 - 0.15 * edge_d;
+	col += vec3(0.32, 0.38, 0.40) * smoothstep(0.008, 0.028, -off.y) * cover;
+	col = mix(col, col * vec3(0.92, 0.98, 1.02) + vec3(0.02, 0.05, 0.06), sheet * 0.45);
+	float a = max(max(sheet, cover), (1.0 - clean) * smoothstep(0.08, 0.45, wet) * 0.72);
+	COLOR = vec4(col, a * clamp(wet * 4.5, 0.0, 1.0));
 }
 """
 
@@ -312,7 +314,7 @@ func _build() -> void:
 	add_child(msg_box)
 
 	# control hints (bottom centre)
-	hints = _label("Reloj (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)", 14, Color(0.85, 0.95, 1.0, 0.85))
+	hints = _label("Inventario / Mejoras (Tab)    ·    Mapa (M)    ·    Construir (B)    ·    Linterna (F)", 14, Color(0.85, 0.95, 1.0, 0.85))
 	hints.anchor_left = 0.0
 	hints.anchor_right = 1.0
 	hints.anchor_top = 1.0
@@ -508,18 +510,22 @@ func _process(delta: float) -> void:
 			_messages.remove_at(i)
 
 	# screen fx
-	var underwater := pl.camera.global_position.y < Water.wave_height(pl.camera.global_position.x, pl.camera.global_position.z) and not pl.in_base
+	var cam_wave := Water.wave_height(pl.camera.global_position.x, pl.camera.global_position.z)
+	var underwater := pl.camera.global_position.y < cam_wave - 0.04 and not pl.in_base
+	var deep_submerged := pl.camera.global_position.y < cam_wave - 0.12 and not pl.in_base
 	mask_mat.set_shader_parameter("strength", 0.55 if underwater else 0.15)
-	# the mask frame: while in the water (not walking on land or in the habitat)
-	_frame_vis = move_toward(_frame_vis, 0.0 if (pl.on_land or pl.in_base or pl.dead) else 1.0, delta * 2.0)
+	# the mask frame stays visible in water and while seawater is still dripping off the glass
+	var show_frame := (not pl.on_land and not pl.in_base and not pl.dead) or (wet > 0.12 and not pl.in_base and not pl.dead)
+	_frame_vis = move_toward(_frame_vis, 1.0 if show_frame else 0.0, delta * 2.0)
 	frame_mat.set_shader_parameter("strength", _frame_vis)
 	var vs := get_viewport().get_visible_rect().size
 	frame_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
-	# the glass drains slowly until the hand wipes it; then the few drops
-	# left behind dry off
+	# the glass drains slowly until the hand wipes it; then the remaining droplets dry off naturally
 	var wiped := clampf(wipe_clear, 0.0, 1.0)
-	wet = maxf(0.0, wet - delta * lerpf(0.035, 0.16, wiped * wiped))
-	if underwater:
+	wet = maxf(0.0, wet - delta * lerpf(0.028, 0.12, wiped * wiped))
+	# Only clear glass wetness once the camera is genuinely submerged below the wave surface
+	# (avoids wiping wet=1.0 on the exact frame the diver breaks the surface!)
+	if deep_submerged:
 		wet = 0.0
 		wipe_clear = 0.0
 	wet_rect.visible = wet > 0.005
@@ -643,9 +649,10 @@ class _Vitals extends Control:
 		var si := HudIcons.tex("stamina", 24)
 		if si:
 			draw_texture_rect(si, Rect2(sc - Vector2(12, 12), Vector2(24, 24)), false)
-		# oxygen dial
+		# oxygen dial (scales dynamically with upgraded diving masks!)
 		var oc := Vector2(146, 88)
-		var o2 := pl.oxygen / Player.MAX_OXYGEN
+		var o2_cap := pl.max_oxygen()
+		var o2 := pl.oxygen / o2_cap
 		var ocol := Color(0.35, 0.88, 1.0) if o2 > 0.25 else (Color(1.0, 0.35, 0.25) if fmod(t, 0.5) < 0.3 else Color(1.0, 0.75, 0.4))
 		_ring(oc, 60.0, o2, ocol, 9.0)
 		# tick marks around the dial
@@ -653,9 +660,10 @@ class _Vitals extends Control:
 			var a := -PI * 0.5 + TAU * i / 20.0
 			var d := Vector2(cos(a), sin(a))
 			draw_line(oc + d * 47.0, oc + d * 51.0, Color(0.7, 0.95, 1.0, 0.35), 1.5)
-		_text(font, "O₂", oc + Vector2(0, -20), 20, Color(0.75, 0.95, 1.0, 0.85))
+		var o2_tag := "O₂" if pl.mask_tier == 0 else ("O₂ Mk%d" % (pl.mask_tier + 1))
+		_text(font, o2_tag, oc + Vector2(0, -20), 18 if pl.mask_tier > 0 else 20, Color(0.75, 0.95, 1.0, 0.85))
 		_text(font, str(int(ceil(pl.oxygen))), oc + Vector2(0, 12), 34, Color(1, 1, 1))
-		_text(font, "s", oc + Vector2(0, 36), 13, Color(0.75, 0.95, 1.0, 0.6))
+		_text(font, "/ %ds" % int(o2_cap), oc + Vector2(0, 36), 12, Color(0.75, 0.95, 1.0, 0.65))
 
 
 class _Reticle extends Control:

@@ -13,9 +13,9 @@ extends Node3D
 
 const FINGER_NAMES := ["index", "middle", "ring", "pinky"]
 const WATCH_AT := 0.8          # watch position along the forearm (0 elbow, 1 wrist)
-# where the watch face sits (camera space) when you look at it
-const LOOK_WATCH := Vector3(-0.03, -0.07, -0.25)
-const LOOK_DIR := Vector3(1.0, 0.06, -0.32)   # forearm nearly level across the view: the dial reads upright
+# where the watch / forearm projector sits (camera space) when you open the ARK-style wrist hologram
+const LOOK_WATCH := Vector3(-0.18, -0.17, -0.30)
+const LOOK_DIR := Vector3(0.95, 0.14, -0.30)   # forearm lifted cleanly in the lower-left view, projecting upward
 # swimming flat underwater the breaststroke pulls under the chest, out of sight:
 # the arms turn up and in at the shoulder by these angles so it plays in front of you
 const SWIM_LIFT := 0.5
@@ -65,6 +65,7 @@ var _face: Control
 var _vp: SubViewport
 var _screen: MeshInstance3D    # the dial's display (turns upright when the wrist is raised)
 var _screen_base := Transform3D.IDENTITY
+var _holo_beam: MeshInstance3D # 3D glowing cyan holographic projector cone rising from the wrist computer
 var _upper := 0.3              # arm segment lengths (skeleton units)
 var _fore := 0.24
 var _time := 0.0
@@ -320,17 +321,38 @@ func _build_watch(fore: Node3D) -> void:
 	w.add_child(scr)
 	_screen = scr
 	_screen_base = scr.transform
+	# 3D translucent holographic projector halo rising cleanly from the watch crystal
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.042
+	cone.bottom_radius = 0.017
+	cone.height = 0.062
+	cone.radial_segments = 24
+	cone.cap_top = false
+	cone.cap_bottom = false
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hmat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	hmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	hmat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	hmat.albedo_color = Color(0.28, 0.90, 1.0, 0.14)
+	_holo_beam = MeshInstance3D.new()
+	_holo_beam.mesh = cone
+	_holo_beam.material_override = hmat
+	_holo_beam.position = Vector3(0, ry + 0.044, 0)
+	_holo_beam.visible = false
+	w.add_child(_holo_beam)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	if event.physical_keycode != KEY_TAB and event.physical_keycode != KEY_I:
-		return
-	if player == null or player.dead or (MapView.instance and MapView.instance.is_open):
-		return
-	set_watch(not watch_open)
-	get_viewport().set_input_as_handled()
+## Screen-space 2D coordinates of the raised wrist dive computer (for holographic projection rays).
+func watch_screen_pos() -> Vector2:
+	var cam := get_parent() as Camera3D
+	if cam == null or _screen == null or _w < 0.05:
+		return Vector2(-1, -1)
+	var wp := _screen.global_position
+	if cam.is_position_behind(wp):
+		return Vector2(-1, -1)
+	return cam.unproject_position(wp)
 
 
 ## The right hand reaches out and closes on what you harvest.
@@ -342,7 +364,6 @@ func set_watch(on: bool) -> void:
 	if on == watch_open:
 		return
 	watch_open = on
-	Audio.play("ui_hover" if on else "ui_click", -12.0, 0.05)
 
 
 static func _catmull_v3(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: float) -> Vector3:
@@ -407,7 +428,12 @@ func _process(delta: float) -> void:
 	_w = watch * watch * (3.0 - 2.0 * watch)
 	var cam := get_parent() as Camera3D
 	if cam:
-		cam.fov = Settings.fov - 12.0 * _w   # focus on the wrist
+		cam.fov = Settings.fov - 6.0 * _w   # gentle focus on the wrist hologram
+	if _holo_beam:
+		_holo_beam.visible = _w > 0.08
+		if _holo_beam.visible:
+			_holo_beam.scale = Vector3(1.0, _w, 1.0)
+			(_holo_beam.material_override as StandardMaterial3D).albedo_color.a = 0.14 * _w
 	if _face:
 		_face.queue_redraw()
 	var airborne := player.is_airborne()
@@ -855,28 +881,25 @@ class _WatchFace extends Control:
 			draw_line(c + d * 122.0, c + d * (122.0 - l), Color(0.3, 0.75, 0.72, 0.8 if i % 5 == 0 else 0.4), 2.0 if i % 5 == 0 else 1.0)
 		if p == null:
 			return
-		var o2 := clampf(p.oxygen / Player.MAX_OXYGEN, 0.0, 1.0)
+		var o2_cap := p.max_oxygen()
+		var o2 := clampf(p.oxygen / o2_cap, 0.0, 1.0)
 		var o2c := Color(0.3, 0.85, 1.0) if o2 > 0.25 else Color(1.0, 0.35, 0.25)
 		# oxygen ring
 		draw_arc(c, 108.0, -PI * 0.5, -PI * 0.5 + TAU * o2, 64, o2c, 6.0, true)
 		var white := Color(0.88, 0.98, 0.96)
 		var dim := Color(0.45, 0.75, 0.72)
 		if arms.watch > 0.35:
-			_center(font, "INVENTARIO", 64, 20, dim)
-			var y := 100.0
-			for it in [["titanium", "Titanio"], ["copper", "Cobre"], ["quartz", "Cuarzo"]]:
-				var tex := HudIcons.tex(it[0], 34)
-				if tex:
-					draw_texture_rect(tex, Rect2(Vector2(46, y - 26), Vector2(30, 30)), false)
-				draw_string(font, Vector2(84, y), it[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, white)
-				var n := str(int(p.inventory.get(it[0], 0)))
-				draw_string(font, Vector2(150, y), n, HORIZONTAL_ALIGNMENT_RIGHT, 64, 28, Color(1.0, 0.92, 0.6))
-				y += 40.0
-			_center(font, "SALUD %d   O₂ %ds" % [int(p.health), int(p.oxygen)], 222, 15, dim)
+			# Glowing hologram link indicator on the physical wrist watch face
+			draw_arc(c, 92.0, 0.0, TAU, 48, Color(0.32, 0.95, 1.0, 0.55), 3.0, true)
+			_center(font, "HOLO-LINK", 76, 18, Color(0.45, 0.96, 1.0))
+			_center(font, "ACTIVO", 104, 24, white)
+			_center(font, "Ti:%d  Cu:%d  Qz:%d" % [int(p.inventory.get("titanium", 0)), int(p.inventory.get("copper", 0)), int(p.inventory.get("quartz", 0))], 148, 17, Color(1.0, 0.92, 0.6))
+			_center(font, "O₂ %d/%ds" % [int(ceil(p.oxygen)), int(o2_cap)], 186, 18, o2c)
+			_center(font, "PROF. %dm" % int(p.get_depth()), 216, 15, dim)
 		else:
 			_center(font, "PROF.", 76, 18, dim)
-			_center(font, "%d m" % int(maxf(0.0, -p.global_position.y)), 142, 58, white)
-			_center(font, "O₂ %ds" % int(p.oxygen), 186, 22, o2c)
+			_center(font, "%d m" % int(p.get_depth()), 142, 58, white)
+			_center(font, "O₂ %ds" % int(ceil(p.oxygen)), 186, 22, o2c)
 
 	func _center(font: Font, s: String, y: float, fs: int, col: Color) -> void:
 		var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x

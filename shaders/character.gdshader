@@ -21,16 +21,20 @@ uniform float specular_amount = 0.45;
 uniform float subsurface = 0.0;
 
 varying flat int region;
+varying float rel_eye_y;
 
 void vertex() {
 	region = int(UV2.x);
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	rel_eye_y = wp.y - CAMERA_POSITION_WORLD.y;
 }
 
 void fragment() {
 	if (!IN_SHADOW_PASS && (((hidden_regions >> region) & 1) != 0 || (front_only && !FRONT_FACING))) {
 		discard;
 	}
-	if (!IN_SHADOW_PASS && (region == 1 && length(VERTEX) < near_torso || region == 2 && length(VERTEX) < near_torso * 0.55)) {
+	// Only clip the collar/neck rim right beside the eyes — keep the chest wall solid when looking down!
+	if (!IN_SHADOW_PASS && ((region == 1 && rel_eye_y > -0.15 && length(VERTEX) < near_torso) || (region == 2 && length(VERTEX) < near_torso * 0.50))) {
 		discard;
 	}
 	ALBEDO = texture(albedo_tex, UV).rgb * brightness;

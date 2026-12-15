@@ -90,20 +90,24 @@ nada.
   `moorish_idol`, `bluechin_parrotfish`...).
 - `sea_creature.gd` (fauna grande que deambula), `fish_school.gd` (cardúmenes
   con MultiMesh), `vent_wraith.gd` (el depredador: IA PATROL → STALK → ATTACK
-  → RETREAT / RAMS_BASE).
+  → RETREAT / RAMS_BASE). Todos aplican contención estricta al volumen de agua
+  (nunca se meten bajo la arena ni salen al aire) y el Vent Wraith muerde con
+  precisión sin enterrar el hocico.
 - `resource_node.gd`: menas recolectables (E).
 
 ### Jugador y personaje (primera persona "real")
 - `player.gd` (`Player`): física unificada agua / superficie / aire (`EnvState`:
   `LAND`, `IN_BASE`, `UNDERWATER`, `SURFACE`, `AIRBORNE`) con fracción continua
-  de inmersión (`submersion` 0..1), flotabilidad de Arquímedes en la superficie,
-  gravedad real e inercia balística en el aire (sin nadar en el aire),
-  amortiguación de impacto al caer al mar, nado 6-DOF por brazadas, caminar y
-  salir a la costa, oxígeno/salud/estamina y peligros. Cámara en `head` (a
-  `EYE_Y` = 0.72 m sobre el centro de la cápsula). Variables que leen otros
-  sistemas: `env_state`, `submersion`, `surface_height`, `is_airborne()`,
+  de inmersión (`submersion` 0..1), flotabilidad de Arquímedes en la superficie
+  (sin saltos con Espacio al nadar en superficie), gravedad real e inercia
+  balística en el aire, amortiguación de impacto al caer al mar, nado 6-DOF por
+  brazadas, caminar y salir a la costa (tope anatómico de mirada hacia abajo en
+  tierra para no atravesar el pecho), mejoras equipables de linterna
+  (`FLASHLIGHT_TIERS` Mk1–Mk3) y máscara/oxígeno (`MASK_TIERS` Mk1–Mk3, 75/120/180 s),
+  oxígeno/salud/estamina y peligros. Cámara en `head` (`EYE_Y` = 0.72 m).
+  Variables clave: `env_state`, `submersion`, `surface_height`, `is_airborne()`,
   `swim_phase`, `swim_effort`, `at_surface`, `on_land`, `in_base`,
-  `surfacing_t`, `dead`, `oxygen`. Parámetros ajustables con `@export_group`.
+  `surfacing_t`, `dead`, `oxygen`, `flashlight_tier`, `mask_tier`, `max_oxygen()`.
 - `diver_character.gd` (`DiverCharacter`): el modelo `diver.glb` (cuerpo +
   prendas como mallas separadas sobre el mismo esqueleto), ropa
   (`wear`/`take_off`), regiones ocultas, y el `AnimationPlayer` con los clips
@@ -150,8 +154,11 @@ nada.
   viñeta, daño, y **gotas en la máscara** (`WET_SHADER`: gotas que refractan,
   película de agua, `wipe_clear`).
 - `hud_icons.gd` (iconos SVG), `ui_style.gd` (estilo de menús),
-  `game_menu.gd` (menú inicio/pausa/ajustes), `settings.gd` (ajustes
-  guardados en `user://settings.cfg`), `map_view.gd` (mapa M).
+  `inventory_ui.gd` (`InventoryUI`: interfaz holográfica de muñeca estilo ARK al
+  pulsar `Tab`/`I` en tiempo real con pestañas Inventario, Mejoras Mk1–Mk3 de
+  linterna y máscara O₂, y catálogo rápido de Hábitat), `game_menu.gd` (menú
+  inicio/pausa/ajustes), `settings.gd` (ajustes guardados en `user://settings.cfg`),
+  `map_view.gd` (mapa M).
 - `audio.gd`: buses Music/SFX, filtro bajo el agua. Los sonidos se sintetizan
   con `tools/gen_audio.py` (no hay archivos de audio descargados).
 

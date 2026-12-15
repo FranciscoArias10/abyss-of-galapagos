@@ -104,19 +104,43 @@ func _process(delta: float) -> void:
 		var d := away.length()
 		if d < shy * 2.0:
 			desired += away.normalized() * speed * 1.6 * (1.0 - d / (shy * 2.0))
+	# Look-ahead terrain avoidance: steer smoothly away from islands, beaches & shallow shelves
+	var dir_n := desired.normalized() if desired.length_squared() > 0.001 else Vector3.FORWARD
+	var ahead := global_position + dir_n * 4.5
+	var g_ahead := Terrain.height_at(ahead.x, ahead.z)
+	if g_ahead > -3.8:
+		var tn := Terrain.normal_at(ahead.x, ahead.z)
+		var away_slope := Vector3(tn.x, 0.0, tn.z)
+		if away_slope.length_squared() < 0.01:
+			away_slope = Vector3(home.x - global_position.x, 0.0, home.z - global_position.z)
+		desired = (away_slope.normalized() * 0.85 + Vector3(0.0, 0.2, 0.0)).normalized() * speed
+		_retarget = minf(_retarget, 0.5)
 	vel = vel.lerp(desired, 1.0 - exp(-float(_cfg[1]) * delta))
 	var p := global_position + vel * delta
 	var alt: Vector2 = _cfg[3]
 	var g := Terrain.height_at(p.x, p.z)
-	if g > -3.0:   # about to run aground: turn back toward home
-		vel = vel.lerp((home - global_position).normalized() * speed, 1.0 - exp(-4.0 * delta))
-		p = global_position + vel * delta
+	if g > -3.2:   # hard water-only barrier: never beach or clip into sand slopes
+		var tn := Terrain.normal_at(p.x, p.z)
+		var push_dir := Vector3(tn.x, 0.0, tn.z)
+		if push_dir.length_squared() < 0.01:
+			push_dir = Vector3(home.x - p.x, 0.0, home.z - p.z)
+		push_dir = push_dir.normalized()
+		p.x = global_position.x + push_dir.x * maxf(speed * delta, 0.2)
+		p.z = global_position.z + push_dir.z * maxf(speed * delta, 0.2)
+		vel = push_dir * speed
 		g = Terrain.height_at(p.x, p.z)
 		_retarget = 0.0
-	if p.y < g + alt.x:
-		p.y = lerpf(p.y, g + alt.x, 1.0 - exp(-3.0 * delta))
+	var fwd_h := Vector3(vel.x, 0.0, vel.z)
+	fwd_h = fwd_h.normalized() if fwd_h.length_squared() > 0.001 else Vector3.FORWARD
+	var g_nose := Terrain.height_at(p.x + fwd_h.x * 2.0, p.z + fwd_h.z * 2.0)
+	var min_y := maxf(g, g_nose) + maxf(1.2, alt.x)
+	var max_y := Water.wave_height(p.x, p.z) - 1.35
+	if p.y < min_y:
+		p.y = min_y
 		vel.y = maxf(vel.y, 0.0)
-	p.y = minf(p.y, -2.5)
+	if p.y > max_y:
+		p.y = maxf(min_y, max_y)
+		vel.y = minf(vel.y, 0.0)
 	if not has_meta("freeze_speed"):   # test screenshots hold the pose
 		global_position = p
 	if far:
@@ -125,7 +149,8 @@ func _process(delta: float) -> void:
 	var old_fwd := -global_transform.basis.z
 	if vel.length() > 0.05 and not has_meta("freeze_speed"):
 		var fwd := vel.normalized()
-		fwd.y = clampf(fwd.y, -0.5, 0.5)
+		var min_fy := -0.05 if p.y < maxf(g, g_nose) + 2.0 else -0.45
+		fwd.y = clampf(fwd.y, min_fy, 0.45)
 		var yaw_rate := old_fwd.signed_angle_to(fwd, Vector3.UP) / maxf(delta, 0.001)
 		_bank = lerpf(_bank, clampf(-yaw_rate * (0.9 if kind == "ray" else 0.4), -0.6, 0.6), 1.0 - exp(-2.0 * delta))
 		_turn = lerpf(_turn, clampf(yaw_rate * 0.6, -0.5, 0.5), 1.0 - exp(-3.0 * delta))

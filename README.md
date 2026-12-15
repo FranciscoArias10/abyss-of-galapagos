@@ -78,7 +78,8 @@ All music and sound effects are synthesised by `tools/gen_audio.py` (pure Python
 ## Map, watch and open ocean
 
 - **M** opens the map: the real Galápagos archipelago (38 islands and islets, outlines from OpenStreetMap via `tools/fetch_galapagos.py` → `assets/data/galapagos.json`, © OpenStreetMap contributors, ODbL) with the dive site in the Bolívar Channel, plus a depth chart of the dive zone with the diver, beacon, habitat and vents.
-- **Tab / I** raises the left wrist: the dive computer (a live SubViewport screen) shows the inventory; while swimming it shows depth and oxygen.
+- **Tab / I** raises the left forearm and opens the ARK-style holographic wrist interface (`scripts/inventory_ui.gd`) in real time: inspect gathered resources (`Titanio`, `Cobre`, `Cuarzo`) and equipped gear, craft progressive **Flashlight** upgrades (Mk1 45 m → Mk2 75 m → Mk3 120 m) and **Diving Mask / O₂** upgrades (Mk1 75 s → Mk2 120 s → Mk3 180 s with reduced deep-water drain), or jump straight into building any Habitat piece.
+- Marine life (`scripts/vent_wraith.gd`, `scripts/fish_school.gd`, `scripts/sea_creature.gd`) enforces strict seafloor and water-surface clearance so neither the Vent Wraith nor fish/sharks/rays/turtles ever clip beneath the sand or out of the water.
 - Arms use a wet-neoprene shader (`shaders/neoprene.gdshader`) and gloves with articulated fingers that close on the power stroke.
 - There is no wall at the edge of the map: past the shelf the seafloor drops away into open ocean, where the diver slowly loses health.
 

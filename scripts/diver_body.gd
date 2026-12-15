@@ -224,6 +224,12 @@ func _process(delta: float) -> void:
 		off = target + sh_off - character.transform.basis * sh
 	elif pose == "stand":
 		off.y = -0.8
+		# Shift the upright body slightly rearward relative to the eyes so looking
+		# down shows the solid front of the wetsuit chest & legs instead of the neck cut
+		if not third_person:
+			off.z += 0.11
+	elif not third_person:
+		off.z += 0.09
 	if follow:
 		off = _off   # the body does its own move; the camera goes with it
 	_off = _off.lerp(off, 1.0 - exp(-offset_smoothing * delta))

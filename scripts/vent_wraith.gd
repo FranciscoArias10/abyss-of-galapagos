@@ -16,6 +16,9 @@ const STATE_NAMES := ["PATROL", "STALK", "ATTACK", "RETREAT", "RAM_BASE"]
 const LURE_POS := Vector3(0.0, 1.67, -3.15)
 const SNOUT := 2.6
 const LOSE_RANGE := 75.0
+const MIN_WATER_DEPTH := 4.5
+const FLOOR_CLEARANCE := 1.45
+const SURFACE_CLEARANCE := 2.4
 
 var state := State.PATROL
 var home := Vector3.ZERO
@@ -45,10 +48,19 @@ var _growl_t := 5.0
 
 
 func setup(home_pos: Vector3, seed_v: int, radius := 70.0) -> void:
-	home = home_pos
+	home = _clamp_to_water(home_pos)
 	territory = radius
 	_rng.seed = seed_v
-	position = home_pos
+	position = home
+
+
+func _clamp_to_water(pos: Vector3) -> Vector3:
+	var g := Terrain.height_at(pos.x, pos.z)
+	var surf := Water.wave_height(pos.x, pos.z)
+	var lo := g + FLOOR_CLEARANCE
+	var hi := surf - SURFACE_CLEARANCE
+	pos.y = clampf(pos.y, lo, maxf(lo, hi))
+	return pos
 
 
 func _ready() -> void:
@@ -109,7 +121,7 @@ func detect_range() -> float:
 	var pl := Game.instance.player
 	var r := 30.0
 	if pl.flashlight_on:
-		r += 14.0
+		r += pl.flashlight_detect_bonus()
 	if pl.sprinting:
 		r += 10.0
 	return r
@@ -137,7 +149,9 @@ func _process(delta: float) -> void:
 		_los_timer = 0.35
 		var q := PhysicsRayQueryParameters3D.create(global_position, pl.global_position, 1)
 		_has_los = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
-	var can_see := not pl.dead and not pl.in_base and dist < detect_range() and _has_los
+	var pl_ground := Terrain.height_at(pl.global_position.x, pl.global_position.z)
+	var pl_in_water := not pl.dead and not pl.in_base and not pl.on_land and pl.env_state != Player.EnvState.AIRBORNE and pl_ground < -3.6
+	var can_see := pl_in_water and dist < detect_range() and _has_los
 
 	var desired := Vector3.ZERO
 	var speed := 4.5
@@ -153,7 +167,7 @@ func _process(delta: float) -> void:
 			elif pl.in_base and ram_cooldown <= 0.0 and not base.modules.is_empty() and base.nearest_module_distance(global_position) < 45.0:
 				_set_state(State.RAM_BASE)
 		State.STALK:
-			if pl.dead or pl.in_base or dist > LOSE_RANGE:
+			if not pl_in_water or dist > LOSE_RANGE:
 				_set_state(State.PATROL)
 			else:
 				var r := lerpf(22.0, 9.0, clampf(state_time / stalk_duration, 0.0, 1.0))
@@ -162,6 +176,7 @@ func _process(delta: float) -> void:
 					flat = Vector3.FORWARD
 				var tangent := flat.cross(Vector3.UP).normalized() * orbit_dir
 				var target := pl.global_position - flat.normalized() * r + tangent * 9.0 + Vector3(0, sin(_t * 0.7) * 2.5, 0)
+				target = _clamp_to_water(target)
 				desired = (target - global_position).normalized()
 				speed = 7.0
 				turn = 2.2
@@ -170,20 +185,29 @@ func _process(delta: float) -> void:
 					if dist < 40.0:
 						Game.instance.hud.message("!!! WRAITH LUNGING !!!", HUD.DANGER)
 		State.ATTACK:
-			var target := pl.global_position + pl.velocity * 0.35
-			desired = (target - global_position).normalized()
-			speed = 17.0
-			turn = 3.5
-			if pl.global_position.distance_to(snout_position()) < 2.4 and bite_cooldown <= 0.0:
-				_bite(pl, to_player)
-			elif state_time > 5.0 or pl.in_base or pl.dead:
+			if not pl_in_water:
 				_set_state(State.RETREAT)
+			else:
+				var target := pl.global_position + pl.velocity * 0.25
+				var tg := Terrain.height_at(target.x, target.z)
+				var tsurf := Water.wave_height(target.x, target.z)
+				# Swoop right down onto the swimming diver without ever nose-diving into the sand
+				target.y = clampf(target.y, tg + 1.2, maxf(tg + 1.2, tsurf - 2.0))
+				desired = (target - global_position).normalized()
+				speed = 17.0
+				turn = 4.2
+				var snout := snout_position()
+				var jaw_closest := Geometry3D.get_closest_point_to_segment(pl.global_position, global_position, snout)
+				if (pl.global_position.distance_to(snout) < 3.4 or pl.global_position.distance_to(jaw_closest) < 2.6) and bite_cooldown <= 0.0:
+					_bite(pl, to_player)
+				elif state_time > 5.0:
+					_set_state(State.RETREAT)
 		State.RETREAT:
 			desired = (-to_player.normalized() + Vector3(0, 0.25, 0)).normalized()
 			speed = 10.0
 			turn = 2.5
 			if state_time > 4.0:
-				_set_state(State.STALK if (dist < LOSE_RANGE and not pl.in_base and not pl.dead) else State.PATROL)
+				_set_state(State.STALK if (dist < LOSE_RANGE and pl_in_water) else State.PATROL)
 		State.RAM_BASE:
 			var mod := base.nearest_module(global_position)
 			if mod == null or not pl.in_base:
@@ -203,19 +227,60 @@ func _process(delta: float) -> void:
 
 	# gentle heading weave (the body wave itself is done by the swim shader)
 	desired = desired.rotated(Vector3.UP, sin(_t * 1.3) * (0.12 if state != State.ATTACK else 0.04))
+
+	# Look-ahead terrain avoidance: steer smoothly up & away from shallow shelves, slopes and islands
+	var ahead := global_position + desired * (4.5 if state == State.ATTACK else 6.5)
+	var ahead_g := Terrain.height_at(ahead.x, ahead.z)
+	var avoid_clear := 1.05 if state == State.ATTACK else (FLOOR_CLEARANCE + 0.7)
+	if ahead_g > -MIN_WATER_DEPTH:
+		var tn := Terrain.normal_at(ahead.x, ahead.z)
+		var away_slope := Vector3(tn.x, 0.0, tn.z)
+		if away_slope.length_squared() < 0.01:
+			away_slope = Vector3(home.x - global_position.x, 0.0, home.z - global_position.z)
+		away_slope = away_slope.normalized()
+		desired = (desired * 0.35 + away_slope * 0.85 + Vector3(0.0, 0.30, 0.0)).normalized()
+	elif ahead.y < ahead_g + avoid_clear:
+		desired.y = maxf(desired.y, 0.30 if state == State.ATTACK else 0.42)
+		desired = desired.normalized()
+
 	vel = vel.lerp(desired * speed, 1.0 - exp(-turn * delta))
 	var p := global_position + vel * delta
 	var ground := Terrain.height_at(p.x, p.z)
-	if p.y < ground + 2.5:
-		p.y = ground + 2.5
-		vel.y = maxf(vel.y, 0.0)
-	# keep the 14 m body (tail end) out of the seafloor too
-	var tail_p := p + global_transform.basis.z * 11.0
-	var tail_ground := Terrain.height_at(tail_p.x, tail_p.z)
-	if tail_p.y < tail_ground + 1.5:
-		p.y += (tail_ground + 1.5 - tail_p.y) * minf(1.0, 3.0 * delta)
-	if p.y > -4.0:
-		p.y = -4.0
+	# Hard horizontal water-only barrier: never enter beaches, islands or unswimmable shallows
+	if ground > -4.0:
+		var tn := Terrain.normal_at(p.x, p.z)
+		var push_dir := Vector3(tn.x, 0.0, tn.z)
+		if push_dir.length_squared() < 0.01:
+			push_dir = Vector3(home.x - p.x, 0.0, home.z - p.z)
+		push_dir = push_dir.normalized()
+		p.x = global_position.x + push_dir.x * maxf(speed * delta * 0.75, 0.35)
+		p.z = global_position.z + push_dir.z * maxf(speed * delta * 0.75, 0.35)
+		vel.x = push_dir.x * speed * 0.65
+		vel.z = push_dir.z * speed * 0.65
+		ground = Terrain.height_at(p.x, p.z)
+
+	# Full 14 m spine terrain clearance (snout, center, mid-body, and tail never dip below sand!)
+	var fwd_h := -global_transform.basis.z
+	fwd_h.y = 0.0
+	if fwd_h.length_squared() > 0.001:
+		fwd_h = fwd_h.normalized()
+	else:
+		fwd_h = Vector3.FORWARD
+	var g_snout := Terrain.height_at(p.x + fwd_h.x * SNOUT, p.z + fwd_h.z * SNOUT)
+	var g_mid := Terrain.height_at(p.x - fwd_h.x * 5.0, p.z - fwd_h.z * 5.0)
+	var g_tail := Terrain.height_at(p.x - fwd_h.x * 10.5, p.z - fwd_h.z * 10.5)
+	var head_clear := 1.15 if state == State.ATTACK else FLOOR_CLEARANCE
+	var floor_y := maxf(ground + head_clear, g_snout + 1.15)
+	if state != State.ATTACK:
+		floor_y = maxf(floor_y, maxf(g_mid + 1.35, g_tail + 1.15))
+	else:
+		floor_y = maxf(floor_y, g_mid + 1.05)
+	var surf_y := Water.wave_height(p.x, p.z) - SURFACE_CLEARANCE
+	if p.y < floor_y:
+		p.y = floor_y
+		vel.y = maxf(vel.y, 0.25)
+	if p.y > surf_y:
+		p.y = maxf(floor_y, surf_y)
 		vel.y = minf(vel.y, 0.0)
 	p.x = clampf(p.x, -225.0, 225.0)
 	p.z = clampf(p.z, -225.0, 225.0)
@@ -223,9 +288,11 @@ func _process(delta: float) -> void:
 	var old_fwd := -global_transform.basis.z
 	if vel.length() > 0.3:
 		var fwd := vel.normalized()
-		fwd.y = clampf(fwd.y, -0.8, 0.8)
+		# Prevent nose from pitching downward into the seafloor when swimming near the bottom
+		var min_pitch_y := -0.05 if (p.y < g_snout + 2.0) else -0.75
+		fwd.y = clampf(fwd.y, min_pitch_y, 0.75)
 		var target_basis := Basis.looking_at(fwd.normalized(), Vector3.UP)
-		global_transform.basis = global_transform.basis.slerp(target_basis, 1.0 - exp(-4.0 * delta)).orthonormalized()
+		global_transform.basis = global_transform.basis.slerp(target_basis, 1.0 - exp(-5.0 * delta)).orthonormalized()
 	var new_fwd := -global_transform.basis.z
 	var yaw_rate := old_fwd.signed_angle_to(new_fwd, Vector3.UP) / maxf(delta, 0.001)
 	_turn = lerpf(_turn, clampf(yaw_rate * 0.35, -0.6, 0.6), 1.0 - exp(-4.0 * delta))
