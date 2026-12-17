@@ -452,6 +452,8 @@ func _process(delta: float) -> void:
 		_max_dt = 0.0
 		terrain.worst_chunk_ms = 0.0   # ignore start-up (shader compilation)
 		WorldDecor.worst_slice_ms = 0.0
+	if args.has("trace") and player and _frame % maxi(int(args["trace"]), 1) == 0:
+		print("[Test] frame %d pos %s" % [_frame, player.global_position])
 	if (args.has("spin") or args.has("drift")) and player and _frame > 30:
 		# test: a moving view (turn and glide) without the real mouse or keys
 		player.set_look(player.rotation.y + deg_to_rad(float(args.get("spin", "0"))) * delta, player._pitch)
@@ -656,7 +658,8 @@ func _apply_test_args() -> void:
 			player.global_position = r1.global_position + Vector3(-14, 2.5, 4)
 	if args.has("pos"):
 		var pp := _vec(args["pos"])
-		pp.y = maxf(pp.y, Terrain.height_at(pp.x, pp.z) + 6.0)
+		if not args.has("exact"):   # --exact: keep y as given (inside a cave, under a ledge)
+			pp.y = maxf(pp.y, Terrain.height_at(pp.x, pp.z) + 6.0)
 		player.global_position = pp
 	if args.has("vel"):
 		player.velocity = _vec(args["vel"])
@@ -770,9 +773,168 @@ func _apply_test_args() -> void:
 		base.add_generator("thermal", Vector3(g1.x, Terrain.height_at(g1.x, g1.z), g1.z))
 		var g2 := c - right * 9.0 - fwd * 1.0
 		base.add_generator("solar", Vector3(g2.x, Terrain.height_at(g2.x, g2.z), g2.z))
+	if args.has("flora"):
+		_flora_gallery(int(args["flora"]))
+	if args.has("proto"):
+		_place_protos(String(args["proto"]))
 	if args.has("build"):
 		player.builder.set_active(true)
 		player.builder.selected = clampi(int(args["build"]) - 1, 0, Builder.PIECES.size() - 1)
+
+
+## Test: --flora=<page> lays out every seabed plant, coral and shellfish model
+## (5 a page, in a row, with the material world_decor pairs it with) on the
+## sand in front of the camera, labelled with its id and natural size; the
+## regular flora there and all rocks are hidden. Page 0 also prints the list
+## with triangle counts.
+const _GALLERY_MAT := {
+	"kelp": "kelp", "rock_algae_turf_0": "algae_turf_green", "rock_algae_turf_1": "algae_turf_olive",
+	"ribbon_algae": "ribbon_olive", "feathery_algae": "algae_feathery", "branch_coral": "branch_gold",
+	"brain_coral_0": "brain_warm", "brain_coral_1": "brain_mauve", "anemone": "anemone_sun",
+	"sea_fan": "fan_red", "cup_coral": "cup_sun", "table_coral_0": "table_coral", "table_coral_1": "table_plum",
+	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "bush_coral_0": "bush_mauve",
+	"bush_coral_1": "bush_coral", "sea_grass": "grass_emerald", "reef_mound_0": "pavona_ochre",
+	"reef_mound_1": "pavona_olive", "honeycomb_coral_0": "honeycomb_red",
+	"honeycomb_coral_1": "honeycomb_plum", "urchin_cluster": "urchin_black", "giant_clam": "giant_clam",
+}
+
+
+func _flora_gallery(page: int) -> void:
+	var meshes := WorldDecor._chunk_meshes()
+	var mats: Dictionary = meshes["mats"]
+	var items: Array[String] = []
+	for id: String in meshes:
+		if id != "mats":
+			items.append(id)
+	items.sort()
+	items.append_array(["ore:edible_clam", "ore:sea_lettuce"])
+	var fwd := -player.global_transform.basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var right := fwd.cross(Vector3.UP).normalized()
+	var base := player.global_position
+	WorldDecor.clear_flora(AABB(base + fwd * 5.0 - Vector3(14, 40, 14), Vector3(28, 60, 28)))
+	for n in find_children("Rocks_*", "MultiMeshInstance3D", true, false):
+		n.visible = false
+	var g0 := Seabed.ground_y(base.x, base.z)
+	player.global_position = Vector3(base.x, g0 + 1.2, base.z)
+	player.set_look(player.rotation.y, deg_to_rad(-16.0))
+	for k in items.size():
+		var id := items[k]
+		var mesh: Mesh
+		var mat: Material = null
+		var label := id
+		if id.begins_with("ore:"):
+			mesh = SpeciesData.preview_mesh(id.substr(4))
+			label = "%s (recurso)" % id.substr(4)
+		else:
+			mesh = meshes[id]
+			var mid: String = _GALLERY_MAT.get(id, _GALLERY_MAT.get(id.left(id.length() - 2), ""))
+			if mid != "":
+				mat = mats[mid]
+				label = "%s
+%s" % [id, mid]
+		var box := mesh.get_aabb()
+		var size := maxf(box.size.x, maxf(box.size.y, box.size.z))
+		if page == 0:
+			var tris := 0
+			for si in mesh.get_surface_count():
+				var arr := mesh.surface_get_arrays(si)
+				var ix: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+				tris += (ix.size() if ix.size() > 0 else (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+			print("[Flora] %-22s %-18s tris %6d  size %.2f x %.2f x %.2f m" % [id, mat.resource_name if mat else "-", tris, box.size.x, box.size.y, box.size.z])
+		if k / 5 != page:
+			continue
+		var col := k % 5
+		var dist := 3.4
+		var pos := base + fwd * dist + right * (float(col) - 2.0) * 1.75
+		var s := 1.3 / maxf(size, 0.05)
+		var gy := Seabed.ground_y(pos.x, pos.z)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = 1
+		mm.set_instance_transform(0, Transform3D(Basis(Vector3.UP, player.rotation.y).scaled(Vector3.ONE * s), Vector3(pos.x, gy - 0.03 * s, pos.z)))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		if mat:
+			mmi.material_override = mat
+		add_child(mmi)
+		var lb := Label3D.new()
+		lb.text = "%s
+%.1f m" % [label, size]
+		lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lb.no_depth_test = true
+		lb.font_size = 34
+		lb.outline_size = 10
+		lb.pixel_size = 0.0028
+		lb.position = Vector3(pos.x, gy + box.end.y * s + 0.28, pos.z)
+		add_child(lb)
+
+
+## Test: --proto=id@x,z,yaw[,pitch[,scale]];... stands volcanic formations of
+## assets/reef/rocks that the layout does not use yet on the seabed (lowest
+## ground under their footprint, tilted by pitch along their length), with
+## their trimesh collision; the plants and rocks inside them are removed.
+func _place_protos(spec: String) -> void:
+	for item in spec.split(";"):
+		var parts := item.split("@")
+		var id := parts[0]
+		var v := parts[1].split(",")
+		var x := float(v[0])
+		var z := float(v[1])
+		var yaw := deg_to_rad(float(v[2])) if v.size() > 2 else 0.0
+		var pitch := deg_to_rad(float(v[3])) if v.size() > 3 else 0.0
+		var sc := float(v[4]) if v.size() > 4 else 1.0
+		var inf := Seabed.info(id)
+		if not inf.has("mesh"):
+			print("[Test] proto: no ", id)
+			continue
+		var b := (Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, pitch)).scaled(Vector3.ONE * sc)
+		var box: AABB = inf["aabb"]
+		var low := INF
+		for i in 7:
+			for j in 5:
+				var lp := Vector3(lerpf(box.position.x, box.end.x, i / 6.0), 0.0, lerpf(box.position.z, box.end.z, j / 4.0)) * 0.85
+				var wp := b * lp
+				low = minf(low, Seabed.ground_y(x + wp.x, z + wp.z) - wp.y)
+		var xf := Transform3D(b, Vector3(x, low - 0.15 * sc, z))
+		var wbox := xf * box
+		WorldDecor.clear_flora(wbox)
+		_hide_rocks_in(wbox)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = inf["mesh"]
+		mm.instance_count = 1
+		mm.set_instance_transform(0, xf)
+		mm.set_instance_custom_data(0, Seabed.skirt_data({"xf": xf, "s": sc, "foot": float(inf["foot"]) * sc}))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Proto_" + id
+		mmi.multimesh = mm
+		add_child(mmi)
+		var body := StaticBody3D.new()
+		body.collision_mask = 0
+		body.transform = xf
+		var cs := CollisionShape3D.new()
+		cs.shape = inf["shape"]
+		body.add_child(cs)
+		add_child(body)
+		print("[Test] proto %s at %s, size %s, xf %s" % [id, xf.origin, wbox.size, xf])
+
+
+func _hide_rocks_in(box: AABB) -> void:
+	var inner := box.grow(-0.4)
+	for n in find_children("Rocks_*", "MultiMeshInstance3D", true, false):
+		var mm := (n as MultiMeshInstance3D).multimesh
+		for i in mm.instance_count:
+			var t := mm.get_instance_transform(i)
+			if inner.has_point(t.origin):
+				mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), t.origin))
+	for n in find_children("*", "StaticBody3D", true, false):
+		var body := n as StaticBody3D
+		if body.get_child_count() == 1 and body.get_child(0) is CollisionShape3D 				and (body.get_child(0) as CollisionShape3D).shape is ConcavePolygonShape3D 				and inner.has_point(body.global_position):
+			body.queue_free()
 
 
 func _check_test_exit() -> void:

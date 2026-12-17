@@ -382,6 +382,10 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--near=malla` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño |
 | `--gputime` | imprime `[Perf] gpu=… cpu=…` (media de 120 fotogramas antes de `--frames`): mide el coste real de la GPU |
 | `--spin=grados_s --drift=m_s --shots=F1,F2,...` | gira la vista y desliza la cámara (con `--hover`) y guarda `<shot>_F.png` en esos fotogramas: comprobar que nada parpadea ni desaparece al moverse (rayos de sol, LOD) |
+| `--exact` | con `--pos`, respeta la y exacta (no la eleva sobre el terreno): cuevas, túneles |
+| `--trace=N` | imprime `[Test] frame F pos (x, y, z)` cada N fotogramas: con `--swim`, comprobar que el buzo cruza una cueva sin chocar con muros invisibles (o que una pared sí lo para) |
+| `--flora=PÁGINA` | galería de toda la flora del fondo y de los recursos, 5 modelos por página con su id, material y tamaño natural; la página 0 imprime `[Flora] id triángulos tamaño` |
+| `--proto=id@x,z,yaw[,pitch[,escala]];...` | coloca formaciones de `assets/reef/rocks/` que aún no están en el mundo, con su colisión, apoyadas en el punto más bajo del suelo y quitando la flora y las rocas que tapan: probar bocetos en su sitio antes de añadirlos |
 | `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
 Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
@@ -392,6 +396,9 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   puebla los chunks alrededor como el juego y comprueba cada planta: la base
   debe tocar la superficie de la que crece (no flotar) y su cuerpo no debe
   empezar dentro de una roca. Imprime ms por chunk y fallos por familia.
+  Además informa (sin fallar) de los cuerpos anchos que atraviesan una roca
+  por un lado (`side_hits`) y de las plantas montadas unas sobre otras
+  (`overlaps`).
 - `python tools/texture_imports.py`: importa comprimidos (VRAM) y con mipmaps
   los mapas horneados de rocas y flora (normales en modo normal-map/RGTC) y
   borra la copia importada vieja; después `godot --headless --path . --import`.
