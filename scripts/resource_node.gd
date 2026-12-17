@@ -7,7 +7,7 @@ const NAMES := {
 	"copper": "Sulfuro de Cobre",
 	"quartz": "Cristal de Cuarzo",
 	"sea_lettuce": "Alga Comestible (Ulva)",
-	"edible_clam": "Ostra Marina Comestible",
+	"edible_clam": "Ostra Perlera",
 }
 
 var kind := "titanium"

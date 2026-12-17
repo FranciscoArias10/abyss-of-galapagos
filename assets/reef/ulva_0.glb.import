@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c7wbb6h877qtx"
-path="res://.godot/imported/giant_clam_1.glb-a4368b5faee6cf57ff0aaff4d59f7278.scn"
+uid="uid://d0r1lh5ebl512"
+path="res://.godot/imported/ulva_0.glb-5611897ed3dcbbeffc0959d135b85644.scn"
 
 [deps]
 
-source_file="res://assets/reef/giant_clam_1.glb"
-dest_files=["res://.godot/imported/giant_clam_1.glb-a4368b5faee6cf57ff0aaff4d59f7278.scn"]
+source_file="res://assets/reef/ulva_0.glb"
+dest_files=["res://.godot/imported/ulva_0.glb-5611897ed3dcbbeffc0959d135b85644.scn"]
 
 [params]
 

@@ -184,7 +184,8 @@ Fuentes principales:
 | ✅ | Coral copa naranja | *Tubastraea coccinea* | rosetas con centro cálido dorado en arrecifes someros (`anemone_sun`) |
 | ✅ | Anémonas (ficción: brillo bioluminiscente) | *Antiparactis*, *Bunodactis* spp. | |
 | ✅ | Esponjas tubulares / barril | varias | racimos porosos grumosos en grietas de roca (`sponge`) |
-| ✅ | Bivalvos / almejas de arrecife (estilizado) | *Spondylus* / almeja gigante acanalada | valvas calcáreas acanaladas con manto azul iridiscente (`giant_clam`) |
+| ✅ | Ostra espinosa | *Spondylus limbatus* | cementada a paredes y bajo cornisas: valva inferior fija a la roca, la superior con costillas y espinas planas, labios del manto naranjas con filas de ojillos; roja o morada y cubierta de costras (`spondylus`) |
+| ✅ | Ostra perlera del Pacífico (recurso comestible) | *Pinctada mazatlanica* | concha plana y redonda con alas junto a la bisagra, oscura y escamosa por fuera, de nácar por dentro; se ve abierta (`pearl_oyster`) |
 
 ## 7. Algas y fondo
 

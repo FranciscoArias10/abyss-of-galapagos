@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bdewyrvpcdtib"
-path.s3tc="res://.godot/imported/clam_normal.png-b22c11a47860c0f074c6d2ca54eefd46.s3tc.ctex"
+uid="uid://e1p8bb0ti82w"
+path.s3tc="res://.godot/imported/pearl_oyster_normal.png-4c4a4902cc6c405b760f5df97178ae82.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/reef/clam_normal.png"
-dest_files=["res://.godot/imported/clam_normal.png-b22c11a47860c0f074c6d2ca54eefd46.s3tc.ctex"]
+source_file="res://assets/textures/reef/pearl_oyster_normal.png"
+dest_files=["res://.godot/imported/pearl_oyster_normal.png-4c4a4902cc6c405b760f5df97178ae82.s3tc.ctex"]
 
 [params]
 

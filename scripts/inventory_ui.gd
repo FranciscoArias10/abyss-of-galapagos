@@ -26,7 +26,7 @@ const TABS := [
 
 const ITEM_NAMES := {
 	"flashlight": "Linterna", "mask": "Máscara", "suit": "Traje",
-	"sea_lettuce": "Alga comestible", "edible_clam": "Ostra marina",
+	"sea_lettuce": "Alga comestible", "edible_clam": "Ostra perlera",
 	"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo",
 }
 

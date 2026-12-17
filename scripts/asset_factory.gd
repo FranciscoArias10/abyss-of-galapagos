@@ -1071,22 +1071,38 @@ static func ore_mesh(kind: String, seed: int) -> ArrayMesh:
 			parts.append([rock_mesh(seed, 0.6, 0.5, 0.3), Transform3D(), shared("basalt")])
 			parts.append([crystal_cluster(seed, shared("quartz"), 0.9), xf(Vector3(0, 0.1, 0)), shared("quartz")])
 		"sea_lettuce":
-			var leaf_m := mat(Color(0.24, 0.72, 0.28), 0.45, 0.0, Color(0.10, 0.35, 0.12), 0.25)
-			var stem_m := mat(Color(0.14, 0.44, 0.16), 0.65, 0.0)
-			parts.append([rock_mesh(seed, 0.42, 0.4, 0.25), Transform3D(), shared("basalt")])
-			for i in 7:
-				var a := i * TAU / 7.0 + rng.randf_range(-0.2, 0.2)
-				var tilt := rng.randf_range(0.32, 0.72)
-				var b := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, tilt)
-				parts.append([box(Vector3(0.26, 0.62, 0.035)), Transform3D(b, Vector3(cos(a) * 0.14, 0.30, sin(a) * 0.14)), leaf_m])
-			parts.append([sphere(0.16, 8, 5), xf(Vector3(0, 0.12, 0)), stem_m])
+			# sea lettuce sheets modelled in make_reef.py (ulva_0) on a basalt pebble
+			var pebble := rock_mesh(seed, 0.3, 0.5, 0.3)
+			parts.append([pebble, Transform3D(), shared("basalt")])
+			var ulva := reef_mesh("ulva_0")
+			if ulva:
+				parts.append([ulva, xf(Vector3(0, pebble.get_aabb().end.y - 0.05, 0), Vector3(0, rng.randf() * TAU, 0), Vector3.ONE * 1.2), food_material("ulva")])
 		"edible_clam":
-			var shell_m := mat(Color(0.76, 0.70, 0.60), 0.62, 0.05)
-			var meat_m := mat(Color(0.92, 0.56, 0.36), 0.35, 0.0, Color(0.55, 0.26, 0.12), 0.22)
-			parts.append([sphere(0.42, 12, 7), xf(Vector3(0, 0.14, 0), Vector3(0.08, 0, 0), Vector3(1.15, 0.42, 0.95)), shell_m])
-			parts.append([sphere(0.40, 12, 7), xf(Vector3(0, 0.36, -0.06), Vector3(-0.32, 0, 0), Vector3(1.12, 0.36, 0.92)), shell_m])
-			parts.append([sphere(0.26, 10, 6), xf(Vector3(0, 0.24, 0.08), Vector3.ZERO, Vector3(1.05, 0.42, 0.85)), meat_m])
-	return merge(parts)
+			# pearl oyster modelled in make_reef.py (pearl_oyster_0), a little open
+			var oyster := reef_mesh("pearl_oyster_0")
+			if oyster:
+				parts.append([oyster, xf(Vector3.ZERO, Vector3(0, rng.randf() * TAU, 0), Vector3.ONE * 1.2), food_material("pearl_oyster")])
+	var out := merge(parts)
+	out.resource_name = "ore_" + kind   # --near=ore_<kind> finds it
+	return out
+
+
+## Materials of the food resources modelled in make_reef.py: the flora shader
+## (sway, caustics, the nacre's faint glint) without its surface ceiling, so
+## the inventory and encyclopedia previews, which sit above y = 0, keep their
+## shape.
+static func food_material(id: String) -> Material:
+	var key := "foodmat:" + id
+	if _cache.has(key):
+		return _cache[key]
+	var m: ShaderMaterial
+	if id == "pearl_oyster":
+		m = reef_material("pearl_oyster", Color(1, 1, 1), Color(0.96, 0.98, 1.0), 0.0, 0.0, 0.5, 0.02, 1.0, 1.0, Color(0.80, 0.92, 1.0), 0.45, false, 0.45, true)
+	else:
+		m = reef_material("ulva", Color(0.30, 0.60, 0.24), Color(0.37, 0.66, 0.26), 0.45, 1.1, 0.55, 0.55, 0.8, 1.0)
+	m.set_shader_parameter("water_ceiling", 1.0e6)
+	_cache[key] = m
+	return m
 
 
 ## Diver gear modelled in Blender (tools/blender/make_gear.py ->

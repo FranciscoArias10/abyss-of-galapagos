@@ -28,7 +28,7 @@ const SWIM_MIN_PITCH := -1.48 # full downward pitch while diving underwater
 const SUIT_REPAIR_COST := {"titanium": 1, "copper": 1}
 const FOOD_ITEMS := {
 	"sea_lettuce": {"name": "Alga Comestible (Ulva)", "hunger": 28.0, "health": 18.0, "desc": "Lechuga de mar verde recolectada del arrecife. Restaura +28 hambre y +18 salud."},
-	"edible_clam": {"name": "Ostra Marina Comestible", "hunger": 42.0, "health": 32.0, "desc": "Molusco marino nutritivo (especie abundante no amenazada). Restaura +42 hambre y +32 salud."},
+	"edible_clam": {"name": "Ostra Perlera", "hunger": 42.0, "health": 32.0, "desc": "Ostra perlera del Pacífico (Pinctada mazatlanica), con nácar por dentro. Restaura +42 hambre y +32 salud."},
 }
 const FLASHLIGHT_TIERS := [
 	{
@@ -892,7 +892,7 @@ func _interact() -> void:
 			body.one_shot("pick_up", 0.7, 4.2, 1.7)
 		var names := {
 			"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo",
-			"sea_lettuce": "Alga Comestible", "edible_clam": "Ostra Comestible",
+			"sea_lettuce": "Alga Comestible", "edible_clam": "Ostra Perlera",
 		}
 		for k in inventory:
 			var got := int(inventory[k]) - int(before.get(k, 0))

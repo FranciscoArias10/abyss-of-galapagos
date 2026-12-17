@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bnk62eo01hy5q"
-path.s3tc="res://.godot/imported/clam_rough_ao.png-c42da4aa08b8c74ddf17c54917a07f3d.s3tc.ctex"
+uid="uid://bjon86kks6gat"
+path.s3tc="res://.godot/imported/ulva_normal.png-ebb9eb5a0cb950e251360e019ba32a04.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/reef/clam_rough_ao.png"
-dest_files=["res://.godot/imported/clam_rough_ao.png-c42da4aa08b8c74ddf17c54917a07f3d.s3tc.ctex"]
+source_file="res://assets/textures/reef/ulva_normal.png"
+dest_files=["res://.godot/imported/ulva_normal.png-ebb9eb5a0cb950e251360e019ba32a04.s3tc.ctex"]
 
 [params]
 
@@ -22,7 +22,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=2
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

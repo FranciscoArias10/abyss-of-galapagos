@@ -18,13 +18,13 @@ const ENTRIES := [
 	},
 	{
 		"id": "edible_clam",
-		"name": "Ostra Marina de Arrecife",
-		"sci": "Ostrea conchaphila",
+		"name": "Ostra Perlera del Pacífico",
+		"sci": "Pinctada mazatlanica",
 		"status": "edible",
 		"badge": "COMESTIBLE",
 		"edible_text": "Sí — Molusco nutritivo abundante (+42 hambre, +32 salud).",
-		"depth": "2 – 30 m (Fondo arenoso y grietas)",
-		"desc": "Bivalvo marino común en aguas cálidas y someras del archipiélago. Aporta proteínas rápidas para curar heridas y combatir el hambre.",
+		"depth": "1 – 30 m (Rocas, grietas y cascajo)",
+		"desc": "Concha plana y redonda con dos alas junto a la bisagra, escamosa y oscura por fuera y de nácar iridiscente por dentro. Vive sujeta a las rocas. Aporta proteínas rápidas para curar heridas y combatir el hambre. En la reserva real su extracción está regulada.",
 		"mesh_kind": "edible_clam",
 	},
 	{

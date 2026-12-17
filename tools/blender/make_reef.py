@@ -2,7 +2,8 @@
 # sponges, anemones, seagrass and kelp clumps with baked PBR textures.
 #
 # Run headless with Blender 5.3:
-#   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/make_reef.py
+#   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/make_reef.py [-- spondylus pearl_oyster ...]
+#   (with names after --, only those models and their own texture sets)
 #
 # Outputs:
 #   assets/textures/reef/<kind>_{albedo,normal,rough_ao}.png   (512x512 seamless PBR maps)
@@ -495,35 +496,110 @@ def generate_textures():
     rough_pv = 0.62 + 0.26 * (1.0 - lobe_pv) - 0.08 * micro_polyp
     save_pbr_set("coral_pavona", alb_pv, h_pv, rough_pv, ao_pv, nrm_strength=9.5)
 
-    # 10. GIANT CLAM (UV.y < 0.5 = chalky ribbed calcareous shell, UV.y >= 0.5 = spotted cobalt/teal mantle)
-    nc1 = tile_fbm(R, 10, 4, seed=1009)
-    nc2 = tile_fbm(R, 26, 3, seed=1013)
-    f1c, edge_c = tile_worley(R, 28, seed=1019)
-    # Shell half (v < 0.5): concentric growth ridges + subtle calcified mottling
-    growth = np.sin((v * 38.0 + nc1 * 1.4) * math.tau) * 0.5 + 0.5
-    h_shell = 0.48 * growth + 0.32 * nc1 + 0.20 * nc2
-    alb_shell = np.array([0.86, 0.83, 0.76])[None, None, :] * (0.84 + 0.24 * growth[..., None]) * (0.90 + 0.18 * nc2[..., None])
-    rough_shell = 0.78 + 0.16 * (1.0 - growth)
-    ao_shell = 0.58 + 0.42 * growth
-    # Mantle half (v >= 0.5): deep velvety electric cobalt-blue with bright turquoise iridescent spots
-    spot = np.clip(1.0 - f1c * 1.55, 0.0, 1.0)
-    vein_m = np.clip(1.0 - edge_c * 3.0, 0.0, 1.0)
-    h_mantle = 0.45 * spot + 0.35 * nc1 + 0.20 * vein_m
-    c_mbase = np.array([0.07, 0.22, 0.64])
-    c_mspot = np.array([0.16, 0.76, 0.94])
-    c_mring = np.array([0.04, 0.10, 0.34])
-    alb_mantle = c_mbase[None, None, :] * (1.0 - spot[..., None]) + c_mspot[None, None, :] * spot[..., None]
-    alb_mantle = alb_mantle * (1.0 - vein_m[..., None] * 0.45) + c_mring[None, None, :] * (vein_m[..., None] * 0.45)
-    rough_mantle = 0.26 + 0.22 * (1.0 - spot)
-    ao_mantle = 0.55 + 0.45 * spot
 
-    is_mantle = np.clip((v - 0.48) / 0.04, 0.0, 1.0)
-    h_clam = h_shell * (1.0 - is_mantle) + h_mantle * is_mantle
-    alb_clam = alb_shell * (1.0 - is_mantle[..., None]) + alb_mantle * is_mantle[..., None]
-    rough_clam = rough_shell * (1.0 - is_mantle) + rough_mantle * is_mantle
-    ao_clam = ao_shell * (1.0 - is_mantle) + ao_mantle * is_mantle
-    em_clam = is_mantle * (0.25 + 0.75 * spot)
-    save_pbr_set("clam", alb_clam, h_clam, rough_clam, ao_clam, nrm_strength=8.5, em_mask=em_clam)
+# ------------------------------------------------------------------------------
+# Texture sets of the shells and the sea lettuce. Rows of the arrays are the
+# Godot UV.v (the glTF export flips Blender's V); the models pick their rows.
+# ------------------------------------------------------------------------------
+def _uv_grid(res):
+    y, x = np.mgrid[0:res, 0:res]
+    return x / float(res), y / float(res)
+
+
+def _bands(v, masks_values):
+    """Picks per texture row: [(v0, v1, array), ...] -> one array."""
+    out = np.zeros_like(v)
+    for v0, v1, arr in masks_values:
+        out = np.where((v >= v0) & (v < v1), arr, out)
+    return out
+
+
+def generate_spondylus_texture():
+    """Thorny oyster atlas (grey: the vertex colours carry the hue).
+    v < 0.44 outer shell (u around, v umbo -> margin): concentric growth
+    lamellae and fine radial threads; 0.44..0.5 smooth porcelain (inside,
+    margin, spines); v >= 0.5 mantle (u along the gape, v across it): fringed
+    lips at 0.65 and 0.85 with a row of tiny eyes on each outer edge (the
+    blue channel of rough_ao marks the eyes for a faint glint)."""
+    R = TEX_RES
+    u, v = _uv_grid(R)
+    n1 = tile_fbm(R, 8, 4, seed=1201)
+    n2 = tile_fbm(R, 32, 3, seed=1207)
+    growth = np.power(np.sin((v * 34.0 + n1 * 3.0 + n2 * 0.6) * math.tau) * 0.5 + 0.5, 3.0) * (0.45 + 0.55 * n1)
+    f_lump, _e = tile_worley(R, 18, seed=1219)
+    lump = np.clip(1.0 - f_lump, 0.0, 1.0)
+    threads = np.sin((u * 48.0 + n1 * 0.6) * math.tau) * 0.5 + 0.5
+    f1, _edge = tile_worley(R, 40, seed=1213)
+    tent = np.sin((u * 64.0 + n1 * 0.8) * math.tau) * 0.5 + 0.5
+    lip = np.exp(-((v - 0.65) / 0.06) ** 2) + np.exp(-((v - 0.85) / 0.06) ** 2)
+    papil = np.clip(1.0 - f1 * 1.8, 0.0, 1.0)
+    eyes = np.zeros_like(u)
+    cell_u = (u * 22.0) % 1.0 - 0.5
+    for vc in (0.61, 0.89):
+        d = np.sqrt((cell_u / 0.16) ** 2 + ((v - vc) / 0.011) ** 2)
+        eyes += np.power(np.clip(1.0 - d, 0.0, 1.0), 1.5)
+    h = _bands(v, [(0.0, 0.44, 0.30 * growth + 0.15 * threads + 0.30 * n2 + 0.35 * lump),
+                   (0.44, 0.5, 0.5 + 0.08 * n2),
+                   (0.5, 1.01, 0.35 * tent * lip + 0.35 * papil + 0.30 * n2 + 0.3 * eyes)])
+    g = _bands(v, [(0.0, 0.44, 0.74 + 0.10 * growth + 0.22 * (n2 - 0.5) + 0.10 * lump),
+                   (0.44, 0.5, 0.96 + 0.04 * (n2 - 0.5)),
+                   (0.5, 1.01, 0.78 + 0.18 * tent * lip + 0.08 * papil + 0.25 * eyes)])
+    rough = _bands(v, [(0.0, 0.44, 0.78 - 0.18 * growth), (0.44, 0.5, 0.34 + 0.06 * n2),
+                       (0.5, 1.01, 0.36 + 0.12 * (1.0 - tent))])
+    ao = _bands(v, [(0.0, 0.44, 0.70 + 0.30 * growth), (0.44, 0.5, np.ones_like(u)),
+                    (0.5, 1.01, 0.62 + 0.38 * np.clip(lip, 0.0, 1.0))])
+    em = np.clip(eyes, 0.0, 1.0) * (v >= 0.5)
+    save_pbr_set("spondylus", np.stack([g, g, g], axis=-1), h, rough, ao, nrm_strength=6.0, em_mask=em)
+
+
+def generate_pearl_oyster_texture():
+    """Pearl oyster atlas, coloured. v < 0.5 outside (u around, v umbo ->
+    margin): dark olive-brown with pale radial rays and flaky concentric
+    lamellae. v >= 0.5 inside: nacre (silver with pink, green and blue sheen)
+    up to 0.90, then the dark non-nacreous margin. Blue of rough_ao = nacre."""
+    R = TEX_RES
+    u, v = _uv_grid(R)
+    n1 = tile_fbm(R, 6, 4, seed=1301)
+    n2 = tile_fbm(R, 24, 3, seed=1307)
+    n3 = tile_fbm(R, 4, 3, seed=1311)
+    ray = np.clip(((np.sin((u * 10.0 + n1 * 0.9) * math.tau) * 0.5 + 0.5) - 0.55) * 3.0, 0.0, 1.0) * (0.55 + 0.45 * n2)
+    lam = (v * 22.0 + n1 * 0.8 + n2 * 0.25) % 1.0
+    lam_edge = np.power(lam, 6.0)
+    dark, olive, pale = np.array([0.20, 0.16, 0.11]), np.array([0.27, 0.23, 0.15]), np.array([0.44, 0.38, 0.28])
+    alb_o = dark * (1.0 - n2[..., None]) + olive * n2[..., None]
+    alb_o = alb_o * (1.0 - ray[..., None] * 0.45) + pale * (ray[..., None] * 0.45)
+    alb_o = alb_o * (0.8 + 0.35 * lam_edge)[..., None]
+    hue = (n3 * 3.0 + n1 * 1.5 + v * 2.0) * math.tau
+    w1, w2, w3 = (np.sin(hue) * 0.5 + 0.5), (np.sin(hue + 2.1) * 0.5 + 0.5), (np.sin(hue + 4.2) * 0.5 + 0.5)
+    irid = (np.array([0.96, 0.80, 0.88]) * w1[..., None] + np.array([0.76, 0.94, 0.86]) * w2[..., None]
+            + np.array([0.78, 0.86, 0.99]) * w3[..., None]) / (w1 + w2 + w3)[..., None]
+    rings = np.sin((v * 60.0 + n1) * math.tau) * 0.5 + 0.5
+    alb_n = (np.array([0.90, 0.91, 0.93]) * 0.45 + irid * 0.55) * (0.94 + 0.06 * rings)[..., None]
+    border = np.clip((v - 0.90) / 0.04, 0.0, 1.0)
+    alb_n = alb_n * (1.0 - border[..., None]) + np.array([0.10, 0.11, 0.08]) * border[..., None]
+    inside = (v >= 0.5)
+    alb = np.where(inside[..., None], alb_n, alb_o)
+    h = np.where(inside, 0.5 + 0.06 * rings + 0.04 * n2 + 0.2 * border * n2, 0.55 * lam + 0.25 * ray + 0.20 * n2)
+    rough = np.where(inside, 0.14 + 0.06 * n2 + 0.45 * border, 0.80 - 0.10 * lam_edge)
+    ao = np.where(inside, np.ones_like(u), 0.65 + 0.35 * lam)
+    em = np.where(inside, (0.55 + 0.45 * w1 * w2) * (1.0 - border), 0.0)
+    save_pbr_set("pearl_oyster", alb, h, rough, ao, nrm_strength=5.0, em_mask=em)
+
+
+def generate_ulva_texture():
+    """Sea lettuce sheet: soft mottling, lighter thin patches and fine
+    wrinkles, pale so the material tint sets the green."""
+    R = TEX_RES
+    u, v = _uv_grid(R)
+    n1 = tile_fbm(R, 6, 4, seed=1401)
+    n2 = tile_fbm(R, 20, 3, seed=1409)
+    _f1, edge = tile_worley(R, 30, seed=1413)
+    wrinkle = np.sin((u * 9.0 + v * 3.0 + n1 * 2.5) * math.tau) * 0.5 + 0.5
+    thin = np.clip((n1 - 0.58) * 4.0, 0.0, 1.0)
+    cells = np.clip(edge * 4.0, 0.0, 1.0)
+    g = 0.78 + 0.14 * n2 + 0.16 * thin - 0.06 * (1.0 - cells)
+    save_pbr_set("ulva", np.stack([g * 0.94, g, g * 0.86], axis=-1), 0.4 * wrinkle + 0.3 * n2 + 0.3 * cells,
+                 0.50 + 0.12 * n2, 0.85 + 0.15 * cells, nrm_strength=3.0)
 
 
 # ==============================================================================
@@ -1227,88 +1303,336 @@ def build_honeycomb_coral(variant):
 
 
 # ------------------------------------------------------------------------------
-# 10. GIANT FLUTED REEF CLAM (Tridacna-style scalloped valves + electric cobalt mantle!)
+# 10. SHELLS AND SHEETS: thorny oyster (decor), pearl oyster and sea lettuce
+#     (the two food resources). Colours live in the vertex colours; the maps
+#     add growth lines, porcelain, mantle and nacre detail.
 # ------------------------------------------------------------------------------
-def build_giant_clam(variant):
-    rng = np.random.default_rng(10000 + variant * 53)
-    ob, me, bm, uv1, uv2, col = make_mesh_object(f"giant_clam_{variant}")
+def _smooth(e0, e1, x):
+    t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
+    return t * t * (3.0 - 2.0 * t)
 
-    # Two mirrored deeply fluted calcareous shell valves (UV.y in 0.04..0.44 -> shell half)
-    n_u = 28    # along shell length (hinge arc)
-    n_v = 12    # from hinge bottom up to wavy fluted lip & slight inner turn
-    gape = 0.24 if variant == 0 else 0.30
-    length = 0.95 if variant == 0 else 1.12
-    height = 0.78 if variant == 0 else 0.88
 
-    for side in (-1.0, 1.0):
-        rings = []
-        for iv in range(n_v + 1):
-            t = iv / float(n_v)   # 0 = hinge base, 0.85 = scalloped lip, 1.0 = tucked inner shell rim
-            ring = []
-            for iu in range(n_u + 1):
-                s = iu / float(n_u)   # 0..1 along shell length
-                u_sym = (s - 0.5) * 2.0   # -1..1
-                arch = math.sqrt(max(0.02, 1.0 - u_sym * u_sym * 0.88))
-                # 6 bold radial Tridacna flutes fanning outward from the hinge
-                flute_ang = u_sym * 5.5 * math.pi + (0.0 if side > 0 else 0.35)
-                flute = math.sin(flute_ang)
-                flute_amp = (0.11 * (t ** 1.15)) * (0.55 + 0.45 * arch)
+def _mix(a, b, t):
+    return tuple(a[i] * (1.0 - t) + b[i] * t for i in range(len(a)))
 
-                if t <= 0.85:
-                    tr = t / 0.85
-                    x = u_sym * length * 0.5 * (0.38 + 0.62 * (tr ** 0.72))
-                    z = (tr * height * arch) - 0.06
-                    # outward belly + parted lip + bold radial flutes
-                    y = side * (0.04 + math.sin(tr * math.pi * 0.78) * 0.34 + tr * gape * 0.55 + flute * flute_amp)
-                    # wavy interlocking sinusoidal lip height
-                    z += flute * 0.045 * (tr ** 1.8)
-                    sh = 0.58 + 0.40 * tr + 0.08 * flute
-                else:
-                    # rolled thick calcareous shell lip turning slightly inward
-                    ti = (t - 0.85) / 0.15
-                    x = u_sym * length * 0.5
-                    z = (height * arch - 0.06) + flute * 0.045 - ti * 0.08
-                    y = side * (0.34 * math.sin(math.pi * 0.78) + gape * 0.55 + flute * flute_amp - ti * 0.09)
-                    sh = 0.92 - 0.20 * ti
 
-                pos = Vector((x, y, z))
-                u1 = s * 1.4
-                # Blender V=0.56..0.96 -> glTF V=0.04..0.44 -> TOP half of clam_albedo.png (calcareous shell!)
-                v1 = 0.56 + min(t, 0.95) * 0.40
-                ring.append((pos, (u1, v1), (0.0, t), (min(1.0, sh), min(1.0, sh * 0.98), min(1.0, sh * 0.95), 0.0)))
-            rings.append(ring)
-        if side < 0:
-            rings = [list(reversed(r)) for r in rings]
-        add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
+def _vnoise3(p, seed):
+    """Smooth 3D value noise in 0..1, for vertex colour patches."""
+    ix, iy, iz = math.floor(p.x), math.floor(p.y), math.floor(p.z)
+    fx, fy, fz = p.x - ix, p.y - iy, p.z - iz
+    ux, uy, uz = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy), fz * fz * (3 - 2 * fz)
 
-    # Sculpted fleshy folded cobalt-blue mantle pillow nestled inside the gape (UV.y in 0.56..0.96 -> mantle!)
-    n_mu = 24
-    n_mv = 10
-    m_rings = []
-    for iv in range(n_mv + 1):
-        tv = (iv / float(n_mv)) * 2.0 - 1.0   # -1 (left shell inner wall) .. +1 (right shell inner wall)
+    def h(a, b, c):
+        n = (a * 374761393 + b * 668265263 + c * 1274126177 + seed * 1442695041) & 0xFFFFFFFF
+        n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+        return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+    def lerp(a, b, t):
+        return a + (b - a) * t
+
+    x00 = lerp(h(ix, iy, iz), h(ix + 1, iy, iz), ux)
+    x10 = lerp(h(ix, iy + 1, iz), h(ix + 1, iy + 1, iz), ux)
+    x01 = lerp(h(ix, iy, iz + 1), h(ix + 1, iy, iz + 1), ux)
+    x11 = lerp(h(ix, iy + 1, iz + 1), h(ix + 1, iy + 1, iz + 1), ux)
+    return lerp(lerp(x00, x10, uy), lerp(x01, x11, uy), uz)
+
+
+def _uv(u, tex_v):
+    """Texture row (numpy row / Godot UV.v) -> Blender UV (glTF flips V)."""
+    return (u, 1.0 - tex_v)
+
+
+def add_fan(bm, uv1, uv2, col, centre, ring):
+    """Closes an open ring (first and last points at the same place) with a
+    fan to one centre point; points as in add_quad_ring_strip."""
+    vc = bm.verts.new(centre[0])
+    vr = [bm.verts.new(p[0]) for p in ring]
+    for s in range(len(ring) - 1):
+        try:
+            f = bm.faces.new((vc, vr[s], vr[s + 1]))
+        except ValueError:
+            continue
+        for loop, d in zip(f.loops, (centre, ring[s], ring[s + 1])):
+            loop[uv1].uv = d[1]
+            loop[uv2].uv = d[2]
+            loop[col] = srgb_to_linear(d[3])
+
+
+def add_spine(bm, uv1, uv2, col, base, direction, broad, length, r0, c0, c1, curl=0.2, segs=2, flat=0.5):
+    """Short tapered capped spine, three-sided and flattened so its broad side
+    lies along `broad`; it curls towards direction x broad. Porcelain UV row."""
+    d = direction.normalized()
+    side = (broad - d * broad.dot(d)).normalized()
+    upv = d.cross(side).normalized()
+    pts = [base + d * (length * k / segs) + upv * (curl * length * (k / segs) ** 2) for k in range(segs + 1)]
+    rings = []
+    for k, p in enumerate(pts):
+        t = k / segs
+        r = r0 * (1.0 - 0.88 * t)
+        c = _mix(c0, c1, t)
         ring = []
-        for iu in range(n_mu + 1):
-            s = iu / float(n_mu)
-            u_sym = (s - 0.5) * 2.0
-            arch = math.sqrt(max(0.02, 1.0 - u_sym * u_sym * 0.92))
-            flute_ang = u_sym * 5.5 * math.pi
-            x = u_sym * length * 0.44
-            # ruffled fleshy mantle waves overflowing slightly along the gape
-            y = tv * (gape * 0.68 + 0.07 * math.sin(flute_ang)) * (0.35 + 0.65 * arch)
-            # sunken central siphon groove + plump raised ruffled mantle lips
-            lip_swell = math.sin((1.0 - abs(tv)) * math.pi) * 0.10 + 0.04 * math.cos(flute_ang * 1.5)
-            siphon_dip = math.exp(-tv * tv * 18.0) * 0.09
-            z = height * 0.72 * arch + lip_swell - siphon_dip - 0.04
-            sh = 0.78 + 0.22 * (1.0 - abs(tv))
-            # gentle bioluminescent / iridescent sheen mask in alpha
-            em = 0.45 + 0.45 * max(0.0, 1.0 - abs(tv) * 1.1)
-            pos = Vector((x, y, z))
-            # Blender V=0.04..0.44 -> glTF V=0.56..0.96 -> BOTTOM half of clam_albedo.png (electric blue mantle!)
-            ring.append((pos, (s * 1.8, 0.04 + (iv / float(n_mv)) * 0.40), (0.04, 0.8), (sh, sh, sh, em)))
-        m_rings.append(ring)
-    add_quad_ring_strip(bm, uv1, uv2, col, m_rings, wrap=False)
-    finish_and_export(ob, me, bm, f"giant_clam_{variant}.glb")
+        for s in range(4):
+            ang = math.tau * s / 3.0
+            ring.append((p + side * (math.cos(ang) * r) + upv * (math.sin(ang) * r * flat), _uv(0.1 * s, 0.47), (0.0, t), c + (0.0,)))
+        rings.append(ring)
+    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
+    add_fan(bm, uv1, uv2, col, (pts[-1] + d * (r0 * 0.5), _uv(0.15, 0.47), (0.0, 1.0), c1 + (0.0,)), rings[-1])
+
+
+def _rot_x(v, pivot_y, pivot_z, ang):
+    """Rotates a point about the X axis through (y, z) = pivot (the hinge)."""
+    dy, dz = v.y - pivot_y, v.z - pivot_z
+    ca, sa = math.cos(ang), math.sin(ang)
+    return Vector((v.x, pivot_y + dy * ca - dz * sa, pivot_z + dy * sa + dz * ca))
+
+
+def build_spondylus(variant):
+    """Pacific thorny oyster (Spondylus limbatus) cemented to the rock: a deep
+    lower valve, a ribbed spiny upper valve lifted on its straight hinge, the
+    porcelain margin and the orange mantle lips with their rows of tiny eyes.
+    Variant 0 red-orange, 1 purple. Texture rows: shell 0.02..0.42 (umbo ->
+    margin), porcelain 0.47, mantle 0.55..0.95."""
+    rng = np.random.default_rng(12000 + variant * 71)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"spondylus_{variant}")
+    W, L = (0.27, 0.30) if variant == 0 else (0.25, 0.27)
+    a, b = W * 0.5, L * 0.5
+    z_rim = 0.046 if variant == 0 else 0.042
+    dome = 0.054 if variant == 0 else 0.048
+    gape = math.radians(16.0 if variant == 0 else 12.0)
+    ribs = 9 if variant == 0 else 11
+    hinge_y = -0.80 * b
+    N = 28
+    if variant == 0:
+        shell = ((0.70, 0.27, 0.18), (0.78, 0.40, 0.27))
+        margin = (0.60, 0.10, 0.22)
+        lip = (1.0, 0.48, 0.12)
+        tip = (0.97, 0.80, 0.66)
+    else:
+        shell = ((0.46, 0.20, 0.33), (0.56, 0.28, 0.42))
+        margin = (0.44, 0.08, 0.30)
+        lip = (0.98, 0.32, 0.13)
+        tip = (0.92, 0.80, 0.90)
+    lip_dark = _mix(lip, (0.45, 0.12, 0.06), 0.4)
+    slit = (0.18, 0.05, 0.04)
+    white = (0.97, 0.95, 0.91)
+    crust_a, crust_b = (0.40, 0.38, 0.27), (0.78, 0.60, 0.62)
+
+    ph1, ph2 = rng.uniform(0.0, math.tau, 2)
+
+    def outline(phi):
+        lump = 1.0 + 0.05 * math.sin(3.0 * phi + ph1) + 0.035 * math.sin(5.0 * phi + ph2)   # no two alike
+        x = a * math.cos(phi) * (1.0 + 0.10 * max(0.0, -math.sin(phi)) ** 6) * lump
+        y = (b * math.sin(phi) + 0.06 * b) * lump
+        return Vector((x, max(y, hinge_y), 0.0))
+
+    def ext_col(p, crust):
+        # living shell colour, with patches of olive turf and pink coralline
+        n = _vnoise3(p * 24.0, 11 + variant)
+        n2 = _vnoise3(p * 57.0, 23 + variant)
+        c = _mix(shell[0], shell[1], n2)
+        return _mix(c, _mix(crust_a, crust_b, n2), _smooth(0.50 - crust, 0.74 - crust, n) * 0.9)
+
+    def hinge(p):
+        return _rot_x(p, hinge_y, z_rim, gape)
+
+    phis = [-math.pi * 0.5 + math.tau * i / N for i in range(N + 1)]
+    us = [3.0 * i / N for i in range(N + 1)]
+
+    # lower (cemented) valve: a flange spread on the rock (2 cm into it), then
+    # its wall up to the rim, overgrown low down
+    C0 = Vector((0.0, -0.1 * b, 0.0))
+
+    def low(phi, s, z):
+        q = C0 + (outline(phi) - C0) * s
+        return Vector((q.x, q.y, z))
+
+    wall = []
+    for s, z, k in ((1.10, -0.02, 0.0), (1.05, z_rim * 0.35, 0.4), (1.0, z_rim, 1.0)):
+        wall.append([(low(phi, s, z), _uv(u, 0.30 + 0.12 * k), (0.0, k), ext_col(low(phi, s, z), 0.30 - 0.24 * k) + (0.0,))
+                     for phi, u in zip(phis, us)])
+    add_quad_ring_strip(bm, uv1, uv2, col, wall, wrap=False)
+    lo_in = [[(low(phi, 0.965, z_rim - 0.004), _uv(u * 0.3, 0.47), (0.0, 1.0), margin + (0.0,)) for phi, u in zip(phis, us)],
+             [(low(phi, 0.86, z_rim - 0.016), _uv(u * 0.3, 0.47), (0.0, 1.0), white + (0.0,)) for phi, u in zip(phis, us)]]
+    rim = [(pt[0], _uv(u * 0.3, 0.47), pt[2], margin + (0.0,)) for pt, u in zip(wall[-1], us)]
+    add_quad_ring_strip(bm, uv1, uv2, col, [rim, lo_in[0]], wrap=False)
+    add_quad_ring_strip(bm, uv1, uv2, col, lo_in, wrap=False)
+
+    # upper valve: ribbed dome from the umbo near the hinge, scalloped margin
+    U0 = Vector((0.0, hinge_y + 0.16 * b, 0.0))
+
+    def up_pt(phi, s, inset=1.0, dz=0.0, ribbed=True):
+        rib = max(0.0, math.cos(ribs * (phi + math.pi * 0.5))) ** 4
+        q = U0 + (outline(phi) - U0) * (s * inset * (1.0 + (0.05 * rib * s ** 3 if ribbed else 0.0)))
+        h = dome * (1.0 - s ** 2.2)
+        if ribbed:
+            h += 0.011 * max(0.0, math.cos(ribs * (phi + math.pi * 0.5))) ** 4 * s ** 0.8
+        return Vector((q.x, q.y, z_rim + h + dz))
+
+    dome_rings = []
+    for s in (1.0, 0.8, 0.6, 0.4, 0.2):
+        dome_rings.append([(hinge(up_pt(phi, s)), _uv(u, 0.02 + 0.40 * s), (0.0, s), ext_col(up_pt(phi, s), 0.18 * (1.0 - s)) + (0.0,))
+                           for phi, u in zip(phis, us)])
+    add_quad_ring_strip(bm, uv1, uv2, col, dome_rings, wrap=False)
+    umbo = up_pt(0.0, 0.0)
+    add_fan(bm, uv1, uv2, col, (hinge(umbo), _uv(1.5, 0.02), (0.0, 0.0), ext_col(umbo, 0.2) + (0.0,)), dome_rings[-1])
+    up_in = [[(hinge(up_pt(phi, 1.0, 0.965, -0.006, False)), _uv(u * 0.3, 0.47), (0.0, 1.0), margin + (0.0,)) for phi, u in zip(phis, us)],
+             [(hinge(up_pt(phi, 0.86, 1.0, -0.012, False)), _uv(u * 0.3, 0.47), (0.0, 1.0), white + (0.0,)) for phi, u in zip(phis, us)]]
+    rim = [(pt[0], _uv(u * 0.3, 0.47), pt[2], margin + (0.0,)) for pt, u in zip(dome_rings[0], us)]
+    add_quad_ring_strip(bm, uv1, uv2, col, [rim, up_in[0]], wrap=False)
+    add_quad_ring_strip(bm, uv1, uv2, col, up_in, wrap=False)
+
+    # mantle across the gape: two orange lips (fringed, eyed) around a dark slit
+    mantle = []
+    for k, bulge, tv, c in ((0.0, 0.0, 0.55, lip_dark), (0.16, 0.7, 0.65, lip), (0.34, -0.8, 0.72, slit),
+                            (0.66, -0.8, 0.78, slit), (0.84, 0.7, 0.85, lip), (1.0, 0.0, 0.95, lip_dark)):
+        ring = []
+        for i, (phi, u) in enumerate(zip(phis, us)):
+            A, B = lo_in[1][i][0], up_in[1][i][0]
+            out = outline(phi) - C0
+            out.z = 0.0
+            out.normalize()
+            ring.append((A.lerp(B, k) + out * (bulge * 0.22 * (B - A).length), _uv(u * 1.3, tv), (0.0, 0.5), c + (0.0,)))
+        mantle.append(ring)
+    add_quad_ring_strip(bm, uv1, uv2, col, mantle, wrap=False)
+
+    # flattened spines along the ribs of the upper valve, longer towards the margin
+    up_axis = Vector((0.0, 0.0, 1.0))
+    for m in range(ribs):
+        phi = -math.pi * 0.5 + math.tau * m / ribs
+        if math.sin(phi) < -0.55:
+            continue
+        radial = outline(phi) - U0
+        radial.z = 0.0
+        radial.normalize()
+        broad = up_axis.cross(radial).normalized()
+        for s in (0.62, 0.82, 0.97):
+            if rng.random() < 0.25:
+                continue
+            el = math.radians(36.0 - 24.0 * s)
+            d = radial * math.cos(el) + up_axis * math.sin(el)
+            ln = (0.012 + 0.032 * s ** 1.5) * rng.uniform(0.7, 1.25) * (1.0 if variant == 0 else 1.15)
+            base = up_pt(phi, s) - up_axis * 0.002
+            add_spine(bm, uv1, uv2, col, hinge(base), _rot_x(base + d, hinge_y, z_rim, gape) - hinge(base),
+                      _rot_x(base + broad, hinge_y, z_rim, gape) - hinge(base), ln, 0.006 + 0.006 * s,
+                      _mix(shell[0], shell[1], 0.6), tip, curl=0.35, flat=0.35)
+    # shorter spines jutting from the rim of the cemented valve
+    for m in range(ribs):
+        phi = -math.pi * 0.5 + math.tau * (m + 0.5) / ribs
+        if math.sin(phi) < -0.4 or rng.random() < 0.35:
+            continue
+        radial = outline(phi) - C0
+        radial.z = 0.0
+        radial.normalize()
+        add_spine(bm, uv1, uv2, col, low(phi, 0.985, z_rim * 0.62), radial - up_axis * 0.14, up_axis.cross(radial),
+                  rng.uniform(0.018, 0.03), 0.0045, ext_col(low(phi, 1.0, z_rim * 0.6), 0.1), tip, curl=-0.1)
+
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0004)
+    finish_and_export(ob, me, bm, f"spondylus_{variant}.glb")
+
+
+def build_pearl_oyster(variant):
+    """Pacific pearl oyster (Pinctada mazatlanica), the edible resource: two
+    flat round valves on a straight winged hinge, scaly dark-olive outside
+    with pale rays and flaky growth lines, lying a little open so the nacre
+    shows. Texture rows: outside 0.02..0.46 (umbo -> margin), inside
+    0.52..0.96 (nacre -> dark margin), margin edge 0.975."""
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"pearl_oyster_{variant}")
+    R = 0.20
+    hinge_y = -0.80 * R
+    z_rim = 0.03
+    dome = 0.042
+    gape = math.radians(30.0)   # wide open: the nacre must show from any side
+    N = 32
+
+    def outline(phi):
+        ear = max(0.0, -math.sin(phi)) ** 3
+        x = R * math.cos(phi) * (1.0 + (0.24 if math.cos(phi) > 0.0 else 0.12) * ear)
+        y = R * 1.04 * math.sin(phi) + 0.04 * R
+        rag = 1.0 + 0.025 * math.sin(phi * 23.0) * max(0.0, math.sin(phi) + 0.3)   # worn flaky edge
+        return Vector((x * rag, max(y * rag, hinge_y), 0.0))
+
+    def hinge(p):
+        return _rot_x(p, hinge_y, z_rim, gape)
+
+    def shade(s):
+        return (0.74 + 0.26 * s,) * 3 + (0.0,)
+
+    phis = [-math.pi * 0.5 + math.tau * i / N for i in range(N + 1)]
+    us = [2.0 * i / N for i in range(N + 1)]
+    U0 = Vector((0.0, hinge_y + 0.14 * R, 0.0))
+
+    def lo(phi, s, z):
+        q = outline(phi) * s
+        return Vector((q.x, q.y, z))
+
+    # lower (right) valve lying on the sand: a flat dish, nacre inside
+    outer = [[(lo(phi, s, z), _uv(u, 0.02 + 0.44 * s), (0.0, s), shade(s)) for phi, u in zip(phis, us)]
+             for s, z in ((1.0, z_rim), (0.78, 0.010), (0.48, -0.004), (0.2, -0.008))]
+    add_quad_ring_strip(bm, uv1, uv2, col, outer, wrap=False)
+    add_fan(bm, uv1, uv2, col, (Vector((0.0, 0.0, -0.009)), _uv(1.0, 0.02), (0.0, 0.0), shade(0.0)), outer[-1])
+    inner = [[(lo(phi, s, z), _uv(u, 0.52 + 0.44 * s), (0.0, s), shade(0.7 + 0.3 * s)) for phi, u in zip(phis, us)]
+             for s, z in ((0.965, z_rim - 0.003), (0.78, 0.018), (0.48, 0.008), (0.2, 0.005))]
+    add_quad_ring_strip(bm, uv1, uv2, col, inner, wrap=False)
+    add_fan(bm, uv1, uv2, col, (Vector((0.0, 0.0, 0.004)), _uv(1.0, 0.52), (0.0, 0.0), shade(0.7)), inner[-1])
+    add_quad_ring_strip(bm, uv1, uv2, col, [[(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(outer[0], us)],
+                                            [(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(inner[0], us)]], wrap=False)
+
+    # upper (left) valve: gently domed, lifted on the hinge
+    def up(phi, s, inset=1.0, dz=0.0):
+        q = U0 + (outline(phi) - U0) * (s * inset)
+        return hinge(Vector((q.x, q.y, z_rim + dome * (1.0 - s ** 2.0) + dz)))
+
+    outer = [[(up(phi, s), _uv(u, 0.02 + 0.44 * s), (0.0, s), shade(s)) for phi, u in zip(phis, us)]
+             for s in (1.0, 0.82, 0.62, 0.42, 0.22)]
+    add_quad_ring_strip(bm, uv1, uv2, col, outer, wrap=False)
+    add_fan(bm, uv1, uv2, col, (up(0.0, 0.0), _uv(1.0, 0.02), (0.0, 0.0), shade(0.0)), outer[-1])
+    inner = [[(up(phi, s, inset, dz), _uv(u, 0.52 + 0.44 * s), (0.0, s), shade(0.75 + 0.25 * s)) for phi, u in zip(phis, us)]
+             for s, dz, inset in ((1.0, -0.004, 0.965), (0.8, -0.009, 1.0), (0.5, -0.010, 1.0), (0.22, -0.010, 1.0))]
+    add_quad_ring_strip(bm, uv1, uv2, col, inner, wrap=False)
+    add_fan(bm, uv1, uv2, col, (up(0.0, 0.0, 1.0, -0.010), _uv(1.0, 0.52), (0.0, 0.0), shade(0.75)), inner[-1])
+    add_quad_ring_strip(bm, uv1, uv2, col, [[(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(outer[0], us)],
+                                            [(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(inner[0], us)]], wrap=False)
+
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0004)
+    finish_and_export(ob, me, bm, f"pearl_oyster_{variant}.glb")
+
+
+def build_ulva(variant):
+    """Sea lettuce (Ulva lactuca), the edible green alga: a rosette of thin,
+    broad, ruffled sheets from one small holdfast (it sits on a pebble in the
+    game). UV2.x = sway weight (0 at the holdfast, 1 at margins and tips)."""
+    rng = np.random.default_rng(13300 + variant * 37)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"ulva_{variant}")
+    NU, NV = 6, 6
+    for k in range(8):
+        a = k * math.tau / 8 + rng.uniform(-0.25, 0.25)
+        length = rng.uniform(0.24, 0.38)
+        width = rng.uniform(0.14, 0.22)
+        lean = rng.uniform(0.35, 0.85)
+        ph = rng.uniform(0.0, math.tau)
+        dxy = Vector((math.cos(a), math.sin(a), 0.0))
+        side = Vector((-dxy.y, dxy.x, 0.0))
+        p = dxy * 0.012
+        rows = []
+        for j in range(NV + 1):
+            t = j / NV
+            ang = lean * (0.35 + 0.95 * t)
+            d = dxy * math.sin(ang) + Vector((0.0, 0.0, math.cos(ang)))
+            if j > 0:
+                p = p + d * (length / NV)
+            nrm = side.cross(d).normalized()
+            w = width * (0.12 + 0.88 * math.sin(math.pi * min(1.0, 0.1 + 0.95 * t)) ** 0.6) * (1.0 - 0.25 * t * t)
+            row = []
+            for i in range(NU + 1):
+                uc = i / NU * 2.0 - 1.0
+                ruf = math.sin(t * 9.0 + ph + uc * 2.4) * abs(uc) ** 1.6 * (0.25 + 0.75 * t) * 0.32 * w
+                cup = uc * uc * 0.18 * w
+                c = _mix(_mix((0.60, 0.76, 0.50), (1.0, 1.0, 1.0), _smooth(0.0, 0.45, t)), (1.0, 1.0, 0.86), max(abs(uc), t) ** 3 * 0.6)
+                row.append((p + side * (uc * w) + nrm * (ruf + cup), _uv((uc + 1.0) * 0.5, 0.02 + 0.96 * t),
+                            (t * (0.55 + 0.45 * abs(uc)), t), c + (0.0,)))
+            rows.append(row)
+        add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
+    finish_and_export(ob, me, bm, f"ulva_{variant}.glb")
 
 
 # ------------------------------------------------------------------------------
@@ -1569,28 +1893,40 @@ def build_rock_algae_turf(variant):
 # MAIN
 # ==============================================================================
 
-if __name__ == "__main__":
-    print("[make_reef] 1/2 generating seamless PBR & RGBA alpha-algae textures...")
-    reset_scene()
-    generate_textures()
-    generate_alpha_algae_textures()
+# (base id, builder, variants) -> assets/reef/<id>_<v>.glb
+BUILDERS = [
+    ("brain_coral", build_brain_coral, 2), ("table_coral", build_table_coral, 2),
+    ("branch_coral", build_branch_coral, 2), ("sponge", build_sponge_cluster, 2),
+    ("sea_fan", build_sea_fan, 2), ("sea_grass", build_sea_grass, 2),
+    ("kelp", build_kelp_clump, 2), ("anemone", build_anemone, 2),
+    ("honeycomb_coral", build_honeycomb_coral, 2), ("spondylus", build_spondylus, 2),
+    ("reef_mound", build_reef_mound, 2), ("bush_coral", build_bush_coral, 2),
+    ("urchin_cluster", build_urchin_cluster, 2), ("feathery_algae", build_feathery_algae, 2),
+    ("rock_algae_turf", build_rock_algae_turf, 2),
+    ("pearl_oyster", build_pearl_oyster, 1), ("ulva", build_ulva, 1),
+]
+# texture sets of their own (the shared coral, algae and kelp sets come from
+# generate_textures and generate_alpha_algae_textures)
+OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "pearl_oyster": generate_pearl_oyster_texture,
+                "ulva": generate_ulva_texture}
 
-    print("[make_reef] 2/2 sculpting and exporting reef meshes...")
-    for v in (0, 1):
-        reset_scene(); build_brain_coral(v)
-        reset_scene(); build_table_coral(v)
-        reset_scene(); build_branch_coral(v)
-        reset_scene(); build_sponge_cluster(v)
-        reset_scene(); build_sea_fan(v)
-        reset_scene(); build_sea_grass(v)
-        reset_scene(); build_kelp_clump(v)
-        reset_scene(); build_anemone(v)
-        reset_scene(); build_honeycomb_coral(v)
-        reset_scene(); build_giant_clam(v)
-        reset_scene(); build_reef_mound(v)
-        reset_scene(); build_bush_coral(v)
-        reset_scene(); build_urchin_cluster(v)
-        reset_scene(); build_feathery_algae(v)
-        reset_scene(); build_rock_algae_turf(v)
+if __name__ == "__main__":
+    only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    print("[make_reef] 1/2 textures", only or "(all)")
+    reset_scene()
+    if not only:
+        generate_textures()
+        generate_alpha_algae_textures()
+    for name, fn in OWN_TEXTURES.items():
+        if not only or name in only:
+            fn()
+
+    print("[make_reef] 2/2 meshes")
+    for name, fn, count in BUILDERS:
+        if only and name not in only:
+            continue
+        for v in range(count):
+            reset_scene()
+            fn(v)
 
     print("[make_reef] DONE ->", TEX_OUT, "and", MESH_OUT)

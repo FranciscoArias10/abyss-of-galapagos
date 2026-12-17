@@ -725,10 +725,12 @@ func _apply_test_args() -> void:
 	if args.has("swim"):		Input.action_press("move_forward")
 	if args.has("near"):
 		# --near=<mesh name>: camera in front of the model of that kind nearest
-		# to the spawn (or to --pos), far enough back to frame all of it
+		# to the spawn (or to --pos), far enough back to frame all of it, on
+		# the side it faces when it grows from a wall
 		var from := player.global_position
 		var best := Vector3.INF
 		var box := AABB()
+		var face := Vector3.BACK
 		for n in find_children("*", "GeometryInstance3D", true, false):
 			var mesh: Mesh = null
 			var xforms: Array[Transform3D] = []
@@ -743,12 +745,14 @@ func _apply_test_args() -> void:
 				if t.origin.distance_to(from) < best.distance_to(from):
 					best = t.origin
 					box = t * mesh.get_aabb()
+					var up := t.basis.y.normalized()
+					face = Vector3(up.x, 0.0, up.z).normalized() if Vector2(up.x, up.z).length() > 0.3 else Vector3.BACK
 		if best != Vector3.INF:
 			var c := box.get_center()
-			var back := maxf(box.size.x, box.size.z) * 0.5 + 2.5 + box.size.y * 0.35
-			var eye := Vector3(c.x, c.y + box.size.y * 0.2, c.z + back)
+			var back := maxf(box.size.x, box.size.z) * 0.5 + clampf(maxf(box.size.x, box.size.y) * 2.2, 0.8, 2.5) + box.size.y * 0.35
+			var eye := c + face * back + Vector3(0, box.size.y * 0.2 + 0.25, 0)
 			player.global_position = eye
-			player.set_look(0.0, -atan2(eye.y - c.y, back))
+			player.set_look(atan2(face.x, face.z), -atan2(eye.y - c.y, back))
 			print("[Test] near ", args["near"], " at ", best, " size ", box.size)
 		else:
 			print("[Test] near: no ", args["near"], " loaded")
@@ -795,7 +799,7 @@ const _GALLERY_MAT := {
 	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "bush_coral_0": "bush_mauve",
 	"bush_coral_1": "bush_coral", "sea_grass": "grass_emerald", "reef_mound_0": "pavona_ochre",
 	"reef_mound_1": "pavona_olive", "honeycomb_coral_0": "honeycomb_red",
-	"honeycomb_coral_1": "honeycomb_plum", "urchin_cluster": "urchin_black", "giant_clam": "giant_clam",
+	"honeycomb_coral_1": "honeycomb_plum", "urchin_cluster": "urchin_black", "spondylus": "spondylus",
 }
 
 
@@ -846,7 +850,7 @@ func _flora_gallery(page: int) -> void:
 		if k / 5 != page:
 			continue
 		var col := k % 5
-		var dist := 3.4
+		var dist := float(args.get("flora_dist", "3.4"))   # --flora_dist=M for a closer look
 		var pos := base + fwd * dist + right * (float(col) - 2.0) * 1.75
 		var s := 1.3 / maxf(size, 0.05)
 		var gy := Seabed.ground_y(pos.x, pos.z)
@@ -854,7 +858,8 @@ func _flora_gallery(page: int) -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = mesh
 		mm.instance_count = 1
-		mm.set_instance_transform(0, Transform3D(Basis(Vector3.UP, player.rotation.y).scaled(Vector3.ONE * s), Vector3(pos.x, gy - 0.03 * s, pos.z)))
+		var turn := deg_to_rad(float(args.get("flora_yaw", "0")))   # --flora_yaw=DEG shows another side
+		mm.set_instance_transform(0, Transform3D(Basis(Vector3.UP, player.rotation.y + turn).scaled(Vector3.ONE * s), Vector3(pos.x, gy - 0.03 * s, pos.z)))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		if mat:

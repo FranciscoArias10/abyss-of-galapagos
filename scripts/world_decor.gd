@@ -129,7 +129,7 @@ const FOOT := {
 	"branch_coral": [0.34, 0.05, 0.6, 0.9], "table_coral": [0.2, 0.05, 0.45, 0.5],
 	"sponge": [0.5, 0.08, 0.5, 1.0], "sea_fan": [0.1, 0.05, 0.35, 1.3],
 	"bush_coral": [0.15, 0.05, 0.45, 1.1], "anemone": [0.34, 0.04, 0.85, 0.4],
-	"giant_clam": [0.34, 0.05, 0.7, 0.4], "urchin_cluster": [0.45, 0.02, 0.85, 0.3],
+	"spondylus": [0.12, 0.02, 1.0, 0.16], "urchin_cluster": [0.45, 0.02, 0.85, 0.3],
 	"reef_mound": [1.1, 0.16, 0.75, 0.7], "sea_grass": [0.85, 0.05, 0.7, 0.8],
 	"cup_coral": [0.24, 0.015, 1.0, 0.12],
 }
@@ -364,10 +364,10 @@ static func _flora_mat(color: Color, color_alt: Color, sway: float, flutter: flo
 static func _chunk_meshes() -> Dictionary:
 	if not _meshes.is_empty():
 		return _meshes
-	# Sculpted PBR reef coral, sponge, clam, urchin & swaying algae assets (tools/blender/make_reef.py)
+	# Sculpted PBR reef coral, sponge, thorny oyster, urchin & swaying algae assets (tools/blender/make_reef.py)
 	for base_id in [
 		"brain_coral", "table_coral", "branch_coral", "sponge", "sea_fan",
-		"sea_grass", "kelp", "anemone", "honeycomb_coral", "giant_clam",
+		"sea_grass", "kelp", "anemone", "honeycomb_coral", "spondylus",
 		"reef_mound", "bush_coral", "urchin_cluster",
 		"feathery_algae", "rock_algae_turf"
 	]:
@@ -396,8 +396,9 @@ static func _chunk_meshes() -> Dictionary:
 		# Crimson / terracotta cratered honeycomb star coral dome (lowpoly_coral_pack inspiration!)
 		"honeycomb_red": AssetFactory.reef_material("coral_honeycomb", Color(0.88, 0.24, 0.20), Color(0.80, 0.36, 0.22), 0.0, 0.0, 0.36, 0.12, 1.35, 1.2, Color(0, 0, 0), 0.0, false, 0.40),
 		"honeycomb_plum": AssetFactory.reef_material("coral_honeycomb", Color(0.68, 0.26, 0.44), Color(0.82, 0.40, 0.26), 0.0, 0.0, 0.38, 0.12, 1.35, 1.2, Color(0, 0, 0), 0.0, false, 0.40),
-		# Giant fluted reef clam: chalky cream shell + velvety glowing electric cobalt-blue mantle!
-		"giant_clam": AssetFactory.reef_material("clam", Color(1.0, 1.0, 1.0), Color(0.95, 0.98, 1.0), 0.0, 0.0, 0.52, 0.08, 1.15, 1.0, Color(0.14, 0.68, 1.0), 1.35, true, 0.35, true),
+		# Thorny oysters (Spondylus) on the rock: hue in the vertex colours, a faint glint on
+		# the rows of tiny eyes along the mantle lips
+		"spondylus": AssetFactory.reef_material("spondylus", Color(0.82, 0.82, 0.82), Color(0.76, 0.78, 0.82), 0.0, 0.0, 0.62, 0.10, 1.1, 1.0, Color(0.70, 0.95, 1.0), 0.8, false, 0.3, true),
 		# Brain / boulder corals (Porites): warm ochre-terracotta & mauve-olive
 		"brain_warm": AssetFactory.reef_material("coral_brain", Color(0.90, 0.56, 0.30), Color(0.80, 0.66, 0.34), 0.0, 0.0, 0.74, 0.06, 1.20, 1.2),
 		"brain_mauve": AssetFactory.reef_material("coral_brain", Color(0.68, 0.42, 0.56), Color(0.56, 0.58, 0.38), 0.0, 0.0, 0.76, 0.06, 1.20, 1.2),
@@ -726,20 +727,24 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 				_plant(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", p, nrm, rng.randf_range(0.55, 1.0), yaw)
 			elif roll < 0.8 and depth < 30.0:
 				_plant(add, "feathery_algae_%d|algae_feathery" % v, "feathery_algae", p, nrm, rng.randf_range(0.8, 1.3), yaw)
-			elif roll < 0.9:
+			elif roll < 0.88:
 				_plant(add, "bush_coral_%d|%s" % [v, "bush_mauve" if v == 0 else "bush_coral"], "bush_coral", p, nrm, rng.randf_range(0.8, 1.4), yaw)
+			elif roll < 0.95 and depth < 45.0:
+				_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 			else:
 				_plant(add, "cup_coral_%d|cup_sun" % v, "cup_coral", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 		elif shade or nrm.y < -0.55:
 			# under lips and overhangs: sun corals and fans hanging from the ceiling
-			if roll < 0.72:
+			if roll < 0.64:
 				_plant(add, "cup_coral_%d|%s" % [v, "cup_glow" if depth > 24.0 and rng.randf() < 0.5 else "cup_sun"], "cup_coral", p, nrm, rng.randf_range(0.9, 1.5), yaw)
+			elif roll < 0.8 and depth < 45.0:
+				_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.25), yaw)
 			elif depth > 5.0:
 				_plant(add, "sea_fan_%d|%s" % [v, "fan_red" if rng.randf() < 0.6 else "fan_purple"], "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
 	return true
 
 
-## The seabed at the foot of a rock: corals, sponges, urchins, clams and grass
+## The seabed at the foot of a rock: corals, sponges, urchins and grass
 ## in shallow water, fans and glowing anemones deeper.
 static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerator, add: Callable) -> bool:
 	var c: Vector3 = (e["xf"] as Transform3D).origin
@@ -782,12 +787,10 @@ static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerat
 				_plant_ground(add, "branch_coral_%d|%s" % [v, "branch_sand" if v == 0 else "branch_rose"], "branch_coral", x, z, rng.randf_range(0.8, 1.45), yaw)
 			elif roll < 0.65:
 				_plant_ground(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", x, z, rng.randf_range(0.7, 1.2), yaw)
-			elif roll < 0.74:
+			elif roll < 0.79:
 				var dx := c.x + cos(a) * foot * rng.randf_range(0.92, 1.12)
 				var dz := c.z + sin(a) * foot * rng.randf_range(0.92, 1.12)
 				_plant_ground(add, "urchin_cluster_%d|urchin_black" % v, "urchin_cluster", dx, dz, rng.randf_range(0.8, 1.3), yaw)
-			elif roll < 0.79 and depth < 24.0:
-				_plant_ground(add, "giant_clam_%d|giant_clam" % v, "giant_clam", x, z, rng.randf_range(0.75, 1.2), yaw)
 			elif roll < 0.92:
 				_plant_ground(add, "ribbon_algae_%d|%s" % [v, "ribbon_olive" if rng.randf() < 0.5 else "ribbon_green"], "ribbon_algae", x, z, rng.randf_range(0.75, 1.25), yaw)
 			else:
@@ -876,7 +879,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 				_plant_ground(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", gx, gz, s * 0.8, rng.randf() * TAU, s * 0.8 * rng.randf_range(0.8, 1.2))
 			else:
 				_plant_ground(add, "sea_grass_%d|%s" % [v, grass_mat], "sea_grass", gx, gz, s, rng.randf() * TAU, s * rng.randf_range(0.8, 1.25))
-		# sun anemones, coral heads and clams nestled in the meadow
+		# sun anemones and coral heads nestled in the meadow
 		want = rng.randi_range(1, 3)
 		goal = job["placed"] + want
 		for _an in want * 2:
@@ -893,10 +896,8 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 				_plant_ground(add, "reef_mound_%d|%s" % [v, "pavona_ochre" if v == 0 else "pavona_olive"], "reef_mound", ax, az, rng.randf_range(0.7, 1.3), yaw)
 			elif roll < 0.7:
 				_plant_ground(add, "branch_coral_%d|%s" % [v, "branch_sand" if v == 0 else "branch_rose"], "branch_coral", ax, az, rng.randf_range(0.8, 1.4), yaw)
-			elif roll < 0.86:
-				_plant_ground(add, "honeycomb_coral_%d|%s" % [v, "honeycomb_red" if v == 0 else "honeycomb_plum"], "honeycomb_coral", ax, az, rng.randf_range(0.7, 1.2), yaw)
 			else:
-				_plant_ground(add, "giant_clam_%d|giant_clam" % v, "giant_clam", ax, az, rng.randf_range(0.75, 1.2), yaw)
+				_plant_ground(add, "honeycomb_coral_%d|%s" % [v, "honeycomb_red" if v == 0 else "honeycomb_plum"], "honeycomb_coral", ax, az, rng.randf_range(0.7, 1.2), yaw)
 
 	# --- 3. kelp groves: dense stands whose canopy stays at least 1.8 m under the surface
 	var kelp_groves := _count(rng, 230)
@@ -978,7 +979,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		var parts := bkey.split("|")
 		var mesh_id := parts[0]
 		var mat_id := parts[1]
-		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("giant_clam") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("cup_coral")
+		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("cup_coral")
 		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("feathery_algae")
 		var is_grass := mesh_id.begins_with("sea_grass") or is_algae_cutout
 		var is_low_coral := mesh_id.begins_with("honeycomb_") or mesh_id.begins_with("brain_") or mesh_id.begins_with("branch_")
