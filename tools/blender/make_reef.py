@@ -1,13 +1,14 @@
 # Generates realistic Galápagos / Subnautica-inspired reef flora, corals,
-# sponges, anemones, seagrass and kelp clumps with baked PBR textures.
+# sponges, anemones, shells, seagrass and algae (rock turf, Caulerpa, Sargassum,
+# the Eisenia sea palm) with baked PBR textures.
 #
 # Run headless with Blender 5.3:
 #   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/make_reef.py [-- spondylus pearl_oyster ...]
 #   (with names after --, only those models and their own texture sets)
 #
 # Outputs:
-#   assets/textures/reef/<kind>_{albedo,normal,rough_ao}.png   (512x512 seamless PBR maps)
-#   assets/reef/<asset>.glb                                    (16 sculpted organic meshes, Y-up, tangents, UV, UV2, vertex colors)
+#   assets/textures/reef/<kind>_{albedo,normal,rough_ao}.png   (512x512 PBR maps; RGBA atlases for the algae cards)
+#   assets/reef/<asset>.glb                                    (34 sculpted organic meshes, Y-up, tangents, UV, UV2, vertex colors)
 #
 # Vertex attribute conventions used by shaders/flora.gdshader:
 #   UV    = PBR texture coordinates
@@ -147,172 +148,400 @@ def _draw_capsule_field(gx, gy, ax, ay, bx, by, r0, r1):
     return np.clip(1.0 - d / np.maximum(rad, 1e-4), 0.0, 1.0), t
 
 
-def generate_alpha_algae_textures():
-    """Generates crisp RGBA alpha-cutout feathery marine algae & filamentous rock turf PBR sets."""
+# ------------------------------------------------------------------------------
+# Galápagos algae sheets: alpha-cut atlases for the turf tufts, the Caulerpa
+# fronds and the Sargassum branchlets, and the opaque Eisenia blade set. Drawn
+# in Blender UV space: x = u, y = v with v = 0 at the image's bottom, where
+# every frond has its root (the glTF export flips V for Godot).
+# ------------------------------------------------------------------------------
+class _AlgaeCanvas:
+    """Layers of an alpha-cut atlas being drawn: relief (for the normal map),
+    coverage (alpha), colour, and how far along its frond each texel lies
+    (0 at the root .. 1 at the tip: the baked occlusion)."""
+
+    def __init__(self, res=TEX_RES):
+        self.R = res
+        yy, xx = np.mgrid[0:res, 0:res]
+        self.gx = (xx / float(res - 1)).astype(np.float32)
+        self.gy = (1.0 - yy / float(res - 1)).astype(np.float32)
+        self.h = np.zeros((res, res), np.float32)
+        self.a = np.zeros((res, res), np.float32)
+        self.rgb = np.zeros((res, res, 3), np.float32)
+        self.t = np.zeros((res, res), np.float32)
+
+    def _window(self, x0, y0, x1, y1):
+        n = self.R - 1
+        c0, c1 = max(0, int(x0 * n) - 1), min(self.R, int(math.ceil(x1 * n)) + 2)
+        r0, r1 = max(0, int((1.0 - y1) * n) - 1), min(self.R, int(math.ceil((1.0 - y0) * n)) + 2)
+        if r1 <= r0 or c1 <= c0:
+            return None
+        return slice(r0, r1), slice(c0, c1)
+
+    def _put(self, win, cov, hgt, rgb, t):
+        # a shape covers what lies under it where it stands higher
+        top = (cov > 0.02) & (hgt >= self.h[win])
+        self.h[win] = np.where(top, hgt, self.h[win])
+        self.a[win] = np.maximum(self.a[win], cov)
+        self.rgb[win] = np.where(top[..., None], rgb, self.rgb[win])
+        self.t[win] = np.where(top, t, self.t[win])
+
+    def seg(self, a, b, r0, r1, c0, c1, t0, t1, z=0.0, relief=0.5):
+        """Tapered filament from a to b (radii r0 -> r1 in uv units), coloured
+        c0 -> c1, frond position t0 -> t1; z lifts it over what it crosses."""
+        pad = max(r0, r1) + 2.0 / self.R
+        win = self._window(min(a[0], b[0]) - pad, min(a[1], b[1]) - pad, max(a[0], b[0]) + pad, max(a[1], b[1]) + pad)
+        if win is None:
+            return
+        lin, lt = _draw_capsule_field(self.gx[win], self.gy[win], a[0], a[1], b[0], b[1], r0, r1)
+        rad = r0 + (r1 - r0) * lt
+        cov = np.clip(lin * rad * self.R + 0.25, 0.0, 1.0) * (lin > 0.0)
+        dome = np.sqrt(np.clip(1.0 - (1.0 - lin) ** 2, 0.0, 1.0))
+        c0 = np.asarray(c0, np.float32)
+        c1 = np.asarray(c1, np.float32)
+        rgb = (c0 + (c1 - c0) * lt[..., None]) * (0.72 + 0.28 * dome[..., None])
+        self._put(win, cov, z + relief * dome, rgb, t0 + (t1 - t0) * lt)
+
+    def ball(self, c, r, core, rim, t, z=0.35, shine=0.25):
+        """A little sphere (an air bladder, a Caulerpa grape) with a highlight."""
+        pad = r + 2.0 / self.R
+        win = self._window(c[0] - pad, c[1] - pad, c[0] + pad, c[1] + pad)
+        if win is None:
+            return
+        dx = (self.gx[win] - c[0]) / r
+        dy = (self.gy[win] - c[1]) / r
+        q = np.sqrt(dx * dx + dy * dy)
+        dome = np.sqrt(np.clip(1.0 - q * q, 0.0, 1.0))
+        cov = np.clip((1.0 - q) * r * self.R + 0.25, 0.0, 1.0) * (q < 1.0)
+        core = np.asarray(core, np.float32)
+        rim = np.asarray(rim, np.float32)
+        glint = np.exp(-((dx + 0.3) ** 2 + (dy - 0.35) ** 2) / 0.06)[..., None] * shine
+        rgb = rim + (core - rim) * dome[..., None] ** 0.6 + glint
+        self._put(win, cov, z + 0.6 * dome, rgb, np.full(dx.shape, t, np.float32))
+
+    def blade(self, base, ang, length, half_w, mid, edge, rib, t0, t1, teeth=0.0, n_teeth=9, z=0.15):
+        """A flat lanceolate leaf from base, ang radians off +v toward +u, with
+        a midrib and, with teeth > 0, a saw-toothed margin."""
+        d = (math.sin(ang), math.cos(ang))
+        tip = (base[0] + d[0] * length, base[1] + d[1] * length)
+        pad = half_w * (1.0 + teeth) + 2.0 / self.R
+        win = self._window(min(base[0], tip[0]) - pad, min(base[1], tip[1]) - pad,
+                           max(base[0], tip[0]) + pad, max(base[1], tip[1]) + pad)
+        if win is None:
+            return
+        px = self.gx[win] - base[0]
+        py = self.gy[win] - base[1]
+        s = (px * d[0] + py * d[1]) / length
+        n = np.abs(px * d[1] - py * d[0])
+        sc = np.clip(s, 0.0, 1.0)
+        w = half_w * np.sin(np.pi * sc ** 0.8) ** 0.7
+        if teeth > 0.0:
+            w = w * (1.0 + teeth * (2.0 * ((sc * n_teeth) % 1.0) - 1.0))
+        inside = (s > 0.0) & (s < 1.0) & (n < w)
+        cov = np.clip((w - n) * self.R + 0.25, 0.0, 1.0) * inside
+        across = np.clip(n / np.maximum(w, 1e-5), 0.0, 1.0)
+        rib_m = np.exp(-(across / 0.12) ** 2)
+        mid = np.asarray(mid, np.float32)
+        edge = np.asarray(edge, np.float32)
+        rib = np.asarray(rib, np.float32)
+        rgb = mid + (edge - mid) * (across ** 1.5)[..., None]
+        rgb = rgb + (rib - rgb) * (0.8 * rib_m)[..., None]
+        self._put(win, cov, z + 0.2 * (1.0 - across ** 2) + 0.1 * rib_m, rgb, t0 + (t1 - t0) * sc)
+
+    def fill(self, strip, rgb, relief=0.5, t=0.5):
+        """A solid strip of the atlas (stems, stolons): opaque, mottled."""
+        m = (self.gx >= strip[0]) & (self.gx <= strip[1])
+        n = tile_fbm(self.R, 20, 3, seed=1999)
+        self.a = np.where(m, 1.0, self.a)
+        self.h = np.where(m, relief + 0.15 * n, self.h)
+        self.rgb = np.where(m[..., None], np.asarray(rgb, np.float32) * (0.88 + 0.24 * n[..., None]), self.rgb)
+        self.t = np.where(m, t, self.t)
+
+    def save(self, name, cells, rough=0.5, nrm=3.0, seed=1):
+        """Writes the RGBA albedo, normal and rough/AO maps. Empty texels take
+        the mean colour of their cell, so the small mipmaps get no dark fringe."""
+        n = tile_fbm(self.R, 18, 3, seed=seed)
+        rgb = self.rgb * (0.9 + 0.2 * n[..., None])
+        for (u0, v0, u1, v1) in cells:
+            m = (self.gx >= u0) & (self.gx <= u1) & (self.gy >= v0) & (self.gy <= v1)
+            solid = m & (self.a > 0.5)
+            if solid.any():
+                rgb = np.where((m & (self.a <= 0.5))[..., None], rgb[solid].mean(axis=0), rgb)
+        hc = np.clip(self.h, 0.0, 1.5)
+        ao = np.where(self.a > 0.02, np.clip(0.32 + 0.68 * np.power(np.clip(self.t, 0.0, 1.0), 0.6), 0.25, 1.0)
+                      * (0.8 + 0.2 * np.clip(hc, 0.0, 1.0)), 1.0)
+        rgh = rough + 0.18 * (1.0 - np.clip(hc, 0.0, 1.0))
+        save_png(os.path.join(TEX_OUT, f"{name}_albedo.png"), np.concatenate([np.clip(rgb, 0.0, 1.0), self.a[..., None]], axis=-1))
+        save_png(os.path.join(TEX_OUT, f"{name}_normal.png"), height_to_normal(hc, nrm))
+        save_png(os.path.join(TEX_OUT, f"{name}_rough_ao.png"), np.stack([np.clip(rgh, 0.05, 1.0), ao, np.zeros_like(ao)], axis=-1))
+        print(f"  baked PBR set: {name} (RGBA)")
+
+
+def _mix3(a, b, t):
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+
+
+TURF_CELLS = ((0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5))   # red, olive-brown, green, Dictyota
+
+
+def generate_turf_texture():
+    """Four turf tufts, a quarter each: fine red filaments, bushy olive-brown
+    ones, curling green threads and forked Dictyota ribbons."""
+    cv = _AlgaeCanvas()
+    rng = np.random.default_rng(1507)
+
+    def tuft(cell, n, lengths, spread, radii, ramp, alt, branch_p, curl, twig):
+        u0, v0 = cell
+        lo, hi, top = u0 + 0.02, u0 + 0.48, v0 + 0.485
+        for _ in range(n):
+            hv = rng.uniform(0.0, 0.6)
+
+            def colour(t):
+                c = _mix3(ramp[0], ramp[1], t * 2.0) if t < 0.5 else _mix3(ramp[1], ramp[2], t * 2.0 - 1.0)
+                return _mix3(c, alt, hv)
+
+            x, y = u0 + 0.25 + rng.uniform(-0.03, 0.03), v0 + 0.012 + rng.uniform(0.0, 0.012)
+            ang = float(np.clip(rng.normal(0.0, spread), -1.2, 1.2))
+            length = rng.uniform(*lengths) * (1.0 - 0.32 * abs(ang))
+            ph = rng.uniform(0.0, math.tau)
+            steps = 9
+            for k in range(steps):
+                t0, t1 = k / steps, (k + 1) / steps
+                ang += 0.05 * math.copysign(1.0, ang) + curl * math.sin(ph + k * 1.3)
+                nx, ny = x + math.sin(ang) * length / steps, y + math.cos(ang) * length / steps
+                if nx < lo or nx > hi:
+                    ang = -ang * 0.5
+                    nx = min(max(nx, lo), hi)
+                if ny > top:
+                    break
+                ra, rb = radii[0] + (radii[1] - radii[0]) * t0, radii[0] + (radii[1] - radii[0]) * t1
+                cv.seg((x, y), (nx, ny), ra, rb, colour(t0), colour(t1), t0, t1, z=0.1 * hv)
+                if k >= 2 and rng.uniform() < branch_p:
+                    side = 1.0 if rng.uniform() < 0.5 else -1.0
+                    ba = ang + side * rng.uniform(0.45, 0.85)
+                    bl = twig * rng.uniform(0.7, 1.3) * (1.0 - 0.4 * t1)
+                    bx, by = nx, ny
+                    for kk in range(3):
+                        ex, ey = bx + math.sin(ba) * bl / 3.0, by + math.cos(ba) * bl / 3.0
+                        if ex < lo or ex > hi or ey > top:
+                            break
+                        tb0, tb1 = min(1.0, t1 + 0.04 * kk), min(1.0, t1 + 0.04 * (kk + 1))
+                        cv.seg((bx, by), (ex, ey), rb * (0.8 - 0.15 * kk), rb * (0.65 - 0.15 * kk),
+                               colour(tb0), colour(tb1), tb0, tb1, z=0.1 * hv + 0.02)
+                        ba -= side * 0.15
+                        bx, by = ex, ey
+                x, y = nx, ny
+
+    # red filamentous turf: fine, much branched, rusty with pink tips
+    tuft(TURF_CELLS[0], 40, (0.26, 0.44), 0.42, (0.0042, 0.0024),
+         ((0.30, 0.09, 0.08), (0.62, 0.19, 0.15), (0.86, 0.42, 0.34)), (0.50, 0.30, 0.16), 0.55, 0.06, 0.07)
+    # olive-brown bushy filaments
+    tuft(TURF_CELLS[1], 52, (0.20, 0.38), 0.36, (0.0048, 0.0028),
+         ((0.16, 0.13, 0.05), (0.40, 0.37, 0.13), (0.62, 0.58, 0.25)), (0.30, 0.34, 0.12), 0.6, 0.08, 0.05)
+    # green threads (Chaetomorpha, Cladophora): curling, hardly branched
+    tuft(TURF_CELLS[2], 30, (0.28, 0.46), 0.40, (0.0052, 0.0036),
+         ((0.10, 0.22, 0.08), (0.30, 0.56, 0.17), (0.54, 0.76, 0.30)), (0.26, 0.44, 0.14), 0.12, 0.32, 0.05)
+    # Dictyota: flat ribbons forking again and again, some tips with a blue sheen
+    u0, v0 = TURF_CELLS[3]
+    lo, hi, top = u0 + 0.02, u0 + 0.48, v0 + 0.485
+
+    def ribbon(p, ang, length, w, depth, t0, sheen):
+        x, y = p
+        for k in range(3):
+            ta, tb = t0 + 0.25 * k / 3.0, t0 + 0.25 * (k + 1) / 3.0
+            nx, ny = x + math.sin(ang) * length / 3.0, y + math.cos(ang) * length / 3.0
+            if nx < lo or nx > hi:
+                ang = -ang * 0.5
+                nx = min(max(nx, lo), hi)
+            if ny > top:
+                return
+            ca = _mix3((0.30, 0.23, 0.09), (0.56, 0.45, 0.18), min(1.0, ta * 2.0))
+            cb = _mix3((0.30, 0.23, 0.09), (0.56, 0.45, 0.18), min(1.0, tb * 2.0))
+            if sheen:
+                ca = _mix3(ca, (0.36, 0.56, 0.54), min(1.0, max(0.0, ta - 0.45) * 1.4))
+                cb = _mix3(cb, (0.36, 0.56, 0.54), min(1.0, max(0.0, tb - 0.45) * 1.4))
+            cv.seg((x, y), (nx, ny), w, w * 0.96, ca, cb, ta, tb, z=0.1, relief=0.18)
+            x, y = nx, ny
+        if depth > 0:
+            fork = rng.uniform(0.2, 0.32)
+            ribbon((x, y), ang - fork, length * 0.82, w * 0.92, depth - 1, t0 + 0.25, sheen)
+            ribbon((x, y), ang + fork, length * 0.82, w * 0.92, depth - 1, t0 + 0.25, sheen)
+
+    for i in range(7):
+        ribbon((u0 + 0.25 + (i - 3) * 0.022 + rng.uniform(-0.008, 0.008), v0 + 0.014), (i - 3) * 0.2 + rng.uniform(-0.08, 0.08),
+               rng.uniform(0.08, 0.11), 0.0072, 3, 0.0, rng.uniform() < 0.5)
+    cv.save("algae_turf", [(c[0], c[1], c[0] + 0.5, c[1] + 0.5) for c in TURF_CELLS], rough=0.5, nrm=3.0, seed=1523)
+
+
+CAULERPA_COLS = ((0.0, 0.235), (0.235, 0.47), (0.47, 0.705), (0.705, 0.94))   # two feather fronds, two grape fronds
+CAULERPA_STOLON = (0.955, 0.99)
+
+
+def generate_caulerpa_texture():
+    """Caulerpa fronds: two feather-like C. sertularioides ones, two grape-like
+    C. racemosa ones, and a strip for the creeping stolons."""
+    cv = _AlgaeCanvas()
+    rng = np.random.default_rng(1611)
+    for ci, (u0, u1) in enumerate(CAULERPA_COLS[:2]):
+        xc = (u0 + u1) * 0.5
+        top = 0.975 - 0.06 * ci
+        ph = rng.uniform(0.0, math.tau)
+
+        def axis_x(v):
+            f = (v - 0.015) / (top - 0.015)
+            return xc + 0.012 * (math.sin(math.pi * f * 1.3 + ph) - math.sin(ph))
+
+        steps = 26
+        for k in range(steps):
+            va, vb = 0.015 + (top - 0.015) * k / steps, 0.015 + (top - 0.015) * (k + 1) / steps
+            cv.seg((axis_x(va), va), (axis_x(vb), vb), 0.0058 - 0.0022 * k / steps, 0.0058 - 0.0022 * (k + 1) / steps,
+                   _mix3((0.40, 0.64, 0.28), (0.56, 0.80, 0.36), k / steps),
+                   _mix3((0.40, 0.64, 0.28), (0.56, 0.80, 0.36), (k + 1) / steps), k / steps, (k + 1) / steps, z=0.3)
+        v = 0.15
+        while v < top - 0.014:
+            f = (v - 0.15) / (top - 0.15)
+            length = (0.02 + 0.09 * math.sin(math.pi * min(1.0, f * 1.05)) ** 0.7) * rng.uniform(0.9, 1.08)
+            for side in (-1.0, 1.0):
+                vb = v + 0.004 * side
+                x = axis_x(vb)
+                a1 = side * math.radians(58.0 - 16.0 * f)
+                a2 = a1 - side * math.radians(22.0)
+                b = (x + math.sin(a1) * length * 0.55, vb + math.cos(a1) * length * 0.55)
+                e = (b[0] + math.sin(a2) * length * 0.45, b[1] + math.cos(a2) * length * 0.45)
+                cv.seg((x, vb), b, 0.0044, 0.0037, (0.22, 0.44, 0.15), (0.32, 0.56, 0.21), f, f + 0.03, z=0.2)
+                cv.seg(b, e, 0.0037, 0.0024, (0.32, 0.56, 0.21), (0.46, 0.70, 0.30), f + 0.03, f + 0.06, z=0.2)
+            v += 0.0185 * rng.uniform(0.92, 1.08)
+    for ci, (u0, u1) in enumerate(CAULERPA_COLS[2:]):
+        xc = (u0 + u1) * 0.5
+        top = 0.93 - 0.08 * ci
+        ph = rng.uniform(0.0, math.tau)
+
+        def axis_x(v):
+            return xc + 0.008 * math.sin(v * 9.0 + ph)
+
+        steps = 20
+        for k in range(steps):
+            va, vb = 0.015 + (top - 0.015) * k / steps, 0.015 + (top - 0.015) * (k + 1) / steps
+            cv.seg((axis_x(va), va), (axis_x(vb), vb), 0.0062 - 0.002 * k / steps, 0.0062 - 0.002 * (k + 1) / steps,
+                   (0.36, 0.60, 0.24), (0.46, 0.70, 0.30), k / steps, (k + 1) / steps, z=0.1)
+        v = 0.10
+        k = 0
+        while v < top - 0.02:
+            f = (v - 0.10) / (top - 0.10)
+            x = axis_x(v)
+            for j in range(2):
+                side = 1.0 if (k + j) % 2 == 0 else -1.0
+                r = (0.016 + 0.009 * math.sin(math.pi * min(1.0, f * 1.1))) * rng.uniform(0.85, 1.1)
+                c = (x + side * rng.uniform(0.016, 0.032), v + rng.uniform(0.004, 0.018))
+                cv.seg((x, v), c, 0.0034, 0.0028, (0.34, 0.58, 0.22), (0.40, 0.66, 0.26), f, f, z=0.15)
+                cv.ball(c, r, (0.46, 0.72, 0.30), (0.17, 0.38, 0.12), f, z=0.3 + rng.uniform(0.0, 0.3))
+            v += 0.03 * rng.uniform(0.9, 1.1)
+            k += 1
+        cv.ball((axis_x(top), top), 0.02, (0.52, 0.84, 0.34), (0.20, 0.44, 0.14), 1.0, z=0.6)
+    cv.fill((0.95, 1.0), (0.58, 0.74, 0.42))
+    cv.save("caulerpa", [(u0, 0.0, u1, 1.0) for (u0, u1) in CAULERPA_COLS], rough=0.42, nrm=3.0, seed=1623)
+
+
+SARGASSUM_CELLS = ((0.0, 0.44), (0.44, 0.88))   # leafy branchlet, fertile branchlet
+SARGASSUM_STEM = (0.915, 0.99)
+
+
+def generate_sargassum_texture():
+    """Sargassum branchlets: a wiry axis with saw-toothed, midribbed leaves and
+    round air bladders on short stalks; the second narrower-leaved, with more
+    bladders and warty receptacles near its tip. A strip for the stems."""
+    cv = _AlgaeCanvas()
+    rng = np.random.default_rng(1733)
+    leaf_mid, leaf_edge, leaf_rib = (0.64, 0.49, 0.17), (0.76, 0.62, 0.27), (0.44, 0.32, 0.11)
+    for ci, (u0, u1) in enumerate(SARGASSUM_CELLS):
+        fertile = ci == 1
+        xc = (u0 + u1) * 0.5
+        ph = rng.uniform(0.0, math.tau)
+
+        def axis_x(v):
+            return xc + 0.014 * (math.sin(math.pi * v * 1.6 + ph) - math.sin(ph))
+
+        steps = 30
+        for k in range(steps):
+            va, vb = 0.012 + 0.97 * k / steps, 0.012 + 0.97 * (k + 1) / steps
+            cv.seg((axis_x(va), va), (axis_x(vb), vb), 0.0046 - 0.0016 * k / steps, 0.0046 - 0.0016 * (k + 1) / steps,
+                   (0.40, 0.29, 0.11), (0.52, 0.39, 0.15), k / steps, (k + 1) / steps, z=0.25)
+        side = 1.0 if rng.uniform() < 0.5 else -1.0
+        for i, v in enumerate(np.arange(0.06, 0.87, 0.068)):
+            f = (v - 0.06) / 0.81
+            x = axis_x(v)
+            length = (0.17 - 0.07 * f) * rng.uniform(0.9, 1.08) * (1.06 if fertile else 1.0)
+            half_w = (0.016 if fertile else 0.025) * (1.0 - 0.25 * f)
+            ang = side * math.radians(40.0 - 12.0 * f + rng.uniform(-5.0, 5.0))
+            cv.blade((x, v), ang, length, half_w, leaf_mid, leaf_edge, leaf_rib, f, min(1.0, f + 0.15),
+                     teeth=0.16 if fertile else 0.12, n_teeth=10, z=0.12 + 0.1 * rng.uniform())
+            if fertile and f > 0.62:
+                # warty receptacles crowding the tip
+                for _ in range(2):
+                    ra = -side * math.radians(rng.uniform(20.0, 45.0))
+                    rl = rng.uniform(0.022, 0.034)
+                    e = (x + math.sin(ra) * rl, v + math.cos(ra) * rl)
+                    cv.seg((x, v), e, 0.0058, 0.005, (0.46, 0.36, 0.13), (0.56, 0.45, 0.17), f, f, z=0.35, relief=0.35)
+            elif fertile or i % 2 == 1:
+                # an air bladder on a short stalk in the leaf axil
+                ra = -side * math.radians(rng.uniform(35.0, 60.0))
+                sl = rng.uniform(0.014, 0.022)
+                e = (x + math.sin(ra) * sl, v + math.cos(ra) * sl)
+                r = rng.uniform(0.0100, 0.0125)
+                cv.seg((x, v), e, 0.0026, 0.0022, (0.38, 0.28, 0.10), (0.44, 0.33, 0.12), f, f, z=0.3)
+                cv.ball((e[0] + math.sin(ra) * r * 0.8, e[1] + math.cos(ra) * r * 0.8), r,
+                        (0.66, 0.53, 0.20), (0.34, 0.25, 0.08), f, z=0.4, shine=0.22)
+            side = -side
+    # cryptostomata: tiny dark pits all over the leaves
+    pits = (rng.uniform(0.0, 1.0, cv.a.shape) < 0.004) & (cv.a > 0.9) & (cv.h < 0.45)
+    pits = pits | np.roll(pits, 1, axis=0) | np.roll(pits, 1, axis=1)
+    cv.rgb = np.where(pits[..., None], cv.rgb * 0.62, cv.rgb)
+    cv.h = np.where(pits, cv.h - 0.05, cv.h)
+    cv.fill((0.90, 1.0), (0.44, 0.33, 0.13))
+    cv.save("sargassum", [(u0, 0.0, u1, 1.0) for (u0, u1) in SARGASSUM_CELLS], rough=0.48, nrm=3.0, seed=1747)
+
+
+EISENIA_BLADE_U = 0.86          # the blades span u 0 .. 0.86, margin to margin, base at v 0
+EISENIA_STIPE = (0.885, 0.99)   # the stipe and holdfast strip
+
+
+def generate_eisenia_texture():
+    """Eisenia galapagensis blades: dark at the base, golden brown further out,
+    corrugated across and blistered, small dark teeth along the margins, a few
+    pale epiphyte specks low down; and a smooth, striated stipe strip."""
     R = TEX_RES
     y, x = np.mgrid[0:R, 0:R]
-    gx = x / float(R - 1)
-    gy = 1.0 - (y / float(R - 1))   # 0 at bottom (root attached to rock), 1 at top (swaying tips!)
-
-    # --- 11. ALGAE_FROND (Photo 3: lush feathery branching emerald marine seaweed spray!)
-    rng = np.random.default_rng(1401)
-    height = np.zeros((R, R), dtype=np.float32)
-    tip_map = np.zeros((R, R), dtype=np.float32)
-
-    def add_seg(ax, ay, bx, by, r0, r1, t_start, t_end):
-        nonlocal height, tip_map
-        # fast bounding-box slice so drawing 400+ feathery branchlets runs in <0.4s!
-        pad = max(r0, r1) + 0.004
-        x0 = max(0, int((min(ax, bx) - pad) * R))
-        x1 = min(R, int((max(ax, bx) + pad) * R) + 2)
-        y0 = max(0, int((1.0 - max(ay, by) - pad) * R))
-        y1 = min(R, int((1.0 - min(ay, by) + pad) * R) + 2)
-        if x1 <= x0 or y1 <= y0:
-            return
-        sx = gx[y0:y1, x0:x1]
-        sy = gy[y0:y1, x0:x1]
-        cov, lt = _draw_capsule_field(sx, sy, ax, ay, bx, by, r0, r1)
-        m = cov > height[y0:y1, x0:x1]
-        height[y0:y1, x0:x1] = np.where(m, cov, height[y0:y1, x0:x1])
-        t_val = t_start * (1.0 - lt) + t_end * lt
-        tip_map[y0:y1, x0:x1] = np.where(m, t_val, tip_map[y0:y1, x0:x1])
-
-    # 7 arching primary branching seaweed plumes radiating from holdfast (0.5, 0.0)
-    # Soft organic S-curves + dense fine feathery pinnate branchlets (user Photo 3!)
-    stems = [
-        (0.02, 0.92, 0.16),
-        (-0.22, 0.86, -0.22), (0.24, 0.85, 0.24),
-        (-0.46, 0.76, -0.26), (0.48, 0.74, 0.28),
-        (-0.68, 0.60, -0.20), (0.70, 0.58, 0.22),
-    ]
-    for s_ang, s_len, curve in stems:
-        n_steps = 30
-        pts = [(0.50 + math.sin(s_ang) * 0.03, 0.0)]
-        for k in range(1, n_steps + 1):
-            t = k / float(n_steps)
-            ang = s_ang + curve * (t ** 1.2) + 0.12 * math.sin(t * 6.5 + s_ang * 4.0)
-            px = pts[-1][0] + math.sin(ang) * (s_len / n_steps)
-            py = pts[-1][1] + math.cos(ang) * (s_len / n_steps)
-            pts.append((px, py))
-            add_seg(pts[-2][0], pts[-2][1], px, py, 0.009 * (1.0 - 0.55 * t), 0.008 * (1.0 - 0.55 * t), t * 0.75, t * 0.85)
-            if k >= 2:
-                env = math.sin(min(1.0, t * 1.04) * math.pi) ** 0.55
-                for side in (-1.0, 1.0):
-                    la = ang + side * rng.uniform(0.42, 0.78)
-                    ll = (0.044 + 0.092 * env) * rng.uniform(0.75, 1.15)
-                    p0x, p0y = px, py
-                    # 3-step curved delicate feathery pinna (soft liquid bend, no rigid sticks!)
-                    for pk in range(3):
-                        pt0 = pk / 3.0
-                        pt1 = (pk + 1) / 3.0
-                        la_k = la - side * (0.28 * pt1) + 0.08 * math.sin(t * 14.0 + pk)
-                        nx = p0x + math.sin(la_k) * (ll / 3.0)
-                        ny = p0y + math.cos(la_k) * (ll / 3.0)
-                        rr0 = (0.0072 * (0.6 + 0.4 * env)) * (1.0 - 0.55 * pt0)
-                        rr1 = (0.0072 * (0.6 + 0.4 * env)) * (1.0 - 0.62 * pt1)
-                        add_seg(p0x, p0y, nx, ny, rr0, rr1, min(1.0, t + 0.08 * pt0), min(1.0, t + 0.22 * pt1))
-                        if pk == 1 and ll > 0.075:
-                            for sub_side in (-1.0, 1.0):
-                                sa = la_k + sub_side * 0.48
-                                sl = ll * 0.34
-                                add_seg(nx, ny, nx + math.sin(sa) * sl, ny + math.cos(sa) * sl, 0.0046, 0.0024, min(1.0, t + 0.14), min(1.0, t + 0.26))
-                        p0x, p0y = nx, ny
-
-    nf = tile_fbm(R, 14, 3, seed=1411)
-    alpha_f = np.clip((height - 0.12) / 0.30, 0.0, 1.0)
-    t_pad = np.where(height > 0.02, tip_map, gy)
-    c_root = np.array([0.16, 0.34, 0.12])
-    c_mid = np.array([0.36, 0.68, 0.22])
-    c_tip = np.array([0.66, 0.90, 0.38])
-    t1 = np.clip(t_pad * 1.6, 0.0, 1.0)[..., None]
-    t2 = np.clip((t_pad - 0.52) / 0.48, 0.0, 1.0)[..., None]
-    rgb_f = c_root[None, None, :] * (1.0 - t1) + c_mid[None, None, :] * t1
-    rgb_f = rgb_f * (1.0 - t2) + c_tip[None, None, :] * t2
-    rgb_f *= (0.86 + 0.26 * nf[..., None]) * (0.82 + 0.22 * np.clip(height, 0.0, 1.0)[..., None])
-    ao_f = np.clip(0.38 + 0.62 * np.power(t_pad, 0.65), 0.25, 1.0)
-    rough_f = 0.36 + 0.22 * (1.0 - np.clip(height, 0.0, 1.0))
-    save_png(os.path.join(TEX_OUT, "algae_frond_albedo.png"), np.concatenate([np.clip(rgb_f, 0.0, 1.0), alpha_f[..., None]], axis=-1))
-    save_png(os.path.join(TEX_OUT, "algae_frond_normal.png"), height_to_normal(height, 6.5))
-    save_png(os.path.join(TEX_OUT, "algae_frond_rough_ao.png"), np.stack([rough_f, ao_f, np.zeros_like(rough_f)], axis=-1))
-    print("  baked PBR set: algae_frond (RGBA)")
-
-    # --- 12. ALGAE_TURF (Photos 2 & 4: dense soft wavy filamentous Ulva & feathery rock turf!)
-    rng2 = np.random.default_rng(1507)
-    ht = np.zeros((R, R), dtype=np.float32)
-    tt = np.zeros((R, R), dtype=np.float32)
-    hue_var = np.full((R, R), 0.5, dtype=np.float32)
-
-    def add_turf_seg(ax, ay, bx, by, r0, r1, t_start, t_end, hv):
-        nonlocal ht, tt, hue_var
-        pad = max(r0, r1) + 0.004
-        x0 = max(0, int((min(ax, bx) - pad) * R))
-        x1 = min(R, int((max(ax, bx) + pad) * R) + 2)
-        y0 = max(0, int((1.0 - max(ay, by) - pad) * R))
-        y1 = min(R, int((1.0 - min(ay, by) + pad) * R) + 2)
-        if x1 <= x0 or y1 <= y0:
-            return
-        sx = gx[y0:y1, x0:x1]
-        sy = gy[y0:y1, x0:x1]
-        cov, lt = _draw_capsule_field(sx, sy, ax, ay, bx, by, r0, r1)
-        m = cov > ht[y0:y1, x0:x1]
-        ht[y0:y1, x0:x1] = np.where(m, cov, ht[y0:y1, x0:x1])
-        t_val = t_start * (1.0 - lt) + t_end * lt
-        tt[y0:y1, x0:x1] = np.where(m, t_val, tt[y0:y1, x0:x1])
-        hue_var[y0:y1, x0:x1] = np.where(m, hv, hue_var[y0:y1, x0:x1])
-
-    # 95 soft flowing curved sea-lettuce (Ulva) ribbons & bushy feathery filaments (Photos 2 & 4!)
-    for bi in range(95):
-        bx0 = 0.04 + (bi / 94.0) * 0.92 + rng2.uniform(-0.014, 0.014)
-        b_len = rng2.uniform(0.30, 0.78) * (0.76 + 0.24 * math.sin(bx0 * math.pi))
-        lean = rng2.uniform(-0.42, 0.42)
-        wiggle = rng2.uniform(0.18, 0.42)
-        ph = rng2.uniform(0, math.tau)
-        hv = rng2.uniform(0.0, 1.0)
-        is_ulva = (bi % 3 == 0)
-        r_base = rng2.uniform(0.018, 0.030) if is_ulva else rng2.uniform(0.007, 0.012)
-        n_seg = 14
-        px, py = bx0, 0.0
-        for k in range(1, n_seg + 1):
-            t0 = (k - 1) / float(n_seg)
-            t1 = k / float(n_seg)
-            ang = lean * (0.35 + 0.95 * t1) + math.sin(t1 * 5.2 + ph) * wiggle
-            nx = px + math.sin(ang) * (b_len / n_seg)
-            ny = py + math.cos(ang) * (b_len / n_seg)
-            # ruffled Ulva ribbon swells gently in mid-blade then rounds off softly at tip
-            if is_ulva:
-                env0 = 0.55 + 0.60 * math.sin(t0 * math.pi)
-                env1 = 0.55 + 0.60 * math.sin(t1 * math.pi)
-            else:
-                env0 = 1.0 - 0.58 * t0
-                env1 = 1.0 - 0.65 * t1
-            add_turf_seg(px, py, nx, ny, r_base * env0, r_base * env1, t0, t1, hv)
-            # bushy feathery micro-tufts along filamentous strands
-            if (not is_ulva) and k >= 4 and (k % 2 == 0):
-                for side in (-1.0, 1.0):
-                    sa = ang + side * rng2.uniform(0.38, 0.72)
-                    sl = b_len * rng2.uniform(0.12, 0.22) * (1.1 - 0.5 * t1)
-                    add_turf_seg(nx, ny, nx + math.sin(sa) * sl, ny + math.cos(sa) * sl, r_base * 0.62, r_base * 0.28, t1, min(1.0, t1 + 0.16), hv)
-            px, py = nx, ny
-
-    nt = tile_fbm(R, 18, 3, seed=1523)
-    root_mat = np.clip((0.18 - gy) / 0.12, 0.0, 1.0) * (0.55 + 0.45 * nt)
-    h_tot = np.maximum(ht, root_mat * 0.75)
-    alpha_t = np.clip((h_tot - 0.12) / 0.28, 0.0, 1.0)
-    t_pad2 = np.where(ht > 0.02, tt, gy)
-    c_em0 = np.array([0.12, 0.28, 0.08])
-    c_em1 = np.array([0.40, 0.70, 0.18])
-    c_ol0 = np.array([0.24, 0.24, 0.08])
-    c_ol1 = np.array([0.58, 0.54, 0.18])
-    g_em = c_em0[None, None, :] * (1.0 - t_pad2[..., None]) + c_em1[None, None, :] * t_pad2[..., None]
-    g_ol = c_ol0[None, None, :] * (1.0 - t_pad2[..., None]) + c_ol1[None, None, :] * t_pad2[..., None]
-    mix_ol = np.clip((hue_var - 0.52) / 0.48, 0.0, 1.0)[..., None] * 0.68
-    rgb_t = (g_em * (1.0 - mix_ol) + g_ol * mix_ol) * (0.84 + 0.28 * nt[..., None])
-    ao_t = np.clip(0.32 + 0.68 * np.power(t_pad2, 0.6), 0.22, 1.0)
-    rough_t = 0.44 + 0.26 * (1.0 - np.clip(h_tot, 0.0, 1.0))
-    save_png(os.path.join(TEX_OUT, "algae_turf_albedo.png"), np.concatenate([np.clip(rgb_t, 0.0, 1.0), alpha_t[..., None]], axis=-1))
-    save_png(os.path.join(TEX_OUT, "algae_turf_normal.png"), height_to_normal(h_tot, 6.0))
-    save_png(os.path.join(TEX_OUT, "algae_turf_rough_ao.png"), np.stack([rough_t, ao_t, np.zeros_like(rough_t)], axis=-1))
-    print("  baked PBR set: algae_turf (RGBA)")
+    u = x / float(R - 1)
+    v = 1.0 - y / float(R - 1)
+    a = np.clip(u / EISENIA_BLADE_U, 0.0, 1.0)
+    n1 = tile_fbm(R, 6, 4, seed=1801)
+    n2 = tile_fbm(R, 24, 3, seed=1802)
+    f1, _e = tile_worley(R, 16, seed=1803)
+    fs, _e2 = tile_worley(R, 64, seed=1804)
+    blister = np.clip(1.0 - f1 * 1.15, 0.0, 1.0) ** 1.6
+    wrinkle = np.sin((v * 13.0 + 1.4 * (a - 0.5) ** 2 + 0.25 * n1) * math.tau) * 0.5 + 0.5
+    edge = np.minimum(a, 1.0 - a)
+    tooth = np.exp(-((((v * 30.0) % 1.0) - 0.5) / 0.16) ** 2) * (edge < 0.045)
+    flat = np.clip(edge * 8.0, 0.0, 1.0)
+    h_blade = 0.42 * wrinkle * (0.35 + 0.65 * flat) + 0.34 * blister * flat + 0.14 * n2 + 0.3 * tooth
+    g1 = np.clip(v / 0.25, 0.0, 1.0)[..., None]
+    g2 = np.clip((v - 0.25) / 0.75, 0.0, 1.0)[..., None]
+    base_c, mid_c, tip_c = np.array([0.20, 0.13, 0.05]), np.array([0.40, 0.29, 0.11]), np.array([0.48, 0.39, 0.17])
+    alb = base_c + (mid_c - base_c) * g1
+    alb = alb + (tip_c - alb) * g2
+    alb = alb * (0.84 + 0.2 * wrinkle[..., None]) * (0.9 + 0.2 * n1[..., None]) * (1.0 - 0.4 * tooth[..., None])
+    specks = ((fs < 0.16) & (n1 > 0.68) & (v < 0.45)).astype(np.float32)
+    alb = alb + (np.array([0.70, 0.68, 0.60]) - alb) * (specks * 0.65)[..., None]
+    alb = alb * (1.0 - 0.3 * np.clip((v - 0.93) / 0.07, 0.0, 1.0))[..., None]   # worn tips
+    rough = 0.34 + 0.16 * (1.0 - wrinkle) + 0.2 * specks
+    ao = 0.6 + 0.4 * (0.6 * wrinkle + 0.4 * (1.0 - blister * 0.5))
+    stripe = u >= EISENIA_STIPE[0] - 0.01
+    stri = np.sin(u * R * 0.9) * 0.5 + 0.5
+    st_alb = np.array([0.34, 0.24, 0.10]) * (0.9 + 0.12 * stri[..., None]) * (0.9 + 0.2 * n2[..., None])
+    alb = np.where(stripe[..., None], st_alb, alb)
+    h = np.where(stripe, 0.3 * stri + 0.2 * n2, h_blade)
+    rough = np.where(stripe, 0.5, rough)
+    ao = np.where(stripe, 0.85, ao)
+    save_pbr_set("eisenia", np.clip(alb, 0.0, 1.0), h, rough, ao, nrm_strength=4.0)
 
 
 def save_pbr_set(name, albedo, height, rough, ao, nrm_strength=5.0, em_mask=None):
@@ -626,13 +855,22 @@ def make_mesh_object(name):
     return ob, me, bm, uv1, uv2, col
 
 
-def finish_and_export(ob, me, bm, filename):
+def finish_and_export(ob, me, bm, filename, normals=None):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     bm.to_mesh(me)
     bm.free()
     # smooth shading across organic surfaces
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
     me.update()
+    if normals is not None:
+        # custom corner normals, normals(position, face normal) -> Vector
+        # (a dome over crossed turf cards, so the clump shades as one mass)
+        corner = [None] * len(me.loops)
+        for poly in me.polygons:
+            for li in poly.loop_indices:
+                corner[li] = normals(me.vertices[me.loops[li].vertex_index].co, poly.normal)
+        me.normals_split_custom_set(corner)
+        me.update()
     # basic placeholder material so glTF keeps mesh attributes cleanly
     mat = bpy.data.materials.new(name=ob.name)
     mat.use_nodes = True
@@ -1086,93 +1324,6 @@ def build_sea_grass(variant):
             b_col, t_col, rng.uniform(0, 10.0), segs=5
         )
     finish_and_export(ob, me, bm, f"sea_grass_{variant}.glb")
-
-
-# ------------------------------------------------------------------------------
-# 7. LUSH KELP CLUMP (multi-stipe forest clump with arched underwater canopy!)
-# ------------------------------------------------------------------------------
-def build_kelp_clump(variant):
-    rng = np.random.default_rng(7000 + variant * 53)
-    ob, me, bm, uv1, uv2, col = make_mesh_object(f"kelp_{variant}")
-    # 3 interwoven flexible stipes rising from a gnarled holdfast (6.0..7.5 m tall;
-    # WorldDecor always scales height <= depth - 1.3 m so it NEVER pokes out of water!)
-    H_main = 6.2 if variant == 0 else 7.4
-    n_stipes = 3
-    stem_c0 = (0.28, 0.22, 0.12, 0.0)
-    stem_c1 = (0.58, 0.50, 0.24, 0.0)
-
-    # root holdfast grasping the reef
-    for i in range(8):
-        a = (i / 8.0) * math.tau + rng.uniform(-0.2, 0.2)
-        add_tube_chain(
-            bm, uv1, uv2, col,
-            [Vector((0, 0, 0.22)), Vector((math.cos(a) * 0.24, math.sin(a) * 0.24, 0.04)),
-             Vector((math.cos(a) * 0.52, math.sin(a) * 0.52, -0.14))],
-            [0.055, 0.036, 0.015], 5,
-            [stem_c0, stem_c0, (0.18, 0.14, 0.08, 0.0)],
-            [(0.0, 0.0), (0.0, 0.0), (0.0, 0.0)], u_scale=2.0
-        )
-
-    for si in range(n_stipes):
-        h = H_main * (1.0 if si == 0 else rng.uniform(0.72, 0.92))
-        ph = rng.uniform(0, math.tau)
-        a_off = (si / float(n_stipes)) * math.tau
-        base_off = Vector((math.cos(a_off) * 0.14, math.sin(a_off) * 0.14, 0.0))
-        canopy_dir = Vector((math.cos(ph), math.sin(ph), 0.0))
-        n_pts = 14
-        pts = []
-        rads = []
-        cols = []
-        uv2s = []
-        for k in range(n_pts + 1):
-            t = k / float(n_pts)
-            # top 20% arches gracefully sideways like real kelp canopy under waves
-            arch = max(0.0, (t - 0.78) / 0.22)
-            z = t * h - (arch * arch) * 0.55
-            xy_sway = Vector((math.sin(t * 4.2 + ph) * 0.32 * t, math.cos(t * 3.6 + ph) * 0.28 * t, 0.0))
-            pts.append(base_off + xy_sway + canopy_dir * (arch * arch * 1.15) + Vector((0, 0, z)))
-            rads.append(0.042 * (1.0 - 0.55 * t))
-            cols.append(tuple(stem_c0[i] * (1.0 - t) + stem_c1[i] * t for i in range(4)))
-            uv2s.append((0.12 * t, t))
-        add_tube_chain(bm, uv1, uv2, col, pts, rads, 5, cols, uv2s, u_scale=0.6)
-
-        # lush spiral of wide ruffled fronds + golden gas bladders (pneumatocysts)
-        n_fronds = 18 if si == 0 else 13
-        ang = rng.uniform(0, math.tau)
-        for fi in range(n_fronds):
-            t = 0.12 + (fi / float(n_fronds - 1)) * 0.86
-            idx_f = t * n_pts
-            i0 = min(n_pts - 1, int(idx_f))
-            frac = idx_f - i0
-            p = pts[i0].lerp(pts[i0 + 1], frac)
-            ang += 2.35 + rng.uniform(-0.3, 0.3)
-            fdir = Vector((math.cos(ang), math.sin(ang), 0.0))
-            if t > 0.80:
-                # canopy fronds trail along current direction
-                fdir = (fdir * 0.4 + canopy_dir * 0.85).normalized()
-            # gas bladder bulb (slight golden glow on tips like Subnautica creepvine!)
-            b_end = p + fdir * 0.10 + Vector((0, 0, 0.03))
-            glow = 0.22 if (fi % 4 == 0 and t > 0.35) else 0.0
-            add_tube_chain(
-                bm, uv1, uv2, col,
-                [p, p.lerp(b_end, 0.55), b_end],
-                [0.018, 0.042, 0.022], 5,
-                [(0.52, 0.44, 0.18, 0.0), (0.98, 0.78, 0.22, glow), (0.68, 0.54, 0.20, 0.0)],
-                [(0.15, t), (0.18, t), (0.20, t)], u_scale=4.0
-            )
-            is_canopy = t > 0.82
-            L = rng.uniform(0.95, 1.45) * (1.35 if is_canopy else 1.0)
-            W = rng.uniform(0.13, 0.21) * (1.15 if is_canopy else 1.0)
-            b_col = (0.48 + 0.14 * t, 0.46 + 0.12 * t, 0.18, 0.0)
-            t_col = (0.86 + 0.12 * t, 0.78 + 0.10 * t, 0.28, 0.0)
-            add_organic_blade(
-                bm, uv1, uv2, col, b_end, fdir, L, W,
-                0.15 if is_canopy else rng.uniform(0.45, 0.82),
-                -0.12 if is_canopy else rng.uniform(-0.35, -0.05),
-                b_col, t_col, rng.uniform(0, 10.0), segs=6
-            )
-
-    finish_and_export(ob, me, bm, f"kelp_{variant}.glb")
 
 
 # ------------------------------------------------------------------------------
@@ -1801,92 +1952,313 @@ def build_urchin_cluster(variant):
 
 
 # ------------------------------------------------------------------------------
-# 14. FEATHERY SWAYING GREEN MARINE ALGAE BUSH (Photo 3: Caulerpa / Bryopsis!)
+# 14. GALÁPAGOS ALGAE: rock turf, Caulerpa, Sargassum and the Eisenia sea palm
 # ------------------------------------------------------------------------------
-def add_curved_algae_card(bm, uv1, uv2, col, base, dir_xy, length, width, arch_start, arch_end, twist, base_col, tip_col, segs=4):
-    """Multi-segment curved 3D frond card for alpha-cutout feathery marine algae.
-    UV.y = 0 at rock root -> 1 at swaying feathery tip (glTF maps to bottom->top of PNG).
-    UV2.x = flexibility (0 at root -> 1 at tips) so flora.gdshader waves the plume smoothly!
-    """
-    dir_xy = Vector((dir_xy.x, dir_xy.y, 0.0)).normalized()
-    side0 = Vector((-dir_xy.y, dir_xy.x, 0.0))
+def _path(base, d0, d1, length, segs):
+    """Points from base along a line that turns from direction d0 to d1."""
+    pts = [base.copy()]
+    for k in range(segs):
+        d = d0.lerp(d1, (k + 0.5) / segs).normalized()
+        pts.append(pts[-1] + d * (length / segs))
+    return pts
+
+
+def _along(pts, f):
+    """Point and unit tangent at fraction f of a polyline's length."""
+    lens = [(pts[i + 1] - pts[i]).length for i in range(len(pts) - 1)]
+    s = f * sum(lens)
+    for i, seg_len in enumerate(lens):
+        if s <= seg_len or i == len(lens) - 1:
+            return pts[i].lerp(pts[i + 1], min(1.0, s / max(seg_len, 1e-6))), (pts[i + 1] - pts[i]).normalized()
+        s -= seg_len
+
+
+def _lerp4(a, b, t):
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(4))
+
+
+def _dome_normals(radius):
+    """Normals of a low dome over a clump: its crossed cards then shade as one
+    soft canopy instead of as flat planes facing every way."""
+    return lambda p, fn: Vector((p.x / radius * 0.7, p.y / radius * 0.7, 1.0)).normalized()
+
+
+def _bush_normals(centre_z):
+    """Normals pointing out of a bush from a point on its axis, tilted up: its
+    cards shade as one rounded mass, never with dark backs."""
+    return lambda p, fn: ((p - Vector((0.0, 0.0, centre_z))).normalized() + Vector((0.0, 0.0, 0.7))).normalized()
+
+
+def add_card(bm, uv1, uv2, col, pts, side, half_w, rect, cols, flex=(0.0, 1.0), grow=None):
+    """A strip of quads along pts, half_w to each side along side, mapped to
+    the atlas rectangle rect = (u0, v0, u1, v1) with the root at v0."""
+    u0, v0, u1, v1 = rect
+    n = len(pts) - 1
     rings = []
-    p = base.copy()
-    for k in range(segs + 1):
-        t = k / float(segs)
-        ang = arch_start * (1.0 - t) + arch_end * t
-        d = dir_xy * math.cos(ang) + Vector((0.0, 0.0, math.sin(ang)))
-        if k > 0:
-            p = p + d * (length / segs)
-        nrm = side0.cross(d).normalized()
-        # gentle twist & cross-camber so every frond looks deeply 3D from any viewing angle
-        tw = twist * t
-        side = (side0 * math.cos(tw) + nrm * math.sin(tw)).normalized()
-        up_n = side.cross(d).normalized()
-        w = width * (0.48 + 0.52 * math.sin(min(1.0, t * 0.92 + 0.10) * math.pi * 0.78))
-        flex = t ** 1.25
-        c = tuple(base_col[i] * (1.0 - t) + tip_col[i] * t for i in range(4))
-        camber = up_n * (w * 0.14)
-        rings.append([
-            (p - side * w,          (0.0, t), (flex, t), c),
-            (p + camber,            (0.5, t), (flex * 0.85, t), c),
-            (p + side * w,          (1.0, t), (flex, t), c),
-        ])
+    for k, p in enumerate(pts):
+        t = k / float(n)
+        fl = flex[0] + (flex[1] - flex[0]) * t ** 1.2
+        g = t if grow is None else grow[k]
+        c = _lerp4(cols[0], cols[1], t)
+        v = v0 + (v1 - v0) * t
+        rings.append([(p - side * half_w, (u0, v), (fl, g), c), (p + side * half_w, (u1, v), (fl, g), c)])
     add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
 
 
-def build_feathery_algae(variant):
-    """Lush 3D swaying feathery emerald seaweed bush (inspired by user Photo 3!)."""
-    rng = np.random.default_rng(14000 + variant * 73)
-    ob, me, bm, uv1, uv2, col = make_mesh_object(f"feathery_algae_{variant}")
-    n_fronds = 16 if variant == 0 else 20
-    for i in range(n_fronds):
-        ring_idx = 0 if i < 6 else 1
-        a = (i / float(n_fronds)) * math.tau + rng.uniform(-0.28, 0.28)
-        r = rng.uniform(0.02, 0.12) if ring_idx == 0 else rng.uniform(0.10, 0.30)
-        base = Vector((math.cos(a) * r, math.sin(a) * r, -0.06))
-        out = Vector((math.cos(a + rng.uniform(-0.35, 0.35)), math.sin(a + rng.uniform(-0.35, 0.35)), 0.0))
-        L = rng.uniform(0.75, 1.35) if ring_idx == 0 else rng.uniform(0.55, 1.05)
-        W = rng.uniform(0.30, 0.48)
-        a_start = rng.uniform(0.95, 1.35) if ring_idx == 0 else rng.uniform(0.45, 0.95)
-        a_end = rng.uniform(0.10, 0.55) if ring_idx == 0 else rng.uniform(-0.18, 0.28)
-        tw = rng.uniform(-0.55, 0.55)
-        sh = rng.uniform(0.82, 1.0)
-        b_col = (0.58 * sh, 0.64 * sh, 0.52 * sh, 0.0)
-        t_col = (0.98 * sh, 1.00 * sh, 0.88 * sh, 0.0)
-        add_curved_algae_card(bm, uv1, uv2, col, base, out, L, W, a_start, a_end, tw, b_col, t_col, segs=4)
-    finish_and_export(ob, me, bm, f"feathery_algae_{variant}.glb")
+def add_stem(bm, uv1, uv2, col, pts, radii, sides, cols, flex, grow, strip):
+    """A tube along pts (its frame carried along, so it never twists) textured
+    with the solid strip (u0, u1) of an atlas."""
+    su0, su1 = strip
+    n = len(pts) - 1
+    rings = []
+    a_prev = None
+    for i, p in enumerate(pts):
+        tan = (pts[min(i + 1, n)] - pts[max(i - 1, 0)]).normalized()
+        if a_prev is None:
+            a_vec = _frame(tan)[0]
+        else:
+            a_vec = (a_prev - tan * a_prev.dot(tan)).normalized()
+        b_vec = tan.cross(a_vec).normalized()
+        a_prev = a_vec
+        t = i / float(n)
+        rings.append([(p + (a_vec * math.cos(math.tau * s / sides) + b_vec * math.sin(math.tau * s / sides)) * radii[i],
+                       (su0 + (su1 - su0) * s / sides, 0.1 + 0.8 * t), (flex[i], grow[i]), cols[i]) for s in range(sides)])
+    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
 
 
-# ------------------------------------------------------------------------------
-# 15. ROCK-HUGGING SWAYING FUZZY ALGAE TURF CARPET (Photos 2 & 4!)
-# ------------------------------------------------------------------------------
 def build_rock_algae_turf(variant):
-    """Broad, low-profile 3D swaying filamentous marine algae carpet designed to
-    drape directly across curved volcanic boulders & reef slabs (Photos 2 & 4!).
-    """
+    """A low, dense patch of turf on a dome that hugs a rounded boulder: tufts
+    of red and olive-brown filaments, green threads and forked Dictyota as
+    crossed cards, each kind growing in clusters of its own."""
     rng = np.random.default_rng(15000 + variant * 67)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"rock_algae_turf_{variant}")
-    n_tufts = 26 if variant == 0 else 32
-    spread_r = 1.05 if variant == 0 else 1.25
-    for i in range(n_tufts):
-        a = (i / float(n_tufts)) * math.tau * 2.3 + rng.uniform(-0.35, 0.35)
-        r = math.sqrt((i + 0.5) / float(n_tufts)) * spread_r
-        # Slight downward dome skirt so outer tufts hug rounded boulders without floating!
-        z_drop = -0.20 * ((r / spread_r) ** 1.7) - 0.05
-        base = Vector((math.cos(a) * r, math.sin(a) * r, z_drop))
-        # Orient tufts organically around the dome with slight outward flow
-        fdir = Vector((math.cos(a + rng.uniform(-0.9, 0.9)), math.sin(a + rng.uniform(-0.9, 0.9)), 0.0))
-        L = rng.uniform(0.32, 0.56) * (1.08 - 0.25 * (r / spread_r))
-        W = rng.uniform(0.32, 0.52)
-        a_start = rng.uniform(1.05, 1.42)
-        a_end = rng.uniform(0.35, 0.85)
-        tw = rng.uniform(-0.45, 0.45)
-        sh = rng.uniform(0.78, 1.0)
-        b_col = (0.54 * sh, 0.60 * sh, 0.48 * sh, 0.0)
-        t_col = (0.98 * sh, 1.00 * sh, 0.88 * sh, 0.0)
-        add_curved_algae_card(bm, uv1, uv2, col, base, fdir, L, W, a_start, a_end, tw, b_col, t_col, segs=3)
-    finish_and_export(ob, me, bm, f"rock_algae_turf_{variant}.glb")
+    R = 0.85 if variant == 0 else 1.0
+    n = 96 if variant == 0 else 100
+    weights = (0.22, 0.42, 0.26, 0.10) if variant == 0 else (0.34, 0.38, 0.08, 0.20)   # red, olive, green, Dictyota
+    seeds = []
+    for _ in range(6):
+        a, r = rng.uniform(0.0, math.tau), math.sqrt(rng.uniform()) * R
+        seeds.append((math.cos(a) * r, math.sin(a) * r, int(rng.choice(4, p=weights))))
+    for i in range(n):
+        a = i * 2.39996 + rng.uniform(-0.3, 0.3)
+        r = min(R, math.sqrt((i + 0.5) / n) * R * rng.uniform(0.92, 1.05))
+        x, y = math.cos(a) * r, math.sin(a) * r
+        kind = min(seeds, key=lambda sd: (sd[0] - x) ** 2 + (sd[1] - y) ** 2)[2]
+        if rng.uniform() < 0.22:
+            kind = int(rng.choice(4, p=weights))
+        out = Vector((x, y, 0.0)).normalized() if r > 1e-3 else Vector((1.0, 0.0, 0.0))
+        up = (Vector((0.0, 0.0, 1.0)) + out * rng.uniform(0.0, 0.35) * (r / R)).normalized()
+        h = (0.11 + 0.12 * (1.0 - (r / R) ** 1.5)) * rng.uniform(0.75, 1.25)
+        base = Vector((x, y, -0.13 * (r / R) ** 1.8 - 0.03))
+        b = rng.uniform(0.8, 1.05)
+        cols = ((0.42 * b, 0.40 * b, 0.38 * b, 0.0), (b, b, b, 0.0))
+        cu, cvv = TURF_CELLS[kind]
+        rect = (cu + 0.01, cvv + 0.004, cu + 0.49, cvv + 0.49)
+        yaw = rng.uniform(0.0, math.pi)
+        for j in range(2):
+            sd = Vector((math.cos(yaw + j * math.pi * 0.5), math.sin(yaw + j * math.pi * 0.5), 0.0))
+            sd = (sd - up * sd.dot(up)).normalized()
+            tip_d = (up + out * 0.3 + sd * rng.uniform(-0.15, 0.15)).normalized()
+            add_card(bm, uv1, uv2, col, _path(base, up, tip_d, h, 1), sd, h * 0.62, rect, cols)
+    finish_and_export(ob, me, bm, f"rock_algae_turf_{variant}.glb", normals=_dome_normals(R))
+
+
+def build_caulerpa(variant):
+    """Caulerpa: pale stolons creeping over the rock and upright fronds along
+    them, feathers (C. sertularioides, variant 0) or bunches of green grapes
+    (C. racemosa, variant 1, two crossed cards each)."""
+    rng = np.random.default_rng(14000 + variant * 73)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"caulerpa_{variant}")
+    R = 0.6
+    grapes = variant == 1
+
+    def ground(x, y):
+        return 0.012 - 0.06 * (math.hypot(x, y) / R) ** 2
+
+    def runner(p0, ang, length, turn, segs, draw=True):
+        pts = [Vector((p0.x, p0.y, ground(p0.x, p0.y)))]
+        for _k in range(segs):
+            ang += turn / segs
+            q = pts[-1] + Vector((math.cos(ang), math.sin(ang), 0.0)) * (length / segs)
+            pts.append(Vector((q.x, q.y, ground(q.x, q.y))))
+        m = len(pts)
+        if draw:
+            add_stem(bm, uv1, uv2, col, pts, [0.0085] * m, 3, [(0.62, 0.62, 0.58, 0.0)] * m, [0.0] * m, [0.0] * m, CAULERPA_STOLON)
+        return pts
+
+    for si in range(4):
+        a = si * math.tau / 4 + rng.uniform(-0.35, 0.35)
+        turn = rng.uniform(-0.9, 0.9)
+        main = runner(Vector((math.cos(a) * 0.05, math.sin(a) * 0.05, 0.0)), a, rng.uniform(0.38, 0.55), turn, 6)
+        branch = runner(main[3], a + (0.9 if turn < 0.0 else -0.9) + rng.uniform(-0.2, 0.2), rng.uniform(0.18, 0.26), -turn * 0.5, 3, False)
+        for pts in (main, branch):
+            total = sum((pts[i + 1] - pts[i]).length for i in range(len(pts) - 1))
+            s = 0.03
+            while s < total - 0.015:
+                p, _tan = _along(pts, s / total)
+                r = math.hypot(p.x, p.y)
+                la = rng.uniform(0.0, math.tau)
+                lean = Vector((math.cos(la), math.sin(la), 0.0)) * rng.uniform(0.1, 0.5)
+                if r > 1e-3:
+                    lean += Vector((p.x, p.y, 0.0)).normalized() * 0.2
+                up = (Vector((0.0, 0.0, 1.0)) + lean).normalized()
+                b = rng.uniform(0.82, 1.05)
+                cols = ((0.5 * b, 0.52 * b, 0.48 * b, 0.0), (b, b, b, 0.0))
+                yaw = rng.uniform(0.0, math.pi)
+                if grapes:
+                    h = rng.uniform(0.12, 0.22) * (1.0 - 0.3 * r / R)
+                    cu0, cu1 = CAULERPA_COLS[2 + int(rng.integers(2))]
+                    for j in range(2):
+                        sd = Vector((math.cos(yaw + j * math.pi * 0.5), math.sin(yaw + j * math.pi * 0.5), 0.0))
+                        add_card(bm, uv1, uv2, col, _path(p, up, up, h, 1), sd, h * 0.5 * (cu1 - cu0 - 0.008) / 0.973,
+                                 (cu0 + 0.004, 0.012, cu1 - 0.004, 0.985), cols)
+                else:
+                    h = rng.uniform(0.17, 0.30) * (1.0 - 0.3 * r / R)
+                    cu0, cu1 = CAULERPA_COLS[int(rng.integers(2))]
+                    sd = Vector((math.cos(yaw), math.sin(yaw), 0.0))
+                    tip_d = (up + lean * 1.2 + sd.cross(up) * rng.uniform(-0.25, 0.25)).normalized()
+                    add_card(bm, uv1, uv2, col, _path(p, up, tip_d, h, 2), sd, h * 0.5 * (cu1 - cu0 - 0.008) / 0.973,
+                             (cu0 + 0.004, 0.012, cu1 - 0.004, 0.985), cols)
+                s += (0.042 if grapes else 0.045) * rng.uniform(0.85, 1.15)
+    finish_and_export(ob, me, bm, f"caulerpa_{variant}.glb", normals=_dome_normals(R * 1.2))
+
+
+def build_sargassum(variant):
+    """Sargassum: a bushy brown alga on a small holdfast, a few long wiry axes
+    set all along with leafy branchlets whose air bladders hold it upright and
+    swaying. Variant 1 is taller and laxer, with fewer axes."""
+    rng = np.random.default_rng(16000 + variant * 79)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"sargassum_{variant}")
+    n_ax = 5 if variant == 0 else 4
+    lengths = (0.55, 0.85) if variant == 0 else (0.80, 1.10)
+    top_h = lengths[1] + 0.1
+    stem_c = (0.86, 0.82, 0.72, 0.0)
+    add_stem(bm, uv1, uv2, col, [Vector((0.0, 0.0, -0.03)), Vector((0.0, 0.0, 0.012)), Vector((0.0, 0.0, 0.07))],
+             [0.038, 0.02, 0.012], 5, [stem_c] * 3, [0.0] * 3, [0.0, 0.0, 0.05], SARGASSUM_STEM)
+    z_up = Vector((0.0, 0.0, 1.0))
+    for ai in range(n_ax):
+        az = ai * math.tau / n_ax + rng.uniform(-0.4, 0.4)
+        out = Vector((math.cos(az), math.sin(az), 0.0))
+        tilt = math.radians(rng.uniform(10.0, 26.0))
+        d0 = (z_up * math.cos(tilt) + out * math.sin(tilt)).normalized()
+        d1 = (z_up * math.cos(tilt * 1.7) + out * math.sin(tilt * 1.7)).normalized()
+        length = rng.uniform(*lengths)
+        segs = 8
+        wob = rng.uniform(0.0, math.tau)
+        pts = [Vector((0.0, 0.0, 0.06)) + out * 0.008]
+        for k in range(segs):
+            t = (k + 0.5) / segs
+            d = (d0.lerp(d1, t) + Vector((math.cos(wob + t * 5.0), math.sin(wob + t * 4.0), 0.0)) * 0.08).normalized()
+            pts.append(pts[-1] + d * (length / segs))
+        add_stem(bm, uv1, uv2, col, pts, [0.0048 - 0.0022 * k / segs for k in range(segs + 1)], 3, [stem_c] * (segs + 1),
+                 [0.08 + 0.55 * (k / segs) ** 1.1 for k in range(segs + 1)], [p.z / top_h for p in pts], SARGASSUM_STEM)
+        nb = 13 if variant == 0 else 14
+        for j in range(nb):
+            f = 0.1 + 0.88 * j / (nb - 1)
+            p, tan = _along(pts, min(f, 0.999))
+            fl = 0.08 + 0.55 * f ** 1.1
+            phi = j * 2.4 + ai * 1.3
+            radial = Vector((math.cos(phi), math.sin(phi), 0.0))
+            radial = (radial - tan * radial.dot(tan)).normalized()
+            ang = math.radians(rng.uniform(40.0, 56.0))
+            cd = (tan * math.cos(ang) + radial * math.sin(ang)).normalized()
+            sd = cd.cross(radial).normalized()
+            tw = rng.uniform(-0.6, 0.6)
+            sd = (sd * math.cos(tw) + cd.cross(sd) * math.sin(tw)).normalized()
+            lc = rng.uniform(0.2, 0.28) * (1.0 - 0.3 * f)
+            cu0, cu1 = SARGASSUM_CELLS[int(rng.integers(2))]
+            b = rng.uniform(0.85, 1.05)
+            cpts = _path(p, cd, (cd + tan * 0.35).normalized(), lc, 2)
+            add_card(bm, uv1, uv2, col, cpts, sd, lc * 0.5 * (cu1 - cu0 - 0.01) / 0.98, (cu0 + 0.005, 0.01, cu1 - 0.005, 0.99),
+                     ((0.7 * b, 0.68 * b, 0.62 * b, 0.0), (b, b, b, 0.0)), flex=(fl, min(1.0, fl + 0.35)),
+                     grow=[q.z / top_h for q in cpts])
+    finish_and_export(ob, me, bm, f"sargassum_{variant}.glb", normals=_bush_normals(top_h * 0.4))
+
+
+def add_eisenia_blade(bm, uv1, uv2, col, base, d0, d1, length, half_w, ph, flex0, tint, top_h):
+    """One corrugated blade: a narrow stalk, a broad middle, a pointed tip;
+    its margins ruffled and a shallow V across it."""
+    segs = 6
+    pts = _path(base, d0, d1, length, segs)
+    side0 = d0.cross(Vector((0.0, 0.0, 1.0)))
+    side0 = side0.normalized() if side0.length > 1e-4 else Vector((1.0, 0.0, 0.0))
+    rings = []
+    for k, p in enumerate(pts):
+        t = k / float(segs)
+        tan = (pts[min(k + 1, segs)] - pts[max(k - 1, 0)]).normalized()
+        side = (side0 - tan * side0.dot(tan)).normalized()
+        nrm = side.cross(tan).normalized()
+        w = half_w * (0.16 + 0.84 * math.sin(math.pi * min(1.0, t * 1.12)) ** 0.55) * (1.0 - 0.3 * t)
+        if k == segs:
+            w = half_w * 0.05
+        ruf = math.sin(t * 15.0 + ph) * half_w * 0.22 * min(1.0, t * 3.0)
+        fl = flex0 + (1.0 - flex0) * t ** 1.1
+        g = max(0.0, p.z) / top_h
+        shade = 0.72 + 0.28 * min(1.0, t * 2.5)
+        c = (tint[0] * shade, tint[1] * shade, tint[2] * shade, 0.0)
+        rings.append([(p - side * w + nrm * ruf, (0.0, t), (fl, g), c),
+                      (p + nrm * (half_w * 0.1), (EISENIA_BLADE_U * 0.5, t), (fl * 0.9, g), c),
+                      (p + side * w - nrm * ruf, (EISENIA_BLADE_U, t), (fl, g), c)])
+    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
+
+
+def _eisenia_plant(bm, uv1, uv2, col, rng, base, stipe_h, blades, blade_len, haptera, top_h):
+    """One sea palm: a branched holdfast, an upright stipe and, at its top,
+    two short arms fringed with blades that arch out and droop."""
+    z_up = Vector((0.0, 0.0, 1.0))
+    c_low, c_high = (0.72, 0.68, 0.62, 0.0), (0.95, 0.92, 0.86, 0.0)
+    for i in range(haptera):
+        a = i * math.tau / haptera + rng.uniform(-0.3, 0.3)
+        o = Vector((math.cos(a), math.sin(a), 0.0))
+        reach = rng.uniform(0.12, 0.17) * stipe_h ** 0.5
+        pts = [base + Vector((0.0, 0.0, 0.07)), base + o * reach * 0.45 + Vector((0.0, 0.0, 0.02)),
+               base + o * reach + Vector((0.0, 0.0, -0.04))]
+        add_stem(bm, uv1, uv2, col, pts, [0.022, 0.016, 0.009], 4, [c_low] * 3, [0.0] * 3, [0.0] * 3, EISENIA_STIPE)
+    segs = 8
+    lean = Vector((rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), 0.0)).normalized() * rng.uniform(0.04, 0.09) * stipe_h
+    ph = rng.uniform(0.0, math.tau)
+    pts = [base + z_up * (stipe_h * k / segs) + lean * (k / segs) ** 2
+           + Vector((math.sin(k * 0.7 + ph), math.cos(k * 0.6 + ph), 0.0)) * 0.012 for k in range(segs + 1)]
+    add_stem(bm, uv1, uv2, col, pts, [0.044 - 0.016 * k / segs for k in range(segs + 1)], 6,
+             [_lerp4(c_low, c_high, k / segs) for k in range(segs + 1)], [0.12 * (k / segs) ** 2 for k in range(segs + 1)],
+             [max(0.0, p.z) / top_h for p in pts], EISENIA_STIPE)
+    top = pts[-1]
+    az = rng.uniform(0.0, math.tau)
+    for arm_side in (1.0, -1.0):
+        o = Vector((math.cos(az), math.sin(az), 0.0)) * arm_side
+        arm = _path(top, (o * 0.6 + z_up * 0.8).normalized(), (o * 0.9 + z_up * 0.2).normalized(), 0.2 * stipe_h ** 0.5, 4)
+        add_stem(bm, uv1, uv2, col, arm, [0.027 - 0.01 * k / 4 for k in range(5)], 5, [c_high] * 5,
+                 [0.12 + 0.1 * k / 4 for k in range(5)], [max(0.0, p.z) / top_h for p in arm], EISENIA_STIPE)
+        perp = o.cross(z_up).normalized()
+        for bi in range(blades + 1):
+            f = 0.25 + 0.75 * bi / blades
+            p, _tan = _along(arm, min(f, 0.999))
+            if bi == blades:
+                # the arm ends in a blade
+                d0 = (o * 0.9 + z_up * 0.1).normalized()
+                d1 = (o * 0.45 - z_up * 0.9).normalized()
+            else:
+                m = 1.0 if bi % 2 == 0 else -1.0
+                spread = rng.uniform(0.35, 0.9)
+                d0 = (o * (1.0 - spread * 0.6) + perp * m * spread - z_up * rng.uniform(0.05, 0.3)).normalized()
+                d1 = (o * 0.25 + perp * m * spread * 0.35 - z_up * rng.uniform(1.0, 1.4)).normalized()
+            tint = (rng.uniform(0.85, 1.0), rng.uniform(0.8, 0.95), rng.uniform(0.68, 0.85))
+            add_eisenia_blade(bm, uv1, uv2, col, p, d0, d1, blade_len * rng.uniform(0.85, 1.15) * (0.75 + 0.35 * f),
+                              rng.uniform(0.05, 0.068), rng.uniform(0.0, math.tau), 0.22, tint, top_h)
+
+
+def build_eisenia(variant):
+    """Eisenia galapagensis, the Galápagos sea palm: variant 0 one plant,
+    variant 1 a tall one with a young one beside it."""
+    rng = np.random.default_rng(17000 + variant * 83)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"eisenia_{variant}")
+    if variant == 0:
+        _eisenia_plant(bm, uv1, uv2, col, rng, Vector((0.0, 0.0, 0.0)), 0.95, 13, 0.5, 6, 1.25)
+    else:
+        _eisenia_plant(bm, uv1, uv2, col, rng, Vector((0.0, 0.0, 0.0)), 1.15, 12, 0.54, 6, 1.45)
+        _eisenia_plant(bm, uv1, uv2, col, rng, Vector((0.36, -0.24, 0.0)), 0.5, 6, 0.34, 4, 1.45)
+    finish_and_export(ob, me, bm, f"eisenia_{variant}.glb")
+
 
 
 # ==============================================================================
@@ -1898,17 +2270,19 @@ BUILDERS = [
     ("brain_coral", build_brain_coral, 2), ("table_coral", build_table_coral, 2),
     ("branch_coral", build_branch_coral, 2), ("sponge", build_sponge_cluster, 2),
     ("sea_fan", build_sea_fan, 2), ("sea_grass", build_sea_grass, 2),
-    ("kelp", build_kelp_clump, 2), ("anemone", build_anemone, 2),
+    ("eisenia", build_eisenia, 2), ("anemone", build_anemone, 2),
     ("honeycomb_coral", build_honeycomb_coral, 2), ("spondylus", build_spondylus, 2),
     ("reef_mound", build_reef_mound, 2), ("bush_coral", build_bush_coral, 2),
-    ("urchin_cluster", build_urchin_cluster, 2), ("feathery_algae", build_feathery_algae, 2),
-    ("rock_algae_turf", build_rock_algae_turf, 2),
+    ("urchin_cluster", build_urchin_cluster, 2), ("caulerpa", build_caulerpa, 2),
+    ("rock_algae_turf", build_rock_algae_turf, 2), ("sargassum", build_sargassum, 2),
     ("pearl_oyster", build_pearl_oyster, 1), ("ulva", build_ulva, 1),
 ]
-# texture sets of their own (the shared coral, algae and kelp sets come from
-# generate_textures and generate_alpha_algae_textures)
+# texture sets of their own (the shared coral, sponge and seagrass sets come
+# from generate_textures)
 OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "pearl_oyster": generate_pearl_oyster_texture,
-                "ulva": generate_ulva_texture}
+                "ulva": generate_ulva_texture, "rock_algae_turf": generate_turf_texture,
+                "caulerpa": generate_caulerpa_texture, "sargassum": generate_sargassum_texture,
+                "eisenia": generate_eisenia_texture}
 
 if __name__ == "__main__":
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -1916,7 +2290,6 @@ if __name__ == "__main__":
     reset_scene()
     if not only:
         generate_textures()
-        generate_alpha_algae_textures()
     for name, fn in OWN_TEXTURES.items():
         if not only or name in only:
             fn()

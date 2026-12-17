@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bqyoboq65f31g"
-path="res://.godot/imported/kelp_1.glb-7c992dc79fdb60a2a24fd70d512391c9.scn"
+uid="uid://d4h1wv8mxk7cu"
+path="res://.godot/imported/caulerpa_1.glb-7d6346d6dff0557044d85d8b7b93608d.scn"
 
 [deps]
 
-source_file="res://assets/reef/kelp_1.glb"
-dest_files=["res://.godot/imported/kelp_1.glb-7c992dc79fdb60a2a24fd70d512391c9.scn"]
+source_file="res://assets/reef/caulerpa_1.glb"
+dest_files=["res://.godot/imported/caulerpa_1.glb-7d6346d6dff0557044d85d8b7b93608d.scn"]
 
 [params]
 

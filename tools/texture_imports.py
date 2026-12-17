@@ -6,9 +6,12 @@ Every material texture of the Blender-baked rocks (assets/reef/rocks) and reef
 flora (assets/textures/reef) is imported VRAM-compressed with mipmaps (a
 quarter of the memory of lossless, and no shimmer in the distance); normal maps
 use the normal-map mode (RGTC: two channels, Z rebuilt by NORMAL_MAP, so only
-shaders that write NORMAL_MAP may use them). The script writes the [params] of
-each <png>.import file and deletes the stale imported copy, so the next
-`godot --headless --import` re-imports exactly the textures it changed.
+shaders that write NORMAL_MAP may use them). The alpha-cut algae keep their
+mipmaps too: shaders/algae_cutout.gdshader lifts their coverage by the mip level
+it samples, so the fronds neither shimmer nor thin out in the distance. The
+script writes the [params] of each <png>.import file and deletes the stale
+imported copy, so the next `godot --headless --import` re-imports exactly the
+textures it changed.
 """
 import glob
 import os
@@ -82,18 +85,11 @@ def write_import(png, normal):
     return True
 
 
-# alpha-cutout frond sets keep their lossless, mip-less import: mipmaps would
-# average the alpha away and thin the fronds out in the distance
-SKIP = ("algae_",)
-
-
 def main():
     changed = 0
     total = 0
     for pattern, normal in SETS:
         for png in sorted(glob.glob(os.path.join(ROOT, pattern))):
-            if os.path.basename(png).startswith(SKIP):
-                continue
             total += 1
             if write_import(png, normal):
                 changed += 1

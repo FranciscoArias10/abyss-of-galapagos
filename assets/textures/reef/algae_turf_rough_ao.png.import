@@ -3,27 +3,28 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dtb1ve76vvx0v"
-path="res://.godot/imported/algae_turf_rough_ao.png-5b5ac27bf46ad1fb8a80760f8e16fb16.ctex"
+path.s3tc="res://.godot/imported/algae_turf_rough_ao.png-5b5ac27bf46ad1fb8a80760f8e16fb16.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/reef/algae_turf_rough_ao.png"
-dest_files=["res://.godot/imported/algae_turf_rough_ao.png-5b5ac27bf46ad1fb8a80760f8e16fb16.ctex"]
+dest_files=["res://.godot/imported/algae_turf_rough_ao.png-5b5ac27bf46ad1fb8a80760f8e16fb16.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=2
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

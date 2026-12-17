@@ -203,9 +203,11 @@ Snell), `seafloor` (arena con ondas + musgo marino + cáusticas), `volcanic_rock
 de basalto de cerca y una falda de arena que sigue el plano real del fondo bajo
 cada roca, con el color del terreno; ambos van en los datos de instancia del
 MultiMesh, ver `Seabed.skirt_data`), `rock` (basalto triplanar de fumarolas y
-columnas), `god_rays` (haces de sol bajo el agua, ver abajo), `flora` (corales/kelp opacos con Early-Z),
-`algae_cutout` (algas plumosas y césped marino 3D recortados por alfa que
-ondean con la corriente), `creature` (patrones de fauna y ondulación al nadar),
+columnas), `god_rays` (haces de sol bajo el agua, ver abajo), `flora` (corales,
+palmas marinas y hierba opacos con Early-Z), `algae_cutout` (césped de roca,
+*Caulerpa* y *Sargassum* recortados por alfa que ondean con la corriente; sube
+la cobertura según el mip que muestrea y, con `foliage_normals`, sombrea cada
+mata como una sola masa por las dos caras), `creature` (patrones de fauna y ondulación al nadar),
 `character`, `neoprene` (reloj/guantes), `sky`, `ui_blur`. Uniformes globales en
 `project.godot` → `[shader_globals]` (texturas del fondo, posición del
 jugador, corriente...).
@@ -277,7 +279,7 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef_rocks.py`: las texturas repetibles de basalto (`rock_*.png`) y
   musgo (`moss_*.png`) → `assets/textures/seafloor/` (laderas del fondo y
   detalle cercano de las rocas).
-- `make_reef.py`: esculpe 30 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp, anémonas, **algas plumosas 3D `feathery_algae_0..1` y césped marino de roca `rock_algae_turf_0..1`** montados sobre los vértices exactos de las rocas) → `assets/reef/*.glb` y 12 sets PBR (incluidos mapas RGBA con alfa para frondas de algas) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario). `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias.
+- `make_reef.py`: esculpe 34 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, anémonas y las algas de Galápagos: palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 16 sets de texturas (las de las tarjetas de algas, RGBA con alfa, pintadas mechón a mechón por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario). `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - `make_gear.py`: el equipo del buzo → `assets/gear/*.glb`. `dive_computer`
@@ -386,7 +388,7 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
 | `--specimens`, `--school=angel\|surgeon\|idol\|parrot`, `--sealife=`, `--fish=` | fauna |
 | `--near=malla` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño |
-| `--gputime` | imprime `[Perf] gpu=… cpu=…` (media de 120 fotogramas antes de `--frames`): mide el coste real de la GPU |
+| `--gputime` | imprime `[Perf] gpu=… cpu=… tris=… draws=…` (tiempos: media de 120 fotogramas antes de `--frames`; triángulos y draw calls del último): mide el coste real de la GPU |
 | `--spin=grados_s --drift=m_s --shots=F1,F2,...` | gira la vista y desliza la cámara (con `--hover`) y guarda `<shot>_F.png` en esos fotogramas: comprobar que nada parpadea ni desaparece al moverse (rayos de sol, LOD) |
 | `--exact` | con `--pos`, respeta la y exacta (no la eleva sobre el terreno): cuevas, túneles |
 | `--trace=N` | imprime `[Test] frame F pos (x, y, z)` cada N fotogramas: con `--swim`, comprobar que el buzo cruza una cueva sin chocar con muros invisibles (o que una pared sí lo para) |
@@ -407,8 +409,9 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   con sus fallos y por qué se descartaron sitios al colocar; falla con más
   de un 0,5 % de plantas mal puestas.
 - `python tools/texture_imports.py`: importa comprimidos (VRAM) y con mipmaps
-  los mapas horneados de rocas y flora (normales en modo normal-map/RGTC) y
-  borra la copia importada vieja; después `godot --headless --path . --import`.
+  los mapas horneados de rocas y flora, también las tarjetas de algas con alfa
+  (normales en modo normal-map/RGTC) y borra la copia importada vieja; después
+  `godot --headless --path . --import`.
 
 ### Trucos que ahorran tiempo
 - Las capturas con ventana y movimiento necesitan `--nomouse`.

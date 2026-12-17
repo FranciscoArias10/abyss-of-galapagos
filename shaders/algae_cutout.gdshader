@@ -1,6 +1,6 @@
-// Alpha-cutout 3D swaying Galápagos marine algae (feathery Caulerpa fronds &
-// Ulva/filamentous rock-hugging turf). Separated from flora.gdshader so opaque
-// corals, kelp and seagrass keep full hardware Early-Z depth rejection!
+// Alpha-cut swaying Galápagos algae (rock turf, Caulerpa fronds, Sargassum
+// branchlets). Separated from flora.gdshader so opaque corals, sea palms and
+// seagrass keep full hardware early-Z depth rejection.
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
 
@@ -19,6 +19,8 @@ uniform float brightness = 1.12;
 uniform float caustic_strength = 1.55;
 uniform float water_ceiling = -0.35;
 uniform float alpha_scissor = 0.36;
+uniform float mip_alpha_boost = 0.3;   // keeps thin filaments from fading out with distance
+uniform bool foliage_normals = false;   // both faces of a card take its baked canopy normal
 
 global uniform vec3 player_pos;
 global uniform vec3 water_current;
@@ -81,8 +83,14 @@ void vertex() {
 void fragment() {
 	vec2 uv = UV * uv_scale;
 	vec4 tex_sample = texture(albedo_tex, uv);
-	ALPHA = tex_sample.a;
+	// the small mipmaps average thin filaments away: lift their coverage by the
+	// mip level actually sampled (anisotropic filtering included)
+	float mip = textureQueryLod(albedo_tex, uv).x;
+	ALPHA = tex_sample.a * (1.0 + mip * mip_alpha_boost);
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
+	if (foliage_normals && !FRONT_FACING) {
+		NORMAL = -NORMAL;   // undo the back-face flip: the clump shades as one soft mass
+	}
 
 	vec3 tint = mix(albedo.rgb, albedo_alt.rgb, colony_var);
 	vec3 c = tint * tex_sample.rgb * COLOR.rgb * brightness;

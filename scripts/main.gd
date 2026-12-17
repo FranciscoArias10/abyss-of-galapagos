@@ -792,8 +792,8 @@ func _apply_test_args() -> void:
 ## regular flora there and all rocks are hidden. Page 0 also prints the list
 ## with triangle counts.
 const _GALLERY_MAT := {
-	"kelp": "kelp", "rock_algae_turf_0": "algae_turf_green", "rock_algae_turf_1": "algae_turf_olive",
-	"ribbon_algae": "ribbon_olive", "feathery_algae": "algae_feathery", "branch_coral": "branch_gold",
+	"eisenia": "eisenia", "rock_algae_turf_0": "algae_turf_green", "rock_algae_turf_1": "algae_turf_olive",
+	"ribbon_algae": "ribbon_glow", "caulerpa": "caulerpa", "sargassum": "sargassum", "branch_coral": "branch_gold",
 	"brain_coral_0": "brain_warm", "brain_coral_1": "brain_mauve", "anemone": "anemone_sun",
 	"sea_fan": "fan_red", "cup_coral": "cup_sun", "table_coral_0": "table_coral", "table_coral_1": "table_plum",
 	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "bush_coral_0": "bush_mauve",
@@ -969,7 +969,9 @@ func _check_test_exit() -> void:
 			_cpu_ms += RenderingServer.viewport_get_measured_render_time_cpu(rid)
 			_gpu_n += 1
 		if _frame == frames - 1 and _gpu_n > 0:
-			print("[Perf] gpu=%.2fms cpu=%.2fms (avg of %d frames)" % [_gpu_ms / _gpu_n, _cpu_ms / _gpu_n, _gpu_n])
+			print("[Perf] gpu=%.2fms cpu=%.2fms (avg of %d frames) tris=%d draws=%d" % [_gpu_ms / _gpu_n, _cpu_ms / _gpu_n, _gpu_n,
+					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
 	if args.has("shot") and _frame == frames:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(args["shot"])

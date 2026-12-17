@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c0u0fl3er5ib7"
-path="res://.godot/imported/feathery_algae_0.glb-f6644914d5815cf031c1c9adebcd010e.scn"
+uid="uid://crmo4gg8a2n7o"
+path="res://.godot/imported/eisenia_0.glb-9675fda0ed01e36f9c3482a46790d8fb.scn"
 
 [deps]
 
-source_file="res://assets/reef/feathery_algae_0.glb"
-dest_files=["res://.godot/imported/feathery_algae_0.glb-f6644914d5815cf031c1c9adebcd010e.scn"]
+source_file="res://assets/reef/eisenia_0.glb"
+dest_files=["res://.godot/imported/eisenia_0.glb-9675fda0ed01e36f9c3482a46790d8fb.scn"]
 
 [params]
 

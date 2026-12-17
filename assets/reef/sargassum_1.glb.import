@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bylko4b8e21i3"
-path="res://.godot/imported/feathery_algae_1.glb-4944b5a14c3c268c2fa2f8f74dfca41c.scn"
+uid="uid://dn7im8kwopjh8"
+path="res://.godot/imported/sargassum_1.glb-7620ca721886b3e230ed9297c42ceffd.scn"
 
 [deps]
 
-source_file="res://assets/reef/feathery_algae_1.glb"
-dest_files=["res://.godot/imported/feathery_algae_1.glb-4944b5a14c3c268c2fa2f8f74dfca41c.scn"]
+source_file="res://assets/reef/sargassum_1.glb"
+dest_files=["res://.godot/imported/sargassum_1.glb-7620ca721886b3e230ed9297c42ceffd.scn"]
 
 [params]
 
