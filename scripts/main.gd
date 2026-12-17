@@ -11,6 +11,9 @@ extends Node3D
 ##   --gputime (prints the GPU/CPU render time averaged over the last 120
 ##   frames before --frames; the FPS counter is capped when the window is in
 ##   the background, the measured render time is not)
+##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
+##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
+##   those frames too: checks that nothing pops or vanishes while you move
 
 static var instance: Game
 
@@ -448,6 +451,16 @@ func _process(delta: float) -> void:
 	if _frame == 150:
 		_max_dt = 0.0
 		terrain.worst_chunk_ms = 0.0   # ignore start-up (shader compilation)
+		WorldDecor.worst_slice_ms = 0.0
+	if (args.has("spin") or args.has("drift")) and player and _frame > 30:
+		# test: a moving view (turn and glide) without the real mouse or keys
+		player.set_look(player.rotation.y + deg_to_rad(float(args.get("spin", "0"))) * delta, player._pitch)
+		var fwd := -player.global_transform.basis.z
+		player.global_position += Vector3(fwd.x, 0.0, fwd.z).normalized() * float(args.get("drift", "0")) * delta
+	if args.has("shots") and args.has("shot") and str(_frame) in (args["shots"] as String).split(","):
+		var path: String = (args["shot"] as String).get_basename() + "_%d.png" % _frame
+		get_viewport().get_texture().get_image().save_png(path)
+		print("[Test] screenshot saved: ", path)
 	if args.has("tour") and _frame > 150 and _frame % 20 == 0 and player:
 		# stress test: cross the archipelago at ~ 2 chunks per second
 		player.global_position = Vector3(player.global_position.x + 7.0, -6.0, player.global_position.z + 4.0)
@@ -810,9 +823,9 @@ func _print_status() -> void:
 		player.oxygen, player.stamina, player.in_base, player.inventory])
 	print("[Status] base modules=%d power=%.1f integrity=%.2f hull=%.0f state=%d" % [base.modules.size(), base.power, base.integrity, base.hull, base.state])
 	print("[Status] wraiths ", states)
-	print("[Status] on_land=%s env=%d sub=%.2f pose=%s chunks=%d worst_frame=%.1fms worst_chunk=%.1fms biome=%s" % [
+	print("[Status] on_land=%s env=%d sub=%.2f pose=%s chunks=%d worst_frame=%.1fms worst_chunk=%.1fms worst_decor_slice=%.1fms biome=%s" % [
 		player.on_land, int(player.env_state), player.submersion, player.body.current_pose,
-		terrain.loaded_chunk_count(), _max_dt * 1000.0, terrain.worst_chunk_ms, Terrain.biome_at(player.global_position)])
+		terrain.loaded_chunk_count(), _max_dt * 1000.0, terrain.worst_chunk_ms, WorldDecor.worst_slice_ms, Terrain.biome_at(player.global_position)])
 	_max_dt = 0.0
 	if Audio.instance:
 		var a := Audio.instance

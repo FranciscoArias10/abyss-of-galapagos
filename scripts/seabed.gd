@@ -1,0 +1,610 @@
+class_name Seabed
+extends RefCounted
+## Where things meet the seabed.
+## - The exact height of the rendered terrain: the same triangles the chunk mesh
+##   draws (not the smooth noise), so nothing hovers over a slope.
+## - The volcanic rock set (tools/blender/make_volcanic_rocks.py): meshes with
+##   their baked maps, trimesh collision, ray probes and area-weighted surface
+##   samples that flora can root on.
+## - The deterministic rock layout of every chunk (reef outcrops, scattered
+##   boulders, lava slabs, rubble) and the Canal Bolívar landmarks (arch, cave).
+## - Anchoring tests: is a point inside a rock, what surface lies below it, how
+##   far the ground drops under a footprint.
+
+const STEP := Terrain.STEP
+const CELL := 8.0
+const BOULDERS := ["basalt_boulder_0", "basalt_boulder_1", "basalt_boulder_2", "basalt_boulder_3"]
+const LEDGES := ["lava_ledge_0", "lava_ledge_1", "lava_ledge_2"]
+const PINNACLES := ["lava_pinnacle_0", "lava_pinnacle_1"]
+const SLABS := ["lava_slab_0", "lava_slab_1"]
+const RUBBLE := ["rubble_0", "rubble_1", "rubble_2"]
+
+static var _info := {}
+static var _layouts := {}
+static var _landmarks: Array = []
+
+
+# ------------------------------------------------------------------- rocks
+
+## Everything the game needs about one rock of the set (cached): "mesh" (with
+## LODs and material), "tm" (TriangleMesh for probes) and "fn" (the outward
+## normal of each of its faces: TriangleMesh hits report a normal turned toward
+## the ray, which can't tell entering the rock from leaving it), "shape"
+## (trimesh collision), "foot" (footprint radius at the seabed), "reach"
+## (horizontal extent), "height", "aabb", and surface samples "sp" / "sn" /
+## "ss" (positions, normals, 1.0 where rock hangs overhead: the shade under lips).
+static func info(id: String) -> Dictionary:
+	if _info.has(id):
+		return _info[id]
+	var d := {}
+	_info[id] = d
+	var mesh := AssetFactory.volcanic_rock_mesh(id)
+	if mesh == null:
+		return d
+	d["mesh"] = mesh
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var nrms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var foot := 0.0
+	var reach := 0.0
+	var top := 0.0
+	for v in verts:
+		var r := Vector2(v.x, v.z).length()
+		reach = maxf(reach, r)
+		top = maxf(top, v.y)
+		if v.y < 0.3:
+			foot = maxf(foot, r)
+	d["foot"] = foot
+	d["reach"] = reach
+	d["height"] = top
+	d["aabb"] = mesh.get_aabb()
+	var tm := mesh.generate_triangle_mesh()
+	d["tm"] = tm
+	# outward face normals in TriangleMesh face order (the index order of the
+	# surface), oriented by the vertex normals so the winding convention can't
+	# flip them
+	var fn := PackedVector3Array()
+	fn.resize(idx.size() / 3)
+	for t in fn.size():
+		var i0 := idx[t * 3]
+		var i1 := idx[t * 3 + 1]
+		var i2 := idx[t * 3 + 2]
+		var n := (verts[i1] - verts[i0]).cross(verts[i2] - verts[i0])
+		if n.dot(nrms[i0] + nrms[i1] + nrms[i2]) < 0.0:
+			n = -n
+		fn[t] = n.normalized()
+	d["fn"] = fn
+	if not id.begins_with("rubble"):
+		d["shape"] = mesh.create_trimesh_shape()
+	# area-weighted samples of the visible skin
+	var tri_n := idx.size() / 3
+	var cum := PackedFloat32Array()
+	cum.resize(tri_n)
+	var total := 0.0
+	for t in tri_n:
+		var a := verts[idx[t * 3]]
+		total += (verts[idx[t * 3 + 1]] - a).cross(verts[idx[t * 3 + 2]] - a).length() * 0.5
+		cum[t] = total
+	d["area"] = total
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(id)
+	var sp := PackedVector3Array()
+	var sn := PackedVector3Array()
+	var ss := PackedFloat32Array()
+	var count := clampi(int(total * 7.0), 60, 2600)
+	for k in count:
+		var t := mini(cum.bsearch(rng.randf() * total), tri_n - 1)
+		var u := rng.randf()
+		var w := rng.randf()
+		if u + w > 1.0:
+			u = 1.0 - u
+			w = 1.0 - w
+		var i0 := idx[t * 3]
+		var i1 := idx[t * 3 + 1]
+		var i2 := idx[t * 3 + 2]
+		var p := verts[i0] * (1.0 - u - w) + verts[i1] * u + verts[i2] * w
+		if p.y < 0.04:
+			continue   # the buried skirt
+		var n := (nrms[i0] * (1.0 - u - w) + nrms[i1] * u + nrms[i2] * w).normalized()
+		var over := tm.intersect_ray(p + n * 0.05, Vector3.UP)
+		sp.append(p)
+		sn.append(n)
+		ss.append(0.0 if over.is_empty() else 1.0)
+	d["sp"] = sp
+	d["sn"] = sn
+	d["ss"] = ss
+	return d
+
+
+## Basis whose +Y is `up`, turned by `yaw` about it, scaled by s (sy along up).
+static func basis_up(up: Vector3, yaw: float, s: float, sy := -1.0) -> Basis:
+	var u := up.normalized()
+	var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var right := fwd.cross(u)
+	if right.length_squared() < 0.0001:
+		right = Vector3(cos(yaw), 0.0, -sin(yaw)).cross(u)
+		if right.length_squared() < 0.0001:
+			right = Vector3.RIGHT
+	right = right.normalized()
+	var back := right.cross(u).normalized()
+	return Basis(right * s, u * (sy if sy > 0.0 else s), back * s)
+
+
+# ------------------------------------------------------------------ layout
+
+## Smooth field in [-1, 1]: where the reef outcrops gather.
+static func reefiness(x: float, z: float) -> float:
+	var a := sin(x * 0.021 + 1.3) * cos(z * 0.018 - 0.4)
+	var b := sin((x * 0.71 - z * 0.7) * 0.043 + 2.1) * 0.5
+	var c := cos((x * 0.5 + z * 0.86) * 0.09 - 0.7) * 0.25
+	return clampf(a + b + c, -1.0, 1.0)
+
+
+## Rocks of a chunk (deterministic per key, cached): an Array of dictionaries
+## {id, xf, s, foot, top, kind} where kind is "outcrop", "boulder", "slab",
+## "rubble" or "landmark".
+static func layout(key: Vector2i) -> Array:
+	if _layouts.has(key):
+		return _layouts[key]
+	if _layouts.size() > 200:
+		_layouts.clear()
+	var out: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 92821 + 7, key.y * 68917 + 3))
+	var size := Terrain.CHUNK
+	var o := Vector2(key.x, key.y) * size
+	var rp := func() -> Vector2: return o + Vector2(rng.randf() * size, rng.randf() * size)
+	for lm: Dictionary in landmarks():
+		var c: Vector3 = (lm["xf"] as Transform3D).origin
+		if floori(c.x / size) == key.x and floori(c.z / size) == key.y:
+			out.append(lm)
+	var canal := o.distance_to(Vector2.ZERO) < 200.0
+
+	# 1. reef outcrops: a lava ledge or pinnacle with boulders leaning on it and
+	#    rubble around; in the canal they gather into reefs, shallow ones included
+	var tries := 10 if canal else 5
+	for _i in tries:
+		var p: Vector2 = rp.call()
+		if p.length() < 14.0 or reefiness(p.x, p.y) < (-0.4 if canal else 0.05):
+			rng.randf()
+			continue
+		var h := Terrain.height_at(p.x, p.y)
+		if h > -3.4 or h < -95.0 or _crowded(out, p, 6.0):
+			continue
+		var depth := -h
+		var id: String
+		if depth > 13.0 and rng.randf() < 0.38:
+			id = PINNACLES[rng.randi() % PINNACLES.size()]
+		else:
+			id = LEDGES[rng.randi() % LEDGES.size()]
+		var inf := info(id)
+		if inf.is_empty() or not inf.has("mesh"):
+			continue
+		# the top stays at least 1.6 m under the surface
+		var s := minf(rng.randf_range(0.85, 1.4), (depth - 1.6) / float(inf["height"]))
+		if s < 0.5:
+			continue
+		var main := _place(out, id, p, s, rng.randf() * TAU, 0.15, "outcrop")
+		var mf: float = main["foot"]
+		for _b in rng.randi_range(3, 6):
+			var a := rng.randf() * TAU
+			var q := p + Vector2(cos(a), sin(a)) * mf * rng.randf_range(0.8, 1.3)
+			var bid: String = BOULDERS[rng.randi() % BOULDERS.size()]
+			var bh := Terrain.height_at(q.x, q.y)
+			var bs := minf(rng.randf_range(0.7, 1.5), (-bh - 1.4) / float(info(bid).get("height", 2.0)))
+			if bs >= 0.4:
+				_place(out, bid, q, bs, rng.randf() * TAU, 0.55, "boulder")
+		for _r in rng.randi_range(6, 14):
+			var a := rng.randf() * TAU
+			var q := p + Vector2(cos(a), sin(a)) * mf * rng.randf_range(0.95, 2.1)
+			if Terrain.height_at(q.x, q.y) < -1.5:
+				_place(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.7, 1.7), rng.randf() * TAU, 0.9, "rubble")
+
+	# 2. scattered boulders: alone, in pairs, or piled three to five together
+	for _i in rng.randi_range(3, 6) + (3 if canal else 0):
+		var p: Vector2 = rp.call()
+		if p.length() < 11.0:
+			continue
+		var h := Terrain.height_at(p.x, p.y)
+		if h > -2.0 or _crowded(out, p, 2.5):
+			continue
+		var bid: String = BOULDERS[rng.randi() % BOULDERS.size()]
+		var s := minf(rng.randf_range(0.8, 1.9), (-h - 1.4) / float(info(bid).get("height", 2.0)))
+		if s < 0.4:
+			continue
+		var e := _place(out, bid, p, s, rng.randf() * TAU, 0.6, "boulder")
+		var roll := rng.randf()
+		var mates := 0 if roll < 0.4 else (1 if roll < 0.7 else rng.randi_range(2, 4))
+		for _m in mates:
+			var a := rng.randf() * TAU
+			var q := p + Vector2(cos(a), sin(a)) * float(e["foot"]) * rng.randf_range(0.9, 1.5)
+			var b2: String = BOULDERS[rng.randi() % BOULDERS.size()]
+			var s2 := minf(s * rng.randf_range(0.45, 0.85), (-Terrain.height_at(q.x, q.y) - 1.4) / float(info(b2).get("height", 2.0)))
+			if s2 >= 0.35:
+				_place(out, b2, q, s2, rng.randf() * TAU, 0.6, "boulder")
+
+	# 3. lava pavement slabs on the flatter ground
+	for _i in rng.randi_range(1, 3) + (1 if canal else 0):
+		var p: Vector2 = rp.call()
+		var h := Terrain.height_at(p.x, p.y)
+		if p.length() < 14.0 or h > -2.4 or h < -60.0 or Terrain.normal_at(p.x, p.y).y < 0.85 or _crowded(out, p, 4.0):
+			continue
+		_place(out, SLABS[rng.randi() % SLABS.size()], p, rng.randf_range(0.8, 1.4), rng.randf() * TAU, 0.85, "slab")
+
+	# 4. loose rubble on the sand
+	for _i in rng.randi_range(10, 18):
+		var p: Vector2 = rp.call()
+		if p.length() < 6.0 or Terrain.height_at(p.x, p.y) > -1.2:
+			continue
+		_place(out, RUBBLE[rng.randi() % RUBBLE.size()], p, rng.randf_range(0.6, 1.5), rng.randf() * TAU, 0.9, "rubble")
+	_layouts[key] = out
+	return out
+
+
+static func _crowded(list: Array, p: Vector2, r: float) -> bool:
+	# the landmarks reach across chunk borders: keep every chunk's rocks off them
+	for e: Dictionary in list + landmarks():
+		if e["kind"] == "rubble":
+			continue
+		var c: Vector3 = (e["xf"] as Transform3D).origin
+		var rr: float = r + float(e["foot"]) * 0.8
+		if Vector2(c.x, c.z).distance_squared_to(p) < rr * rr:
+			return true
+	return false
+
+
+## Seats a rock: its base plane (tilted part-way to the slope) goes under the
+## lowest ground below the footprint, so no edge of the base hangs in the water.
+static func _place(list: Array, id: String, p: Vector2, s: float, yaw: float, align: float, kind: String) -> Dictionary:
+	var inf := info(id)
+	var foot: float = float(inf.get("foot", 1.0)) * s
+	var up := Vector3.UP.lerp(Terrain.normal_at(p.x, p.y), align).normalized()
+	var base := INF
+	for k in 9:
+		var q := p
+		if k > 0:
+			var a := yaw + k * TAU / 8.0
+			q = p + Vector2(cos(a), sin(a)) * foot * 0.85
+		var off := (up.x * (q.x - p.x) + up.z * (q.y - p.y)) / up.y
+		base = minf(base, ground_y(q.x, q.y) + off)
+	var y := base - 0.12 * s - 0.06
+	var xf := Transform3D(basis_up(up, yaw, s), Vector3(p.x, y, p.y))
+	var e := {"id": id, "xf": xf, "s": s, "foot": foot, "top": y + float(inf.get("height", 1.0)) * s, "kind": kind}
+	list.append(e)
+	return e
+
+
+## Canal Bolívar landmarks: the sea arch (opening turned to the dive site) and
+## the cave with its tunnel and skylight, near the reef marker of the map.
+static func landmarks() -> Array:
+	if not _landmarks.is_empty():
+		return _landmarks
+	var a: Variant = Terrain.meta.get("arch")
+	var ap := Vector2(a[0], a[1]) if a is Array else Vector2(-22.0, -94.0)
+	var r: Variant = Terrain.meta.get("reef")
+	var cp := Vector2(r[0], r[1]) if r is Array else Vector2(-54.0, 18.0)
+	for spec in [["rock_arch_0", ap, atan2(-ap.x, -ap.y)], ["rock_cave_0", cp, atan2(cp.y, -cp.x)]]:
+		var id: String = spec[0]
+		var p: Vector2 = spec[1]
+		var inf := info(id)
+		if not inf.has("mesh"):
+			continue
+		var h := Terrain.height_at(p.x, p.y)
+		var s := clampf((-h - 2.5) / float(inf["height"]), 0.55, 1.0)
+		_place(_landmarks, id, p, s, spec[2], 0.0, "landmark")
+	return _landmarks
+
+
+# ------------------------------------------------------------- the ground
+
+static var _hs := PackedFloat32Array()
+static var _hs_n := 0
+static var _hs_i0 := 0
+static var _hs_j0 := 0
+
+
+static var _vh := {}     # grid heights met outside the current chunk (height_at is costly)
+
+
+static func _gh(i: int, j: int) -> float:
+	var gi := i - _hs_i0
+	var gj := j - _hs_j0
+	if gi >= 0 and gj >= 0 and gi < _hs_n and gj < _hs_n:
+		return _hs[gj * _hs_n + gi]
+	var k := Vector2i(i, j)
+	var h: Variant = _vh.get(k)
+	if h == null:
+		if _vh.size() > 60000:
+			_vh.clear()
+		h = Terrain.height_at(i * STEP, j * STEP)
+		_vh[k] = h
+	return h
+
+
+## Height of the rendered terrain surface at (x, z): the chunk mesh's own
+## triangles (a = (i, j), b = (i+1, j), c = (i, j+1), d = (i+1, j+1); faces abc
+## and bdc), so a base set here touches exactly what is drawn.
+static func ground_y(x: float, z: float) -> float:
+	var fx := x / STEP
+	var fz := z / STEP
+	var i := floori(fx)
+	var j := floori(fz)
+	fx -= i
+	fz -= j
+	var hb := _gh(i + 1, j)
+	var hc := _gh(i, j + 1)
+	if fx + fz <= 1.0:
+		var ha := _gh(i, j)
+		return ha + (hb - ha) * fx + (hc - ha) * fz
+	var hd := _gh(i + 1, j + 1)
+	return hd + (hc - hd) * (1.0 - fx) + (hb - hd) * (1.0 - fz)
+
+
+## How far the ground falls below the plane through (x, ground, z) with normal
+## `up` within `r` of the centre (0 on flat ground): sink a footprint by this
+## much and none of its edge floats.
+static func ground_drop(x: float, z: float, up: Vector3, r: float) -> float:
+	var y := ground_y(x, z)
+	var drop := 0.0
+	for k in 6:
+		var a := k * TAU / 6.0 + 0.3
+		var qx := x + cos(a) * r
+		var qz := z + sin(a) * r
+		var plane := y - (up.x * (qx - x) + up.z * (qz - z)) / up.y
+		drop = maxf(drop, plane - ground_y(qx, qz))
+	return drop
+
+
+# ------------------------------------------------------------------ probes
+
+static var _pr_xf: Array[Transform3D] = []
+static var _pr_inv: Array[Transform3D] = []
+static var _pr_nrm: Array[Basis] = []           # model -> world for normals
+static var _pr_tm: Array[TriangleMesh] = []
+static var _pr_fn: Array[PackedVector3Array] = []
+static var _pr_box: Array[AABB] = []
+static var _pr_cells := {}
+
+
+## Prepares the probes for populating one chunk: the chunk's terrain samples
+## (hs: n * n heights with a one-sample border, as Terrain builds them) and
+## every rock of this chunk and its neighbours that reaches into it. Returns
+## the chunk's own layout, each rock tagged with its probe index ("probe").
+static func begin_chunk(key: Vector2i, hs: PackedFloat32Array, n: int) -> Array:
+	_hs = hs
+	_hs_n = n
+	_hs_i0 = roundi(key.x * Terrain.CHUNK / STEP) - 1
+	_hs_j0 = roundi(key.y * Terrain.CHUNK / STEP) - 1
+	# fresh arrays, not cleared ones: a chunk whose decor is still being built
+	# over several frames keeps its own (see state / use)
+	var xfs: Array[Transform3D] = []
+	var invs: Array[Transform3D] = []
+	var nrms: Array[Basis] = []
+	var tms: Array[TriangleMesh] = []
+	var fns: Array[PackedVector3Array] = []
+	var boxes: Array[AABB] = []
+	_pr_xf = xfs
+	_pr_inv = invs
+	_pr_nrm = nrms
+	_pr_tm = tms
+	_pr_fn = fns
+	_pr_box = boxes
+	_pr_cells = {}
+	if _layouts.size() > 300:
+		_layouts.clear()
+	var lists := {}
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			lists[Vector2i(dx, dz)] = layout(key + Vector2i(dx, dz))
+	var area := AABB(Vector3(key.x * Terrain.CHUNK - 4.0, -500.0, key.y * Terrain.CHUNK - 4.0),
+			Vector3(Terrain.CHUNK + 8.0, 1000.0, Terrain.CHUNK + 8.0))
+	for off: Vector2i in lists:
+		var own := off == Vector2i.ZERO
+		for e: Dictionary in lists[off]:
+			if own:
+				e["probe"] = -1
+			var inf := info(e["id"])
+			if not inf.has("tm"):
+				continue
+			var xf: Transform3D = e["xf"]
+			var box: AABB = xf * (inf["aabb"] as AABB)
+			if not box.intersects(area):
+				continue
+			var pi := _pr_xf.size()
+			if own:
+				e["probe"] = pi
+			_pr_xf.append(xf)
+			_pr_inv.append(xf.affine_inverse())
+			_pr_nrm.append(xf.basis.inverse().transposed())
+			_pr_tm.append(inf["tm"])
+			_pr_fn.append(inf["fn"])
+			_pr_box.append(box)
+			for cz in range(floori(box.position.z / CELL), floori(box.end.z / CELL) + 1):
+				for cx in range(floori(box.position.x / CELL), floori(box.end.x / CELL) + 1):
+					var ck := Vector2i(cx, cz)
+					var cell: PackedInt32Array = _pr_cells.get(ck, PackedInt32Array())
+					cell.append(pi)
+					_pr_cells[ck] = cell
+	return lists[Vector2i.ZERO]
+
+
+## The probes and terrain samples begin_chunk set up, to bring back with use()
+## when the decor of a chunk resumes on a later frame.
+static func state() -> Array:
+	return [_hs, _hs_n, _hs_i0, _hs_j0, _pr_xf, _pr_inv, _pr_nrm, _pr_tm, _pr_fn, _pr_box, _pr_cells]
+
+
+static func use(st: Array) -> void:
+	_hs = st[0]
+	_hs_n = st[1]
+	_hs_i0 = st[2]
+	_hs_j0 = st[3]
+	_pr_xf = st[4]
+	_pr_inv = st[5]
+	_pr_nrm = st[6]
+	_pr_tm = st[7]
+	_pr_fn = st[8]
+	_pr_box = st[9]
+	_pr_cells = st[10]
+
+
+static func _near(x: float, z: float) -> PackedInt32Array:
+	return _pr_cells.get(Vector2i(floori(x / CELL), floori(z / CELL)), PackedInt32Array())
+
+
+## True when p is inside solid rock: a ray straight up first meets the skin
+## from behind (leaving the rock through a face whose outward normal points
+## along the ray). The rocks are open at their buried base, so the sand under
+## them counts as inside too. `skip` ignores one probe index (the rock a
+## sample belongs to).
+static func inside_rock(p: Vector3, skip := -1) -> bool:
+	for i in _near(p.x, p.z):
+		if i == skip or not _pr_box[i].has_point(p):
+			continue
+		var inv := _pr_inv[i]
+		if inside_model(_pr_tm[i], _pr_fn[i], inv * p, inv.basis * Vector3.UP):
+			return true
+	return false
+
+
+## True when q is in rock or under the sand.
+static func solid(q: Vector3) -> bool:
+	return q.y < ground_y(q.x, q.z) or inside_rock(q)
+
+
+## The same test in one rock's own space (tm and fn from info()).
+static func inside_model(tm: TriangleMesh, fn: PackedVector3Array, lp: Vector3, ldir: Vector3) -> bool:
+	var hit := tm.intersect_ray(lp, ldir)
+	return not hit.is_empty() and fn[int(hit["face_index"])].dot(ldir) > 0.0
+
+
+## Highest rock surface met going straight down at (x, z) from y0 to y1:
+## {"position", "normal", "rock"} or {} when the segment meets no rock.
+static func rock_below(x: float, z: float, y0: float, y1: float, skip := -1) -> Dictionary:
+	var best := {}
+	for i in _near(x, z):
+		if i == skip:
+			continue
+		var box := _pr_box[i]
+		if x < box.position.x or x > box.end.x or z < box.position.z or z > box.end.z or y1 > box.end.y or y0 < box.position.y:
+			continue
+		var inv := _pr_inv[i]
+		var hit := _pr_tm[i].intersect_segment(inv * Vector3(x, y0, z), inv * Vector3(x, y1, z))
+		if hit.is_empty():
+			continue
+		var p: Vector3 = _pr_xf[i] * (hit["position"] as Vector3)
+		if best.is_empty() or p.y > (best["position"] as Vector3).y:
+			var n := (_pr_nrm[i] * _pr_fn[i][int(hit["face_index"])]).normalized()
+			best = {"position": p, "normal": n, "rock": i}
+	return best
+
+
+## First solid surface (any rock near the chunk, or the seabed) met along the
+## segment a -> b, as a fraction of its length; -1.0 when it meets none, 0.0
+## when a itself is under the sand.
+static func first_hit(a: Vector3, b: Vector3) -> float:
+	var ga := a.y - ground_y(a.x, a.z)
+	if ga <= 0.0:
+		return 0.0
+	var best := -1.0
+	var length := a.distance_to(b)
+	var seg := AABB(a, Vector3.ZERO).expand(b).grow(0.02)
+	var cands := _near(a.x, a.z)
+	var cb := Vector2i(floori(b.x / CELL), floori(b.z / CELL))
+	if cb != Vector2i(floori(a.x / CELL), floori(a.z / CELL)):
+		cands = cands + _near(b.x, b.z)
+	for i in cands:
+		if not _pr_box[i].intersects(seg):
+			continue
+		var inv := _pr_inv[i]
+		var hit := _pr_tm[i].intersect_segment(inv * a, inv * b)
+		if hit.is_empty():
+			continue
+		var t := a.distance_to(_pr_xf[i] * (hit["position"] as Vector3)) / length
+		if best < 0.0 or t < best:
+			best = t
+	if b.y - ground_y(b.x, b.z) <= 0.0:
+		var t0 := 0.0
+		var t1 := 1.0
+		for _i in 7:
+			var tm := (t0 + t1) * 0.5
+			var q := a.lerp(b, tm)
+			if q.y > ground_y(q.x, q.z):
+				t0 = tm
+			else:
+				t1 = tm
+		var tg := (t0 + t1) * 0.5
+		if best < 0.0 or tg < best:
+			best = tg
+	return best
+
+
+## Per-instance custom data for a rock's sand skirt (volcanic_rock.gdshader):
+## the seabed under the rock as a plane in the rock's own space
+## (y = a + b * x + c * z, unscaled units) and the terrain colour packed in w.
+static func skirt_data(e: Dictionary) -> Color:
+	var xf: Transform3D = e["xf"]
+	var s: float = e["s"]
+	var foot: float = float(e["foot"]) / s
+	var inv := xf.affine_inverse()
+	# least squares over the centre and a ring under the footprint
+	var sx := 0.0
+	var sz := 0.0
+	var sy := 0.0
+	var sxx := 0.0
+	var szz := 0.0
+	var sxy := 0.0
+	var szy := 0.0
+	var n := 0.0
+	for k in 9:
+		var lx := 0.0
+		var lz := 0.0
+		if k > 0:
+			var a := k * TAU / 8.0
+			lx = cos(a) * foot * 0.9
+			lz = sin(a) * foot * 0.9
+		var w := xf * Vector3(lx, 0.0, lz)
+		var g := inv * Vector3(w.x, ground_y(w.x, w.z), w.z)
+		sx += g.x
+		sz += g.z
+		sy += g.y
+		sxx += g.x * g.x
+		szz += g.z * g.z
+		sxy += g.x * g.y
+		szy += g.z * g.y
+		n += 1.0
+	var mx := sx / n
+	var mz := sz / n
+	var my := sy / n
+	var vx := maxf(sxx / n - mx * mx, 0.0001)
+	var vz := maxf(szz / n - mz * mz, 0.0001)
+	var b := (sxy / n - mx * my) / vx
+	var c := (szy / n - mz * my) / vz
+	var a := my - b * mx - c * mz
+	var o := xf.origin
+	var col := Terrain.color_for(o.x, o.z, ground_y(o.x, o.z), Terrain.normal_at(o.x, o.z).y) * 0.64
+	var packed := roundi(clampf(col.r, 0.0, 1.0) * 255.0) * 65536 + roundi(clampf(col.g, 0.0, 1.0) * 255.0) * 256 			+ roundi(clampf(col.b, 0.0, 1.0) * 255.0)
+	return Color(a, b, c, packed + 1.0)
+
+
+## Anchors something with a footprint of radius r on the open seabed at (x, z):
+## {"pos", "up"} with the base sunk by the ground's drop under the footprint,
+## or {} when rock covers the spot or presses into the footprint, or an
+## overhang hangs lower than `height` above it.
+static func ground_anchor(x: float, z: float, r: float, align: float, height := 0.5, sink := 0.03) -> Dictionary:
+	var y := ground_y(x, z)
+	if inside_rock(Vector3(x, y + 0.12, z)):
+		return {}
+	if r > 0.15:
+		for k in 4:
+			var a := k * TAU / 4.0 + 0.6
+			var q := Vector3(x + cos(a) * r * 0.8, 0.0, z + sin(a) * r * 0.8)
+			q.y = ground_y(q.x, q.z) + 0.12
+			if inside_rock(q):
+				return {}
+	if not _near(x, z).is_empty() and not rock_below(x, z, y + height, y + 0.05).is_empty():
+		return {}
+	var up := Vector3.UP.lerp(Terrain.normal_at(x, z), align).normalized()
+	var drop := ground_drop(x, z, up, r) if r > 0.1 else 0.0
+	return {"pos": Vector3(x, y - drop - sink, z), "up": up}

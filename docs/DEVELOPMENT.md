@@ -79,8 +79,19 @@ nada.
   se cargan alrededor del jugador. `Terrain.height_at(x, z)`.
 - `water.gd`: modelo de agua compartido (olas Gerstner, corriente, oleaje,
   plumas de las fumarolas). `Water.wave_height`, `Water.current_at`.
-- `world_decor.gd`: rocas, flora, fumarolas, arco, peces y fauna por chunk
-  (determinista).
+- `world_decor.gd`: rocas, flora, fumarolas, peces y fauna por chunk
+  (determinista). Cada planta se ancla con `Seabed` (ver abajo): tabla
+  `FOOT` por familia de malla (radio de la base, hundimiento, cuánto se
+  inclina hacia la normal, altura), `_plant` (sobre roca) y `_plant_ground`
+  (sobre la arena).
+- `seabed.gd`: dónde las cosas tocan el fondo. Altura **exacta** del terreno
+  dibujado (`ground_y`, los mismos triángulos del chunk, no el ruido suave),
+  el set de rocas volcánicas (`info(id)`: malla, `TriangleMesh`, colisión,
+  muestras de superficie con su normal y si hay roca encima), la
+  distribución determinista de rocas por chunk (`layout`: afloramientos con
+  bloques y cascajo alrededor, bloques sueltos, losas, cascajo, y el arco y
+  la cueva del Canal Bolívar) y las pruebas de anclaje (`inside_rock`,
+  `rock_below`, `first_hit`, `ground_anchor`).
 - `asset_factory.gd`: **modelado procedural** de casi todo (rocas, basalto,
   flora, menas, equipo) a partir de primitivas + ruido; cachea mallas por id.
   Si existe `assets/custom/<id>.glb` (o `.obj`), lo usa en su lugar.
@@ -181,10 +192,12 @@ nada.
 
 ### Shaders (`shaders/`)
 `water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
-Snell), `seafloor` (arena con ondas + musgo marino + cáusticas), `rock` (basalto
-triplanar; en las rocas de Blender lee el color de vértice R=AO, G=césped,
-B=coralina y echa arena en la base), `god_rays` (haces de sol bajo el agua, ver
-abajo), `flora` (corales/kelp opacos con Early-Z),
+Snell), `seafloor` (arena con ondas + musgo marino + cáusticas), `volcanic_rock`
+(las rocas de Blender: sus mapas horneados albedo/normal/ORM, detalle triplanar
+de basalto de cerca y una falda de arena que sigue el plano real del fondo bajo
+cada roca, con el color del terreno; ambos van en los datos de instancia del
+MultiMesh, ver `Seabed.skirt_data`), `rock` (basalto triplanar de fumarolas y
+columnas), `god_rays` (haces de sol bajo el agua, ver abajo), `flora` (corales/kelp opacos con Early-Z),
 `algae_cutout` (algas plumosas y césped marino 3D recortados por alfa que
 ondean con la corriente), `creature` (patrones de fauna y ondulación al nadar),
 `character`, `neoprene` (reloj/guantes), `sky`, `ui_blur`. Uniformes globales en
@@ -237,19 +250,27 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `tools/blender_pipeline/run_all.ps1` regenera la arena y las rocas.
 - `make_seafloor.py`: texturas de basalto `rock_*.png`; la arena antigua de
   granos solo se hornea con `--sand` (sobrescribiría la arena con ondas).
-- `make_volcanic_rocks.py`: las 11 formaciones del fondo
-  (`volcanic_boulder_0..3`, `reef_ledge_0..2`, `reef_pinnacle_0..1`,
-  `reef_slab_0..1` → `assets/reef/*.glb`). Cada una es una pila de coladas de
-  lava (prismas irregulares) con repisas y salientes, unida con remallado de
-  vóxeles, cortada por planos de fractura (caras nítidas), con surcos entre
-  capas, reducida a 2–4,5k triángulos y con normales divididas por ángulo.
-  Color de vértice: R = AO trazado con rayos (incluye el suelo), G = césped en
-  repisas, B = coralina. Sin texturas propias: el detalle lo pone `rock.gdshader`
-  en triplanar. `-- --preview[=png]` renderiza todas; `-- nombre ...` genera
-  solo esas; `--out=DIR` escribe en otra carpeta. Godot les añade LOD
-  (`AssetFactory.reef_rock_mesh`).
-- `make_reef_rocks.py`: el arco marino `sea_arch` y las texturas de basalto
-  (`rock_*.png`) y musgo (`moss_*.png`) → `assets/textures/seafloor/`.
+- `make_volcanic_rocks.py`: el set de rocas volcánicas originales →
+  `assets/reef/rocks/<id>.glb` + `<id>_albedo.png` (sRGB), `<id>_normal.png`
+  (tangente, OpenGL) y `<id>_orm.png` (R = AO, G = rugosidad). Bloques de
+  basalto facetados con grietas (`basalt_boulder_0..3`), repisas de coladas
+  con salientes y socavones (`lava_ledge_0..2`), pináculos
+  (`lava_pinnacle_0..1`), losas de lava rota (`lava_slab_0..1`), un arco
+  macizo con su abertura (`rock_arch_0`), una cueva con túnel y tragaluz
+  (`rock_cave_0`) y cascajo (`rubble_0..2`). Cada roca es un campo de
+  distancia en numpy (capas de lava desiguales, planos de fractura, grietas
+  que serpentean, se estrechan con la profundidad y se apagan en sus
+  extremos) → malla de alta resolución → máscaras por vértice (arista,
+  grieta, abrigo) → reducida a 1,5–9k triángulos → mapas horneados en
+  Cycles desde la alta (basalto, coralina, césped, arena, esponjas y corales
+  de copa a la sombra, percebes; la jaula de horneado se ajusta al error de
+  la reducción para que no queden manchas negras). `-- id ...` genera solo
+  esas, `--draft` rápido a baja resolución, `--preview[=png]` hoja de
+  contacto, `--out=DIR` otra carpeta. Godot les pone LOD
+  (`AssetFactory.volcanic_rock_mesh`).
+- `make_reef_rocks.py`: las texturas repetibles de basalto (`rock_*.png`) y
+  musgo (`moss_*.png`) → `assets/textures/seafloor/` (laderas del fondo y
+  detalle cercano de las rocas).
 - `make_reef.py`: esculpe 30 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, almejas gigantes acanaladas con manto azul `giant_clam`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp, anémonas, **algas plumosas 3D `feathery_algae_0..1` y césped marino de roca `rock_algae_turf_0..1`** montados sobre los vértices exactos de las rocas) → `assets/reef/*.glb` y 12 sets PBR (incluidos mapas RGBA con alfa para frondas de algas) → `assets/textures/reef/`.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
@@ -360,10 +381,20 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--specimens`, `--school=angel\|surgeon\|idol\|parrot`, `--sealife=`, `--fish=` | fauna |
 | `--near=malla` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño |
 | `--gputime` | imprime `[Perf] gpu=… cpu=…` (media de 120 fotogramas antes de `--frames`): mide el coste real de la GPU |
+| `--spin=grados_s --drift=m_s --shots=F1,F2,...` | gira la vista y desliza la cámara (con `--hover`) y guarda `<shot>_F.png` en esos fotogramas: comprobar que nada parpadea ni desaparece al moverse (rayos de sol, LOD) |
 | `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
 Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 `1010,0,380` con `--look=-107,..` y `--swim` llega a tierra (isla).
+
+### Herramientas de comprobación
+- `godot --headless --path . -s tools/check_seabed.gd [-- --radius=1 --cx=0 --cz=0]`:
+  puebla los chunks alrededor como el juego y comprueba cada planta: la base
+  debe tocar la superficie de la que crece (no flotar) y su cuerpo no debe
+  empezar dentro de una roca. Imprime ms por chunk y fallos por familia.
+- `python tools/texture_imports.py`: importa comprimidos (VRAM) y con mipmaps
+  los mapas horneados de rocas y flora (normales en modo normal-map/RGTC) y
+  borra la copia importada vieja; después `godot --headless --path . --import`.
 
 ### Trucos que ahorran tiempo
 - Las capturas con ventana y movimiento necesitan `--nomouse`.

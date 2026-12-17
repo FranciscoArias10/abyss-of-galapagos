@@ -3,27 +3,28 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bfs1nqyb42x2a"
-path="res://.godot/imported/coral_brain_albedo.png-767aa1384f8ac1088f77005bd2752cad.ctex"
+path.s3tc="res://.godot/imported/coral_brain_albedo.png-767aa1384f8ac1088f77005bd2752cad.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/reef/coral_brain_albedo.png"
-dest_files=["res://.godot/imported/coral_brain_albedo.png-767aa1384f8ac1088f77005bd2752cad.ctex"]
+dest_files=["res://.godot/imported/coral_brain_albedo.png-767aa1384f8ac1088f77005bd2752cad.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=2
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

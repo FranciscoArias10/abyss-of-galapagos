@@ -222,14 +222,19 @@ func update_around(p: Vector3, sync := false) -> void:
 		return
 	_center = c
 	need.sort_custom(func(a, b): return (a - c).length_squared() < (b - c).length_squared())
-	# the chunk under the diver is never allowed to be missing
-	var t0 := Time.get_ticks_usec()
+	# the chunks right around the diver are never allowed to be missing (built
+	# whole, now); farther ones stream in, one per frame, their rocks and plants
+	# built over the next frames (WorldDecor.stream)
+	var far_built := false
 	for k in need:
-		# streaming: one chunk per frame, except the ones right around the diver
-		if not sync and (k - c).length_squared() > 2 and Time.get_ticks_usec() > t0:
+		var near := (k - c).length_squared() <= 2
+		if not sync and not near and far_built:
 			break
 		var tb := Time.get_ticks_usec()
+		WorldDecor.stream = not sync and not near
 		_chunks[k] = _build_chunk(k)
+		WorldDecor.stream = false
+		far_built = far_built or not near
 		worst_chunk_ms = maxf(worst_chunk_ms, (Time.get_ticks_usec() - tb) / 1000.0)
 	for k in _chunks.keys():
 		if absi(k.x - c.x) > RADIUS + 1 or absi(k.y - c.y) > RADIUS + 1:
@@ -292,7 +297,7 @@ func _build_chunk(key: Vector2i) -> StaticBody3D:
 	var cs := CollisionShape3D.new()
 	cs.shape = mesh.create_trimesh_shape()
 	body.add_child(cs)
-	WorldDecor.populate_chunk(body, key, CHUNK)
+	WorldDecor.populate_chunk(body, key, CHUNK, hs, m)
 	return body
 
 

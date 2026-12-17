@@ -56,7 +56,7 @@ void fragment() {
 	float pulses = 0.7 + 0.3 * sin(along * 0.42 - TIME * 0.55 + v_seed * 23.0);
 	// fades in under the surface and out with depth and toward the end
 	float fade_in = smoothstep(0.0, 3.5, along);
-	float absorb = exp(-along / 15.0);
+	float absorb = exp(-along / 20.0);
 	float fade_end = 1.0 - smoothstep(0.45, 1.0, UV.y);
 	// melts into the seabed / rocks instead of cutting a hard line
 	// (open water behind: the depth buffer still holds its clear value, which

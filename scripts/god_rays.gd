@@ -13,15 +13,19 @@ extends MultiMeshInstance3D
 ## Shafts sit on a fixed world grid (one shaft at most per cell, chosen by a
 ## hash of the cell), so while you swim the shafts in view stay exactly where
 ## they are; cells only enter or leave the window at its rim, where the shafts
-## are already faded out. Nothing pops.
+## are already faded out. Nothing pops. The window has to reach that far in
+## every direction: the shafts are parallel slanted lines, and one whose top is
+## HALF * CELL from yours across the slant passes only HALF * CELL * cos(slant)
+## from you (cos 49 deg = 0.66 for the lowest sun the refraction allows), so
+## HALF * CELL * 0.66 must exceed the fade-out distance of the layer.
 
 const CELL := 5.0            # metres per grid cell
-const HALF := 8              # cells either side of the centre: 17 x 17 cells, ~ +-42 m
+const HALF := 12             # 25 x 25 cells: 60 m * 0.66 = 40 m > the 38 m fade-out
 const SEGMENTS := 10         # rows along each ribbon
 const CHANCE := 0.4          # share of cells that hold a shaft
 const MAX_LEN := 34.0        # longest shaft (m)
 const FINE_CELL := 2.5       # thin close-range shafts
-const FINE_HALF := 6         # 13 x 13 cells, ~ +-16 m; they fade out by 13.5 m
+const FINE_HALF := 9         # 19 x 19 cells: 22.5 m * 0.66 = 14.9 m > their 13.5 m fade-out
 const FINE_CHANCE := 0.35
 
 var mat: ShaderMaterial

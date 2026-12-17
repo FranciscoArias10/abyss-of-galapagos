@@ -14,6 +14,7 @@ static var _cache := {}
 static var _shared := {}
 static var _sway_shader: Shader
 static var _algae_cutout_shader: Shader
+static var _vrock_shader: Shader
 static var _dot_tex: Texture2D
 
 
@@ -247,18 +248,6 @@ static func shared(id: String) -> Material:
 	var m: Material
 	match id:
 		"basalt": m = rock_material(Color(0.055, 0.056, 0.062), 0.22, 1.55, 0.32)
-		"mossy_rock":
-			var mr := rock_material(Color(0.096, 0.090, 0.085), 0.55, 1.2, 0.42, true)
-			mr.set_shader_parameter("coralline", 1.05)
-			m = mr
-		"mossy_ledge":
-			var ml := rock_material(Color(0.090, 0.086, 0.082), 0.6, 1.2, 0.38, true)
-			ml.set_shader_parameter("coralline", 1.10)
-			m = ml
-		"arch_rock":
-			var ar := rock_material(Color(0.062, 0.062, 0.068), 0.12, 1.70, 0.40, true)
-			ar.set_shader_parameter("coralline", 1.05)
-			m = ar
 		"basalt_col":
 			var bc := rock_material(Color(0.055, 0.058, 0.065), 0.25, 1.15, 0.28)
 			bc.set_shader_parameter("coralline", 0.32)
@@ -318,25 +307,38 @@ static func reef_mesh(id: String) -> Mesh:
 	return mesh
 
 
-## Loads a layered volcanic formation from res://assets/reef/<id>.glb
-## (tools/blender/make_volcanic_rocks.py) with the triplanar basalt shader,
-## which reads the baked vertex colours (R = AO, G = turf, B = coralline), and
-## gives it automatic LODs so the many rocks around the reef cost little far off.
-static func reef_rock_mesh(id: String, mat_id := "mossy_rock") -> Mesh:
-	var key := "reef_rock:%s:%s" % [id, mat_id]
+## A rock of the volcanic set (tools/blender/make_volcanic_rocks.py):
+## res://assets/reef/rocks/<id>.glb with its own baked albedo, tangent-space
+## normal and ORM maps on the volcanic_rock shader, and automatic LODs so the
+## many rocks around the reef cost little far off.
+static func volcanic_rock_mesh(id: String) -> Mesh:
+	var key := "vrock:" + id
 	if _cache.has(key):
 		return _cache[key]
-	var path := "res://assets/reef/%s.glb" % id
-	var mesh: Mesh = null
+	var path := "res://assets/reef/rocks/%s.glb" % id
+	var mesh: ArrayMesh = null
 	if ResourceLoader.exists(path):
 		var am := mesh_from_scene(load(path), id)
 		if am != null:
-			for s in am.get_surface_count():
-				am.surface_set_material(s, shared(mat_id))
 			mesh = with_lods(am)
 			mesh.resource_name = id
+			mesh.surface_set_material(0, volcanic_rock_material(id))
 	_cache[key] = mesh
 	return mesh
+
+
+static func volcanic_rock_material(id: String) -> ShaderMaterial:
+	if _vrock_shader == null:
+		_vrock_shader = load("res://shaders/volcanic_rock.gdshader")
+	var m := ShaderMaterial.new()
+	m.shader = _vrock_shader
+	var base := "res://assets/reef/rocks/" + id
+	m.set_shader_parameter("albedo_tex", load(base + "_albedo.png"))
+	m.set_shader_parameter("normal_tex", load(base + "_normal.png"))
+	m.set_shader_parameter("orm_tex", load(base + "_orm.png"))
+	if id.begins_with("rubble"):
+		m.set_shader_parameter("detail_strength", 0.25)
+	return m
 
 
 ## PBR reef flora / coral / sponge material backed by Blender-baked maps in
@@ -822,6 +824,103 @@ static func kelp_mesh(seed := 1) -> ArrayMesh:
 		_blade(st, p + dir * 0.09 + Vector3(0, 0.02, 0), dir, lerpf(1.25, 0.85, tf) * rng.randf_range(0.85, 1.15) * (1.5 if canopy else 1.0),
 				0.12, 0.15 if canopy else rng.randf_range(0.55, 0.95), rng.randf_range(0.15, 0.5), col, rng.randf() * 10.0)
 		y += rng.randf_range(0.24, 0.34)
+	st.index()
+	return with_lods(st.commit())
+
+
+## Ribbon weed (an original long strap alga): a clump of narrow blades rising
+## from a small holdfast, leaning out and curling over near the tip. UV.x runs
+## 0 -> 1 from base to tip so the flora shader bends every blade along its
+## whole length (a slow, wide sway); COLOR darkens to the base (self-shading in
+## the clump) and COLOR.a rises at the tips (the glowing deep variant).
+static func ribbon_algae_mesh(seed: int, height := 2.6, blades := 16) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 9
+	for b in blades:
+		var a := rng.randf() * TAU
+		var r0 := sqrt(rng.randf()) * 0.12
+		var base := Vector3(cos(a) * r0, -0.05, sin(a) * r0)
+		var L := height * rng.randf_range(0.45, 1.0)
+		var out := Vector3(cos(a), 0.0, sin(a))
+		var lean := rng.randf_range(0.05, 0.22)
+		var curl_dir := Vector3(cos(a + rng.randf_range(-1.2, 1.2)), 0.0, sin(a + rng.randf_range(-1.2, 1.2)))
+		var curl := rng.randf_range(0.05, 0.2)
+		var w0 := rng.randf_range(0.03, 0.055)
+		var face := rng.randf() * TAU
+		var twist := rng.randf_range(-1.8, 1.8)
+		var shade := rng.randf_range(0.0, 0.25)
+		var rows := []
+		for k in segs + 1:
+			var t := float(k) / segs
+			var c := base + Vector3.UP * L * (t - curl * t * t * t * 0.5) + out * L * lean * t * t + curl_dir * L * curl * t * t * t
+			var ang := face + twist * t
+			var side := Vector3(cos(ang), 0.0, sin(ang))
+			var w := w0 * (0.45 + 0.55 * sin(minf(t * 1.6, 1.0) * PI * 0.5)) * (1.0 - 0.8 * t * t * t * t) + 0.003
+			rows.append([c, side, w, t])
+		for k in segs:
+			var r0w: Array = rows[k]
+			var r1w: Array = rows[k + 1]
+			var tan := ((r1w[0] as Vector3) - (r0w[0] as Vector3)).normalized()
+			var q := []
+			for row: Array in [r0w, r1w]:
+				var c: Vector3 = row[0]
+				var sd: Vector3 = row[1]
+				var w: float = row[2]
+				var t: float = row[3]
+				var nrm := tan.cross(sd).normalized()
+				var col := Color(0.55, 0.55, 0.55).lerp(Color(1.0, 1.0, 1.0), t).darkened(shade)
+				col.a = t * t * t
+				q.append([c - sd * w, nrm, col, Vector2(t, 0.0)])
+				q.append([c + sd * w, nrm, col, Vector2(t, 1.0)])
+			for i in [0, 1, 3, 0, 3, 2]:
+				var vtx: Array = q[i]
+				st.set_color(vtx[2])
+				st.set_uv(vtx[3])
+				st.set_normal(vtx[1])
+				st.add_vertex(vtx[0])
+	st.index()
+	return with_lods(st.commit())
+
+
+## Cup corals packed on a patch of rock (the orange sun corals of shaded walls
+## and overhangs): short tubes with flared mouths and a polyp disc. Local +Y is
+## the rock's outward normal; COLOR.a = 1 on the polyp discs (they glow faintly
+## through the material's emission_from_alpha).
+static func cup_coral_mesh(seed: int, count := 16) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in count:
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * 0.22
+		var base := Vector3(cos(a) * d, -0.03, sin(a) * d)
+		var axis := (Vector3.UP + Vector3(rng.randf_range(-0.4, 0.4), 0.0, rng.randf_range(-0.4, 0.4)) + Vector3(cos(a), 0.0, sin(a)) * d * 1.2).normalized()
+		var r := rng.randf_range(0.02, 0.04)
+		var h := rng.randf_range(0.04, 0.1) * (1.15 - d * 2.0)
+		var top := base + axis * h
+		var body := Color(0.78, 0.30, 0.06).lerp(Color(0.92, 0.46, 0.1), rng.randf())
+		body.a = 0.0
+		var polyp := Color(1.0, 0.62, 0.14).lerp(Color(1.0, 0.8, 0.3), rng.randf())
+		_tube(st, base, top, r * 0.8, r, 6, body)
+		var lip := top + axis * 0.01
+		var flare := body.lightened(0.15)
+		flare.a = 0.35
+		_tube(st, top, lip, r, r * 1.3, 6, flare)
+		var fr := _frame(axis)
+		for k in 6:
+			var a0 := TAU * k / 6.0
+			var a1 := TAU * (k + 1) / 6.0
+			var p0 := lip + ((fr[0] as Vector3) * cos(a0) + (fr[1] as Vector3) * sin(a0)) * r * 1.25
+			var p1 := lip + ((fr[0] as Vector3) * cos(a1) + (fr[1] as Vector3) * sin(a1)) * r * 1.25
+			for v in [lip + axis * 0.006, p1, p0]:
+				st.set_color(polyp)
+				st.set_uv(Vector2.ZERO)
+				st.set_normal(axis)
+				st.add_vertex(v)
 	st.index()
 	return with_lods(st.commit())
 
