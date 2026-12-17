@@ -746,6 +746,8 @@ func _apply_test_args() -> void:
 					best = t.origin
 					box = t * mesh.get_aabb()
 					var up := t.basis.y.normalized()
+					if WorldDecor.SHELF.any(func(f: String) -> bool: return String(args["near"]).begins_with(f)):
+						up = -t.basis.z.normalized()   # a shelf coral faces out of its rock face
 					face = Vector3(up.x, 0.0, up.z).normalized() if Vector2(up.x, up.z).length() > 0.3 else Vector3.BACK
 		if best != Vector3.INF:
 			var c := box.get_center()
@@ -793,11 +795,11 @@ func _apply_test_args() -> void:
 ## with triangle counts.
 const _GALLERY_MAT := {
 	"eisenia": "eisenia", "rock_algae_turf_0": "algae_turf_green", "rock_algae_turf_1": "algae_turf_olive",
-	"ribbon_algae": "ribbon_glow", "caulerpa": "caulerpa", "sargassum": "sargassum", "branch_coral": "branch_gold",
-	"brain_coral_0": "brain_warm", "brain_coral_1": "brain_mauve", "anemone": "anemone_sun",
-	"sea_fan": "fan_red", "cup_coral": "cup_sun", "table_coral_0": "table_coral", "table_coral_1": "table_plum",
-	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "bush_coral_0": "bush_mauve",
-	"bush_coral_1": "bush_coral", "sea_grass": "grass_emerald", "reef_mound_0": "pavona_ochre",
+	"ribbon_algae": "ribbon_glow", "caulerpa": "caulerpa", "sargassum": "sargassum", "pocillopora_0": "pocillopora_tan",
+	"pocillopora_1": "pocillopora_rose", "porites_0": "porites_tan", "porites_1": "porites_cream", "anemone": "anemone_sun",
+	"sea_fan": "fan_red", "cup_coral": "cup_sun", "pavona_plate_0": "pavona_plate_brown", "pavona_plate_1": "pavona_plate_olive",
+	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "damicornis_0": "damicornis_cream",
+	"damicornis_1": "damicornis_pink", "sea_grass": "grass_emerald", "reef_mound_0": "pavona_ochre",
 	"reef_mound_1": "pavona_olive", "honeycomb_coral_0": "honeycomb_red",
 	"honeycomb_coral_1": "honeycomb_plum", "urchin_cluster": "urchin_black", "spondylus": "spondylus",
 }

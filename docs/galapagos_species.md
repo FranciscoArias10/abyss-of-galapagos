@@ -178,9 +178,9 @@ Fuentes principales:
 | | Estrella de mar chocolate / panámica | *Nidorellia armata*, *Pentaceraster cumingi* | fondo rocoso |
 | | Estrella corona de espinas | *Acanthaster planci* | sobre coral |
 | | Babosas de mar / nudibranquios | *Tambja*, *Flabellina*, *Hypselodoris* spp. | colores vivos |
-| ✅ | Gorgonias / abanicos y arbustos de mar | *Pacifigorgia*, *Muricea*, *Leptogorgia*, *Paragorgia* spp. | abanicos y arbustos 3D en paredes y rocas (`sea_fan`, `bush_coral`) |
+| ✅ | Gorgonias / abanicos y arbustos de mar | *Pacifigorgia*, *Muricea*, *Leptogorgia*, *Paragorgia* spp. | abanicos 3D en paredes y rocas (`sea_fan`) |
 | | Corales negros | *Antipathes galapagensis* | ramas verdes/negras en paredes profundas |
-| ✅ | Coral cerebro / *Pavona* / estrella / ramificado | *Pavona clavus*, *Porites lobata*, *Pocillopora* spp. | montículos *Pavona*, corales panal con cráteres 3D, corales mesa y ramificados (`reef_mound`, `honeycomb_coral`, `brain_coral`, `table_coral`, `branch_coral`) |
+| ✅ | Corales pétreos: *Porites*, *Pocillopora*, *Pavona* | *Porites lobata*, *Pocillopora elegans*, *P. damicornis*, *Pavona clavus*, *P. varians* | bloques lobulados de *Porites* (tostados, crema o malva, con mordiscos de pez loro y gusanos árbol de Navidad; `porites`), cabezas de ramas gruesas con verrugas y puntas aplanadas de *P. elegans* (`pocillopora`) y arbustos finos crema o rosa de *P. damicornis* (`damicornis`) en cimas y al pie de las rocas, repisas laminares de *Pavona* que salen en pisos de las paredes (`pavona_plate`) y montículos de *Pavona clavus* (`reef_mound`); corales panal con cráteres 3D (`honeycomb_coral`) |
 | ✅ | Coral copa naranja | *Tubastraea coccinea* | rosetas con centro cálido dorado en arrecifes someros (`anemone_sun`) |
 | ✅ | Anémonas (ficción: brillo bioluminiscente) | *Antiparactis*, *Bunodactis* spp. | |
 | ✅ | Esponjas tubulares / barril | varias | racimos porosos grumosos en grietas de roca (`sponge`) |

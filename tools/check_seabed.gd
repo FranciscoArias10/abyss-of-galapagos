@@ -117,8 +117,10 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 		var rigid: bool = g[2] if not g.is_empty() else true
 		var st: Array = per_fam[fam]
 		var foot: Array = WorldDecor.FOOT.get(fam, [0.3, 0.05, 0.5, 0.5])
+		var shelf := fam in WorldDecor.SHELF
 		for xf: Transform3D in c.get_meta("xforms", []):
-			var up := xf.basis.y.normalized()
+			# a shelf coral's axis runs out of the rock face it juts from
+			var up := (-xf.basis.z if shelf else xf.basis.y).normalized()
 			var p := xf.origin
 			var s := xf.basis.x.length()
 			var sy := xf.basis.y.length()
