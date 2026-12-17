@@ -5,15 +5,17 @@ extends SceneTree
 ## 2. Populates the chunks around (cx, cz) like the game does and tests every
 ##    flora instance along its own axis: its base must touch the surface it
 ##    grows from (not hover over it), must not be buried (more than half its
-##    height under that surface) and its body must not start inside rock.
+##    height under that surface), its body must not start inside rock, the
+##    sides of its body must not run into one (WorldDecor.body_hits) and it
+##    must not stand inside another plant (WorldDecor.crowds: a rigid coral,
+##    sponge or shell never shares its spot; algae and grass may crowd a little).
 ##    Prints the time per chunk and the failures per mesh family; exits with
-##    code 1 on failures.
+##    code 1 when more than 0.5% of the plants fail.
 
 const FLOAT_TOL := 0.05     # m the base may sit above the surface
 
 var verbose := false
-var side_hits := {}        # report only: family -> bodies whose sides run into a rock
-var overlaps := {}         # report only: "fam + fam" -> pairs of big bodies inside each other
+var overlaps := {}         # "fam + fam" -> pairs of plants standing inside each other
 
 
 func _init() -> void:
@@ -26,6 +28,7 @@ func _init() -> void:
 	var cz := int(args.get("cz", "0"))
 	verbose = args.has("verbose")
 	WorldDecor.keep_transforms = true
+	WorldDecor.count_rejects = true
 	var ok := _check_inside()
 	var fails := 0
 	var total := 0
@@ -46,13 +49,14 @@ func _init() -> void:
 			root.free()
 	for fam: String in per_fam:
 		var st: Array = per_fam[fam]
-		if st[1] + st[2] + st[3] > 0:
-			print("  %-18s %5d placed  %3d floating  %3d buried  %3d inside rock" % [fam, st[0], st[1], st[2], st[3]])
+		if true:
+			print("  %-18s %5d placed  %3d floating  %3d buried  %3d inside rock  %3d side in rock  %3d crowded" % [fam, st[0], st[1], st[2], st[3], st[4], st[5]])
 	print("flora %d, bad %d (%.2f%%), worst chunk %.1f ms" % [total, fails, 100.0 * fails / maxi(total, 1), worst_ms])
-	print("report only: bodies whose sides run into a rock (2+ of 16 points of their core inside one)")
-	for fam: String in side_hits:
-		print("  %-18s %4d of %d" % [fam, side_hits[fam], per_fam[fam][0]])
-	print("report only: big bodies standing inside each other (closer than 55% of their radii)")
+	var rk := WorldDecor.rejects.keys()
+	rk.sort_custom(func(a, b): return WorldDecor.rejects[a] > WorldDecor.rejects[b])
+	print("turned down while placing: ", ", ".join(rk.slice(0, 16).map(func(k): return "%s %d" % [k, WorldDecor.rejects[k]])))
+	if not overlaps.is_empty():
+		print("plants standing inside each other:")
 	var pairs := overlaps.keys()
 	pairs.sort_custom(func(a, b): return overlaps[a] > overlaps[b])
 	for k in pairs.slice(0, 14):
@@ -107,9 +111,10 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 			continue
 		var fam := _family(mm.mesh)
 		if not per_fam.has(fam):
-			per_fam[fam] = [0, 0, 0, 0]
-		var mb := mm.mesh.get_aabb()
-		var mc := mb.get_center()
+			per_fam[fam] = [0, 0, 0, 0, 0, 0]
+		var g := WorldDecor.geo(mm.mesh.resource_name)
+		var mb: AABB = g[0] if not g.is_empty() else mm.mesh.get_aabb()
+		var rigid: bool = g[2] if not g.is_empty() else true
 		var st: Array = per_fam[fam]
 		var foot: Array = WorldDecor.FOOT.get(fam, [0.3, 0.05, 0.5, 0.5])
 		for xf: Transform3D in c.get_meta("xforms", []):
@@ -150,37 +155,39 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 			# its body must stand in open water (the points WorldDecor._clear tests)
 			if why == "" and (Seabed.solid(rt + up * maxf(0.12, hgt * 0.35)) or Seabed.solid(rt + up * hgt * 0.7)):
 				why = "inside rock"   # it runs into rock (or sand) beyond its root
+			# the sides of its body: the core points WorldDecor tests before placing it
+			var r := WorldDecor.body_radius(mb, xf)
+			if why == "" and WorldDecor.body_tested(mb, xf) and WorldDecor.body_hits(xf, mb) >= 2:
+				why = "side in rock"
+			bodies.append([p, r, rigid, fam])
 			n += 1
 			st[0] += 1
-			if why == "" and maxf(mb.size.x, mb.size.z) * s > 0.6:
-				# the core of its body (72% of its extent, at 30% and 60% of its height)
-				var hits := 0
-				for hf: float in [0.3, 0.6]:
-					for a in 8:
-						var ang := a * TAU / 8.0
-						var lp := Vector3(mc.x + cos(ang) * mb.size.x * 0.36, mb.position.y + mb.size.y * hf,
-								mc.z + sin(ang) * mb.size.z * 0.36)
-						if Seabed.inside_rock(xf * lp):
-							hits += 1
-				if hits >= 2:
-					side_hits[fam] = int(side_hits.get(fam, 0)) + 1
-				bodies.append([Vector2(p.x, p.z), maxf(mb.size.x, mb.size.z) * 0.5 * s, fam, p.y])
 			if why == "":
 				continue
-			st[{"floating": 1, "buried": 2, "inside rock": 3}[why]] += 1
+			st[{"floating": 1, "buried": 2, "inside rock": 3, "side in rock": 4}[why]] += 1
 			bad += 1
 			if verbose:
 				var rb := Seabed.rock_below(p.x, p.z, p.y + 3.0, p.y - 3.0)
 				print("    %s %s at %s up %s scale %.2f: ground %.2f, rock %s" % [
 					why, fam, p, up, s, Seabed.ground_y(p.x, p.z) - p.y,
 					"none" if rb.is_empty() else "%.2f" % ((rb["position"] as Vector3).y - p.y)])
+	# plants standing inside each other (a 4 m grid: crowds() never reaches further)
+	var grid := {}
 	for i in bodies.size():
-		for j in range(i + 1, bodies.size()):
-			var a: Array = bodies[i]
-			var b: Array = bodies[j]
-			if absf(float(a[3]) - float(b[3])) < 1.0 and (a[0] as Vector2).distance_to(b[0]) < (float(a[1]) + float(b[1])) * 0.55:
-				var k := "%s + %s" % ([a[2], b[2]] if String(a[2]) < String(b[2]) else [b[2], a[2]])
-				overlaps[k] = int(overlaps.get(k, 0)) + 1
+		var a: Array = bodies[i]
+		var c := Vector2i(floori((a[0] as Vector3).x / 4.0), floori((a[0] as Vector3).z / 4.0))
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				for j: int in grid.get(c + Vector2i(dx, dz), []):
+					var b: Array = bodies[j]
+					if WorldDecor.crowds(a[0], a[1], a[2], b[0], b[1], b[2]):
+						var k := "%s + %s" % ([a[3], b[3]] if String(a[3]) < String(b[3]) else [b[3], a[3]])
+						overlaps[k] = int(overlaps.get(k, 0)) + 1
+						(per_fam[a[3]] as Array)[5] += 1
+						bad += 1
+		if not grid.has(c):
+			grid[c] = []
+		(grid[c] as Array).append(i)
 	return [n, bad, rocks]
 
 

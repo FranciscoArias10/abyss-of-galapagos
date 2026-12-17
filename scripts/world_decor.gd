@@ -134,6 +134,21 @@ const FOOT := {
 	"cup_coral": [0.24, 0.015, 1.0, 0.12],
 }
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
+## Mesh families whose bodies bend and interleave (algae, grass, kelp): they may
+## crowd each other, never a rigid coral, sponge or shell.
+const SOFT := ["rock_algae_turf", "feathery_algae", "ribbon_algae", "kelp", "sea_grass"]
+const SPOT_CELL := 4.0
+static var _geo := {}   # flora mesh id -> [AABB, rim radius at scale 1, rigid]
+## Diagnostics (tools/check_seabed.gd): when on, why plants were turned down,
+## "reason:family" -> count.
+static var count_rejects := false
+static var rejects := {}
+
+
+static func _reject(why: String, mid: String) -> void:
+	if count_rejects:
+		var k := why + ":" + mid.left(mid.length() - 2)
+		rejects[k] = int(rejects.get(k, 0)) + 1
 static var _obstacle_keys := {}
 
 
@@ -370,6 +385,9 @@ static func _chunk_meshes() -> Dictionary:
 	_meshes["deep_crystal"] = AssetFactory.get_mesh("deep_crystal", func(): return AssetFactory.crystal_cluster(700, AssetFactory.shared("deep_crystal"), 1.6))
 	(_meshes["deep_crystal"] as Mesh).resource_name = "deep_crystal"
 
+	for id: String in _meshes:
+		if _meshes[id] != null:
+			_measure(id, _meshes[id])
 	# Curated Galápagos + Subnautica-inspired PBR materials
 	_meshes["mats"] = {
 		# Galápagos Pavona / Porites broad lumpy boulder coral mounds (Photo 5!)
@@ -427,6 +445,127 @@ static func _chunk_meshes() -> Dictionary:
 	return _meshes
 
 
+## Measures a flora mesh once: its bounds, and the radius of the ring where it
+## meets the surface: for flat growths (turf, mounds, grass) the spread of their
+## lowest quarter, for upright ones their foot.
+static func _measure(id: String, mesh: Mesh) -> void:
+	var box := mesh.get_aabb()
+	var flat := box.size.y < 0.45 * maxf(box.size.x, box.size.z)
+	var band := box.position.y + box.size.y * (0.25 if flat else 0.12)
+	var ds := PackedFloat32Array()
+	for si in mesh.get_surface_count():
+		for v: Vector3 in mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
+			if v.y <= band:
+				ds.append(Vector2(v.x, v.z).length())
+	ds.sort()
+	var ring := 0.0 if ds.is_empty() else ds[int((ds.size() - 1) * (0.95 if flat else 0.9))]
+	var rigid := true
+	for f: String in SOFT:
+		if id.begins_with(f):
+			rigid = false
+	_geo[id] = [box, ring, rigid]
+
+
+## [bounds, rim radius at scale 1, rigid] of a flora mesh by its id (its
+## resource name), or [] for one never measured.
+static func geo(id: String) -> Array:
+	return _geo.get(id, [])
+
+
+## How many of the 16 core points of a plant's body (72% of its mesh's spread,
+## at 30% and 60% of its height) lie inside a rock, counting up to `limit`:
+## 2 means the body runs into one. tools/check_seabed.gd tests with it too.
+static func body_hits(xf: Transform3D, box: AABB, limit := 2) -> int:
+	var rocks := Seabed.rocks_in(xf * box)
+	if rocks.is_empty():
+		return 0
+	var c := box.get_center()
+	var hits := 0
+	for hf: float in [0.3, 0.6]:
+		var y := box.position.y + box.size.y * hf
+		for a in 8:
+			var ang := a * TAU / 8.0
+			if Seabed.inside_rocks(xf * Vector3(c.x + cos(ang) * box.size.x * 0.36, y, c.z + sin(ang) * box.size.z * 0.36), rocks):
+				hits += 1
+				if hits >= limit:
+					return hits
+	return hits
+
+
+## Two plant bodies (centre, radius, rigid) at about the same height crowd each
+## other, one seemingly grown through the other. Two rigid ones (corals,
+## sponges, shells) closer than 55% of their radii; a soft one (algae, grass,
+## kelp) rooted inside a rigid one's body, or the rigid one in the heart of the
+## soft clump; two soft ones closer than 25% of their radii.
+static func crowds(pa: Vector3, ra: float, rigid_a: bool, pb: Vector3, rb: float, rigid_b: bool) -> bool:
+	if absf(pa.y - pb.y) >= 1.0:
+		return false
+	var d := Vector2(pa.x - pb.x, pa.z - pb.z).length()
+	if rigid_a and rigid_b:
+		return d < (ra + rb) * 0.55
+	if rigid_a:
+		return d < ra * 0.8 + rb * 0.2
+	if rigid_b:
+		return d < rb * 0.8 + ra * 0.2
+	return d < (ra + rb) * 0.25
+
+
+## Radius of a plant body for crowds(): half its mesh's widest spread.
+static func body_radius(box: AABB, xf: Transform3D) -> float:
+	return maxf(box.size.x, box.size.z) * 0.5 * xf.basis.x.length()
+
+
+## Whether body_hits() applies: not to small plants (their axis test is enough)
+## nor to crusts under 25 cm that hug the rock (sun corals).
+static func body_tested(box: AABB, xf: Transform3D) -> bool:
+	return body_radius(box, xf) > 0.3 and box.size.y * xf.basis.y.length() > 0.25
+
+
+## A plant of mesh `mid` at xf would crowd one already placed in this chunk
+## (spots: a SPOT_CELL grid of [centre, radius, rigid]).
+static func _crowded(spots: Dictionary, mid: String, xf: Transform3D) -> bool:
+	var g: Array = _geo.get(mid, [])
+	if g.is_empty():
+		return false
+	var p := xf.origin
+	var r := body_radius(g[0], xf)
+	var c := Vector2i(floori(p.x / SPOT_CELL), floori(p.z / SPOT_CELL))
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for b: Array in spots.get(c + Vector2i(dx, dz), []):
+				if crowds(p, r, g[2], b[0], b[1], b[2]):
+					_reject("crowd", mid)
+					return true
+	return false
+
+
+## A plant of mesh `mid` can stand at xf: clear of the plants already placed in
+## this chunk and with its body out of the rocks. It is registered when it fits.
+static func _fits(spots: Dictionary, mid: String, xf: Transform3D) -> bool:
+	var g: Array = _geo.get(mid, [])
+	if g.is_empty():
+		return true
+	if _crowded(spots, mid, xf):
+		return false
+	var box: AABB = g[0]
+	if body_tested(box, xf) and body_hits(xf, box) >= 2:
+		_reject("body", mid)
+		return false
+	var p := xf.origin
+	var c := Vector2i(floori(p.x / SPOT_CELL), floori(p.z / SPOT_CELL))
+	if not spots.has(c):
+		spots[c] = []
+	(spots[c] as Array).append([p, body_radius(box, xf), g[2]])
+	return true
+
+
+## Radius (at scale 1) of the ring where a plant meets the surface: the measured
+## one of its mesh (from bkey), never less than its family's footing.
+static func _rim(bkey: String, fam: String) -> float:
+	var g: Array = _geo.get(bkey.get_slice("|", 0), [])
+	return maxf(float(FOOT[fam][0]), 0.0 if g.is_empty() else float(g[1]))
+
+
 ## Places a plant rooted at p on a rock or the seabed, whose surface normal
 ## there is nrm: its up leans to the normal by the mesh family's share, and its
 ## base sinks by the largest gap between its footprint and the surface under
@@ -442,18 +581,22 @@ static func _plant(add: Callable, bkey: String, fam: String, p: Vector3, nrm: Ve
 	var t2 := up.cross(t1)
 	if sy <= 0.0:
 		sy = s
+	var rim := _rim(bkey, fam)
 	# a wide footprint on a curved rock is sunk until its rim touches; when that
 	# would bury too much of the plant, try once more at a smaller size
 	for attempt in 2:
 		var k_s := 1.0 if attempt == 0 else 0.6
-		var r: float = f[0] * s * k_s
+		var r: float = rim * s * k_s
+		if not add.call(bkey, Transform3D(Basis.from_scale(Vector3.ONE * s * k_s), p), true):
+			continue   # another plant stands there: a smaller one may still fit
 		var gap := 0.0
 		var ok := true
 		if r > 0.14:
 			var lift := r * 0.45 + 0.15
-			for k in 4:
-				var ang := yaw + (k + 0.5) * TAU / 4.0
-				var q := p + (t1 * cos(ang) + t2 * sin(ang)) * r * 0.8
+			var nk := 6 if r > 0.6 else 4
+			for k in nk:
+				var ang := yaw + (k + 0.5) * TAU / nk
+				var q := p + (t1 * cos(ang) + t2 * sin(ang)) * r * 0.85
 				var t := Seabed.first_hit(q + up * lift, q - up * (r * 0.6 + 0.1))
 				var drop := t * (lift + r * 0.6 + 0.1) - lift
 				if t < 0.0 or drop < -r * 0.5:
@@ -464,8 +607,8 @@ static func _plant(add: Callable, bkey: String, fam: String, p: Vector3, nrm: Ve
 		var hgt: float = float(f[3]) * sy * k_s
 		if ok and gap <= minf(maxf(0.1, r * 0.4), hgt * 0.45):
 			var pos := p - up * (float(f[1]) * s * k_s + gap)
-			if _rooted(pos, up) and _clear(p, up, hgt):
-				add.call(bkey, Transform3D(Seabed.basis_up(up, yaw, s * k_s, sy * k_s), pos))
+			# add() still turns it down when its body runs into a rock or another plant
+			if _rooted(pos, up) and _clear(p, up, hgt) and add.call(bkey, Transform3D(Seabed.basis_up(up, yaw, s * k_s, sy * k_s), pos), false):
 				return true
 		if r <= 0.14:
 			break
@@ -490,18 +633,21 @@ static func _plant_ground(add: Callable, bkey: String, fam: String, x: float, z:
 		sy := -1.0, max_y := -1.2) -> bool:
 	if is_blocked(x, z, 0.0):
 		return false
+	if not add.call(bkey, Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(x, Seabed.ground_y(x, z), z)), true):
+		return false
 	var f: Array = FOOT[fam]
 	var hgt: float = float(f[3]) * (sy if sy > 0.0 else s)
-	var anc := Seabed.ground_anchor(x, z, float(f[0]) * s, f[2], hgt, float(f[1]) * s)
+	var anc := Seabed.ground_anchor(x, z, _rim(bkey, fam) * s, f[2], hgt, float(f[1]) * s)
 	if anc.is_empty():
 		return false
 	var pos: Vector3 = anc["pos"]
 	if pos.y + hgt * 0.6 > max_y:
 		return false
+	if Seabed.ground_y(x, z) - pos.y > float(f[1]) * s + hgt * 0.45:
+		return false   # the slope under its footprint would bury half of it
 	if not _clear(Vector3(x, Seabed.ground_y(x, z), z), anc["up"], hgt):
 		return false
-	add.call(bkey, Transform3D(Seabed.basis_up(anc["up"], yaw, s, sy if sy > 0.0 else s), pos))
-	return true
+	return add.call(bkey, Transform3D(Seabed.basis_up(anc["up"], yaw, s, sy if sy > 0.0 else s), pos), false)
 
 
 ## Life on a rock: plants rooted on its baked skin, chosen by where they sit
@@ -518,8 +664,18 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 	var pi: int = e["probe"]
 	var area := float(inf["area"]) * s * s
 	var n := clampi(int(area * (0.5 if e["kind"] == "landmark" else 0.42)), 3, 220)
-	for si in n:
-		if (si & 15) == 15 and not await _slice(job):
+	# where a plant would not fit (its body in the rock, or another plant there)
+	# another spot is tried, up to two per plant wanted, until sixteen tries in a
+	# row fail (the rock is full)
+	var goal: int = job["placed"] + n
+	var last: int = job["placed"]
+	var misses := 0
+	for si in n * 2:
+		if job["placed"] >= goal or misses >= 16:
+			break
+		misses = 0 if job["placed"] > last else misses + 1
+		last = job["placed"]
+		if (si & 3) == 3 and not await _slice(job):
 			return false
 		var i := rng.randi() % sp.size()
 		var p: Vector3 = xf * sp[i]
@@ -585,16 +741,25 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 
 ## The seabed at the foot of a rock: corals, sponges, urchins, clams and grass
 ## in shallow water, fans and glowing anemones deeper.
-static func _rock_skirt(e: Dictionary, rng: RandomNumberGenerator, add: Callable) -> void:
+static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerator, add: Callable) -> bool:
 	var c: Vector3 = (e["xf"] as Transform3D).origin
 	var foot: float = e["foot"]
 	var depth := -Seabed.ground_y(c.x, c.z)
 	if depth < 1.6:
-		return
+		return true
 	var n := clampi(int(foot * TAU * 0.6), 2, 22)
 	if e["kind"] == "landmark":
 		n = 46
-	for _i in n:
+	var goal: int = job["placed"] + n
+	var last: int = job["placed"]
+	var misses := 0
+	for si in n * 2:
+		if job["placed"] >= goal or misses >= 10:
+			break
+		misses = 0 if job["placed"] > last else misses + 1
+		last = job["placed"]
+		if (si & 3) == 3 and not await _slice(job):
+			return false
 		var a := rng.randf() * TAU
 		var d := foot * rng.randf_range(0.92, 1.5)
 		var x := c.x + cos(a) * d
@@ -638,6 +803,7 @@ static func _rock_skirt(e: Dictionary, rng: RandomNumberGenerator, add: Callable
 				_plant_ground(add, "anemone_%d|anemone_deep" % v, "anemone", x, z, rng.randf_range(0.8, 1.6), yaw)
 			else:
 				_plant_ground(add, "ribbon_algae_%d|ribbon_glow" % v, "ribbon_algae", x, z, rng.randf_range(0.8, 1.3), yaw)
+	return true
 
 
 ## Populates the chunk's flora, every plant anchored on the exact surface it
@@ -647,12 +813,20 @@ static func _rock_skirt(e: Dictionary, rng: RandomNumberGenerator, add: Callable
 static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumberGenerator, rp: Callable, rocks: Array) -> void:
 	var mats: Dictionary = m["mats"]
 	var buckets := {}
-	var add := func(bkey: String, xf: Transform3D) -> void:
-		if _is_cleared(xf.origin):
-			return
+	var spots := {}
+	job["placed"] = 0
+	# add(bkey, xf, probe): places a plant when it fits; with probe, only asks
+	# (cheaply, before the surface tests) whether another plant stands there
+	var add := func(bkey: String, xf: Transform3D, probe: bool) -> bool:
+		if probe:
+			return not _crowded(spots, bkey.get_slice("|", 0), xf)
+		if _is_cleared(xf.origin) or not _fits(spots, bkey.get_slice("|", 0), xf):
+			return false
 		if not buckets.has(bkey):
 			buckets[bkey] = []
 		buckets[bkey].append(xf)
+		job["placed"] += 1
+		return true
 
 	# --- 1. life on the rocks and at their feet
 	for e: Dictionary in rocks:
@@ -660,7 +834,8 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			continue
 		if int(e.get("probe", -1)) >= 0 and not await _colonize_rock(job, e, rng, add):
 			return
-		_rock_skirt(e, rng, add)
+		if not await _rock_skirt(job, e, rng, add):
+			return
 		if not await _slice(job):
 			return
 
@@ -681,7 +856,11 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		placed += 1
 		var grass_mat := "grass_emerald" if _patch_field(p.x, p.y, 0.082, 4.3) > -0.18 else "grass_gold"
 		var ribbon_bed := _patch_field(p.x, p.y, 0.11, 9.1) > 0.25
-		for _cl in rng.randi_range(4, 7):
+		var want := rng.randi_range(4, 7)
+		var goal: int = job["placed"] + want
+		for _cl in want * 2:
+			if job["placed"] >= goal:
+				break
 			var a := rng.randf() * TAU
 			var d := rng.randf_range(0.0, 3.0)
 			var gx := p.x + cos(a) * d
@@ -698,7 +877,11 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			else:
 				_plant_ground(add, "sea_grass_%d|%s" % [v, grass_mat], "sea_grass", gx, gz, s, rng.randf() * TAU, s * rng.randf_range(0.8, 1.25))
 		# sun anemones, coral heads and clams nestled in the meadow
-		for _an in rng.randi_range(1, 3):
+		want = rng.randi_range(1, 3)
+		goal = job["placed"] + want
+		for _an in want * 2:
+			if job["placed"] >= goal:
+				break
 			var ax := p.x + rng.randf_range(-2.2, 2.2)
 			var az := p.y + rng.randf_range(-2.2, 2.2)
 			var v := rng.randi() % 2
@@ -730,7 +913,11 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		if h > -7.5 or h < -44.0 or _patch_field(p.x, p.y, 0.042, 7.2) < 0.14 or Terrain.normal_at(p.x, p.y).y < 0.76:
 			continue
 		placed += 1
-		for _st in rng.randi_range(4, 7):
+		var want := rng.randi_range(4, 7)
+		var goal: int = job["placed"] + want
+		for _st in want * 2:
+			if job["placed"] >= goal:
+				break
 			var a := rng.randf() * TAU
 			var d := rng.randf_range(0.0, 3.2)
 			var kx := p.x + cos(a) * d

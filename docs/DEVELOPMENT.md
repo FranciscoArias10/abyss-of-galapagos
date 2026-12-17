@@ -83,7 +83,13 @@ nada.
   (determinista). Cada planta se ancla con `Seabed` (ver abajo): tabla
   `FOOT` por familia de malla (radio de la base, hundimiento, cuánto se
   inclina hacia la normal, altura), `_plant` (sobre roca) y `_plant_ground`
-  (sobre la arena).
+  (sobre la arena). Cada malla se mide al cargarla (`_measure`: su caja y el
+  radio del anillo con que toca la superficie; en las planas, como el césped
+  o los montículos, todo su borde), y antes de aceptar una planta `add()`
+  comprueba que los lados de su cuerpo no entran en una roca (`body_hits`) y
+  que no está metida en otra (`crowds`: un coral, esponja o concha nunca
+  comparte sitio; las algas y la hierba pueden rozarse). Si no cabe, se prueba
+  otro punto (hasta dos por planta deseada).
 - `seabed.gd`: dónde las cosas tocan el fondo. Altura **exacta** del terreno
   dibujado (`ground_y`, los mismos triángulos del chunk, no el ruido suave),
   el set de rocas volcánicas (`info(id)`: malla, `TriangleMesh`, colisión,
@@ -394,11 +400,12 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 ### Herramientas de comprobación
 - `godot --headless --path . -s tools/check_seabed.gd [-- --radius=1 --cx=0 --cz=0]`:
   puebla los chunks alrededor como el juego y comprueba cada planta: la base
-  debe tocar la superficie de la que crece (no flotar) y su cuerpo no debe
-  empezar dentro de una roca. Imprime ms por chunk y fallos por familia.
-  Además informa (sin fallar) de los cuerpos anchos que atraviesan una roca
-  por un lado (`side_hits`) y de las plantas montadas unas sobre otras
-  (`overlaps`).
+  debe tocar la superficie de la que crece (no flotar ni quedar enterrada),
+  su cuerpo no debe empezar dentro de una roca ni atravesarla por un lado, y
+  no puede estar metida en otra planta (las mismas pruebas que usa
+  `WorldDecor` al colocarlas). Imprime ms por chunk, las plantas por familia
+  con sus fallos y por qué se descartaron sitios al colocar; falla con más
+  de un 0,5 % de plantas mal puestas.
 - `python tools/texture_imports.py`: importa comprimidos (VRAM) y con mipmaps
   los mapas horneados de rocas y flora (normales en modo normal-map/RGTC) y
   borra la copia importada vieja; después `godot --headless --path . --import`.

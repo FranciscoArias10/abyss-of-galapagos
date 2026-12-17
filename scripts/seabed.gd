@@ -453,6 +453,27 @@ static func _near(x: float, z: float) -> PackedInt32Array:
 	return _pr_cells.get(Vector2i(floori(x / CELL), floori(z / CELL)), PackedInt32Array())
 
 
+## The rocks probed for this chunk whose bounds reach into the box.
+static func rocks_in(box: AABB) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for cz in range(floori(box.position.z / CELL), floori(box.end.z / CELL) + 1):
+		for cx in range(floori(box.position.x / CELL), floori(box.end.x / CELL) + 1):
+			for i in _pr_cells.get(Vector2i(cx, cz), PackedInt32Array()):
+				if _pr_box[i].intersects(box) and not out.has(i):
+					out.append(i)
+	return out
+
+
+## inside_rock() against those rocks only (from rocks_in).
+static func inside_rocks(p: Vector3, rocks: PackedInt32Array) -> bool:
+	for i in rocks:
+		if _pr_box[i].has_point(p):
+			var inv := _pr_inv[i]
+			if inside_model(_pr_tm[i], _pr_fn[i], inv * p, inv.basis * Vector3.UP):
+				return true
+	return false
+
+
 ## True when p is inside solid rock: a ray straight up first meets the skin
 ## from behind (leaving the rock through a face whose outward normal points
 ## along the ray). The rocks are open at their buried base, so the sand under
