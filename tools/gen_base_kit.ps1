@@ -78,10 +78,16 @@ struts = [box(0.18, 0.18, $($H*0.62), at=($($R+0.08), 0, $zc)) | rot(0,0,a) for 
   | $DARK
 "@
     $fz = -0.15
+    # deck seam plates every R/4, each cut to the chord of the deck circle
+    $plates = ((-3..3) | % {
+        $y = $_ * $R * 0.25
+        $L = [Math]::Min($R * 1.6, 2 * [Math]::Sqrt(($R - 0.25) * ($R - 0.25) - $y * $y))
+        "box($([Math]::Round($L, 3)), 0.04, 0.02, at=(0, $([Math]::Round($y, 3)), 0.045))"
+    }) -join ", "
     Put "base_$($kind)_floor" @"
 slab = cyl($R, 0.3, segs=48, at=(0,0,$fz)) | $DARK
 deck = cyl($($R-0.2), 0.04, segs=48, at=(0,0,0.02)) | $DECK
-plates = [box($($R*1.6), 0.04, 0.02, at=(0, y, 0.045)) for y in [$(( (-3..3) | % { [Math]::Round($_ * $R * 0.25, 2) }) -join ",")]] | $DARK
+plates = [$plates] | $DARK
 skirt = torus($($R+0.02), 0.11, segs=48, rings=8, at=(0,0,0.06)) | $TRIM
 "@
     $dome = if ($kind -eq "room") { 0.6 } else { 0.35 }
