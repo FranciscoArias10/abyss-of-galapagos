@@ -201,6 +201,9 @@ func build() -> void:
 		_mat.set_shader_parameter("moss_normal_tex", load("res://assets/textures/seafloor/moss_normal.png"))
 		_mat.set_shader_parameter("moss_rough_ao_tex", load("res://assets/textures/seafloor/moss_rough_ao.png"))
 		_mat.set_shader_parameter("use_moss_tex", 1.0)
+	if ResourceLoader.exists("res://assets/textures/seafloor/sand_roughness.png"):
+		_mat.set_shader_parameter("sand_roughness_tex", load("res://assets/textures/seafloor/sand_roughness.png"))
+		_mat.set_shader_parameter("use_sand_rough_tex", 1.0)
 	_build_far()
 	update_around(Vector3.ZERO, true)
 

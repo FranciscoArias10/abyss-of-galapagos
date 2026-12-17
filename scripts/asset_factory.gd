@@ -248,11 +248,11 @@ static func shared(id: String) -> Material:
 	match id:
 		"basalt": m = rock_material(Color(0.055, 0.056, 0.062), 0.22, 1.55, 0.32)
 		"mossy_rock":
-			var mr := rock_material(Color(0.058, 0.060, 0.066), 0.15, 1.65, 0.42, true)
+			var mr := rock_material(Color(0.096, 0.090, 0.085), 0.55, 1.2, 0.42, true)
 			mr.set_shader_parameter("coralline", 1.05)
 			m = mr
 		"mossy_ledge":
-			var ml := rock_material(Color(0.052, 0.056, 0.064), 0.14, 1.65, 0.38, true)
+			var ml := rock_material(Color(0.090, 0.086, 0.082), 0.6, 1.2, 0.38, true)
 			ml.set_shader_parameter("coralline", 1.10)
 			m = ml
 		"arch_rock":
@@ -318,8 +318,10 @@ static func reef_mesh(id: String) -> Mesh:
 	return mesh
 
 
-## Loads a sculpted volcanic geology GLB from res://assets/reef/<id>.glb and
-## applies our volcanic rock shader (keeps full smooth silhouette without spiky LOD pop).
+## Loads a layered volcanic formation from res://assets/reef/<id>.glb
+## (tools/blender/make_volcanic_rocks.py) with the triplanar basalt shader,
+## which reads the baked vertex colours (R = AO, G = turf, B = coralline), and
+## gives it automatic LODs so the many rocks around the reef cost little far off.
 static func reef_rock_mesh(id: String, mat_id := "mossy_rock") -> Mesh:
 	var key := "reef_rock:%s:%s" % [id, mat_id]
 	if _cache.has(key):
@@ -329,10 +331,9 @@ static func reef_rock_mesh(id: String, mat_id := "mossy_rock") -> Mesh:
 	if ResourceLoader.exists(path):
 		var am := mesh_from_scene(load(path), id)
 		if am != null:
-			var rmat := shared(mat_id)
 			for s in am.get_surface_count():
-				am.surface_set_material(s, rmat)
-			mesh = am
+				am.surface_set_material(s, shared(mat_id))
+			mesh = with_lods(am)
 			mesh.resource_name = id
 	_cache[key] = mesh
 	return mesh

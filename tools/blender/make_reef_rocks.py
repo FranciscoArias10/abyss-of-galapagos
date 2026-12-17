@@ -1,7 +1,6 @@
-# Generates 100% original Galápagos volcanic reef geology, mossy boulders,
-# terraced basalt ledges (replacing broken procedural basalt_columns), coral
-# pinnacles, low reef slabs, a sculpted natural volcanic sea arch (replacing
-# the stacked-sphere SunkenArch), plus seamless PBR basalt & marine moss maps.
+# Generates the sculpted natural volcanic sea arch and the seamless PBR basalt
+# & marine moss maps. The eleven seabed rock formations (boulders, ledges,
+# pinnacles, slabs) are modelled by tools/blender/make_volcanic_rocks.py.
 #
 # Run headless with Blender 5.3:
 #   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/make_reef_rocks.py
@@ -9,10 +8,6 @@
 # Outputs:
 #   assets/textures/seafloor/rock_{albedo,normal,height}.png   (1024x1024 seamless volcanic basalt)
 #   assets/textures/seafloor/moss_{albedo,normal,rough_ao}.png (512x512 seamless emerald/olive marine moss)
-#   assets/reef/volcanic_boulder_{0..3}.glb   (4 sculpted massive mossy volcanic boulders)
-#   assets/reef/reef_ledge_{0..2}.glb         (3 stratified basalt reef outcrops / ledges)
-#   assets/reef/reef_pinnacle_{0..1}.glb      (2 towering coral-reef bommies / sea stacks)
-#   assets/reef/reef_slab_{0..1}.glb          (2 broad low-profile mossy reef pavement slabs)
 #   assets/reef/sea_arch.glb                  (1 monumental natural volcanic sea arch)
 #
 # Vertex COLOR attribute conventions for shaders/rock.gdshader (when use_vcol = 1.0):
@@ -567,111 +562,6 @@ def finalize_and_export_rock(name, bm, filename, moss_bias=0.0):
 # PART 4: ROCK FORMATIONS & MONUMENTAL SEA ARCH
 # ==============================================================================
 
-def build_volcanic_boulders():
-    """4 distinct ocean-eroded Galápagos volcanic boulders (rounded pillow basalt domes, Photos 2 & 4!)."""
-    base_pts, base_faces = make_icosphere_arrays(subdiv=4)
-    specs = [
-        # (seed, scale_xyz, terrace, n_planes, crag, moss_bias, twin_lobes)
-        (1101, (2.6, 2.3, 1.90), 0.08, 4, 0.22, 0.12, None),                                # Smooth ocean-worn monolith
-        (1203, (3.1, 2.7, 2.05), 0.10, 4, 0.24, 0.16, [(1.7, 0.9, -0.1, (1.6, 1.4, 1.15))]), # Rounded twin reef boulder
-        (1307, (2.5, 2.4, 2.25), 0.09, 4, 0.24, 0.14, [(-1.5, 0.7, 0.0, (1.8, 1.5, 1.55))]), # Eroded twin-dome outcrop
-        (1409, (3.3, 2.9, 1.65), 0.12, 3, 0.20, 0.20, [(1.9, -1.0, -0.15, (1.7, 1.5, 1.05))]), # Broad rounded grazing rock
-    ]
-    for idx, (seed, scl, terr, npl, crag, mbias, extras) in enumerate(specs):
-        reset_scene()
-        bm = bmesh.new()
-        p, _, _, _ = sculpt_rock_body(base_pts, seed, scl, terr, npl, crag, bury_z=-0.55)
-        add_sculpted_rock_to_bm(bm, p, base_faces)
-        if extras:
-            sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
-            for ei, (ox, oy, oz, es) in enumerate(extras):
-                pe, _, _, _ = sculpt_rock_body(sub_pts, seed + 55 * (ei + 1), es, terr * 0.8, 3, crag, bury_z=-0.48)
-                pe += np.array([ox, oy, oz], dtype=np.float32)
-                add_sculpted_rock_to_bm(bm, pe, sub_faces)
-        finalize_and_export_rock(f"volcanic_boulder_{idx}", bm, f"volcanic_boulder_{idx}.glb", moss_bias=mbias)
-
-
-def build_reef_ledges():
-    """3 massive ocean-eroded volcanic reef boulder clusters & rounded outcrops (zero razor wedges!)."""
-    main_pts, main_faces = make_icosphere_arrays(subdiv=4)
-    sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
-    configs = [
-        (2101, [
-            ((0.0, 0.0, 0.0), (4.4, 3.3, 2.55), 0.12, 4, 0.24, 0.08),
-            ((2.8, 1.2, -0.2), (2.7, 2.4, 1.85), 0.10, 4, 0.22, 0.05),
-            ((-2.7, -0.9, -0.25), (2.6, 2.3, 1.65), 0.10, 3, 0.22, 0.05),
-            ((0.5, -1.8, -0.35), (2.3, 2.0, 1.25), 0.08, 3, 0.20, 0.0),
-        ]),
-        (2207, [
-            ((0.0, 0.0, 0.0), (4.9, 3.2, 2.95), 0.14, 4, 0.24, 0.10),
-            ((-3.1, 1.1, -0.2), (2.9, 2.5, 2.00), 0.10, 4, 0.22, 0.06),
-            ((3.0, -0.8, -0.3), (2.6, 2.3, 1.50), 0.08, 3, 0.20, 0.04),
-        ]),
-        (2311, [
-            ((0.0, 0.0, 0.0), (4.1, 3.7, 3.35), 0.12, 4, 0.24, 0.12),
-            ((2.6, -1.6, -0.25), (2.8, 2.4, 2.25), 0.10, 4, 0.22, 0.08),
-            ((-2.4, 1.8, -0.3), (2.7, 2.4, 1.90), 0.10, 3, 0.20, 0.06),
-        ]),
-    ]
-    for idx, (seed, blocks) in enumerate(configs):
-        reset_scene()
-        bm = bmesh.new()
-        for bi, (off, scl, terr, npl, crag, col_amt) in enumerate(blocks):
-            pts0, f0 = (main_pts, main_faces) if bi == 0 else (sub_pts, sub_faces)
-            p, _, _, _ = sculpt_rock_body(pts0, seed + bi * 79, scl, terr, npl, crag, bury_z=-0.75, columnar=col_amt)
-            p += np.array(off, dtype=np.float32)
-            add_sculpted_rock_to_bm(bm, p, f0)
-        finalize_and_export_rock(f"reef_ledge_{idx}", bm, f"reef_ledge_{idx}.glb", moss_bias=0.14)
-
-
-def build_reef_pinnacles():
-    """2 towering rounded coral-reef bommies / volcanic sea stacks (inspired by photo 4)."""
-    main_pts, main_faces = make_icosphere_arrays(subdiv=4)
-    sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
-    for idx in range(2):
-        reset_scene()
-        bm = bmesh.new()
-        seed = 3100 + idx * 113
-        h_scale = 4.2 if idx == 0 else 4.9
-        p, _, _, _ = sculpt_rock_body(main_pts, seed, (2.8, 2.5, h_scale), terrace=0.14, n_planes=4, crag=0.26, bury_z=-0.85, columnar=0.08)
-        z_frac = np.clip((p[:, 2] + 0.85) / (h_scale * 2.0), 0.0, 1.0)
-        flare = 1.20 - 0.34 * z_frac + 0.14 * np.sin(z_frac * math.pi * 2.2)
-        p[:, :2] *= flare[:, None]
-        p[:, 0] += (z_frac ** 1.6) * (0.55 if idx == 0 else -0.48)
-        add_sculpted_rock_to_bm(bm, p, main_faces)
-
-        rng = np.random.default_rng(seed + 19)
-        for bi in range(3):
-            a = bi * (math.tau / 3.0) + rng.uniform(-0.35, 0.35)
-            d = rng.uniform(1.8, 2.5)
-            bh = rng.uniform(1.5, 2.5)
-            br = rng.uniform(1.5, 2.1)
-            pb, _, _, _ = sculpt_rock_body(sub_pts, seed + 41 + bi * 29, (br, br * 0.90, bh), terrace=0.10, n_planes=3, crag=0.22, bury_z=-0.75)
-            pb += np.array([math.cos(a) * d, math.sin(a) * d, 0.0], dtype=np.float32)
-            add_sculpted_rock_to_bm(bm, pb, sub_faces)
-        finalize_and_export_rock(f"reef_pinnacle_{idx}", bm, f"reef_pinnacle_{idx}.glb", moss_bias=0.12)
-
-
-def build_reef_slabs():
-    """2 broad, low rounded mossy reef pavement outcrops (Photos 2 & 4!)."""
-    main_pts, main_faces = make_icosphere_arrays(subdiv=4)
-    sub_pts, sub_faces = make_icosphere_arrays(subdiv=3)
-    for idx in range(2):
-        reset_scene()
-        bm = bmesh.new()
-        seed = 4100 + idx * 97
-        p, _, _, _ = sculpt_rock_body(main_pts, seed, (4.8, 4.1, 1.15 if idx == 0 else 1.35), terrace=0.08, n_planes=3, crag=0.22, bury_z=-0.55)
-        add_sculpted_rock_to_bm(bm, p, main_faces)
-        rng = np.random.default_rng(seed + 7)
-        for bi in range(3):
-            a = bi * (math.tau / 3.0) + rng.uniform(-0.4, 0.4)
-            d = rng.uniform(2.1, 3.1)
-            pb, _, _, _ = sculpt_rock_body(sub_pts, seed + 33 + bi * 19, (2.3, 2.0, rng.uniform(0.80, 1.20)), terrace=0.08, n_planes=3, crag=0.20, bury_z=-0.50)
-            pb += np.array([math.cos(a) * d, math.sin(a) * d, 0.0], dtype=np.float32)
-            add_sculpted_rock_to_bm(bm, pb, sub_faces)
-        finalize_and_export_rock(f"reef_slab_{idx}", bm, f"reef_slab_{idx}.glb", moss_bias=0.22)
-
-
 def build_sea_arch():
     """Monumental sculpted natural volcanic sea arch (inspired by Galápagos Darwin's Arch).
     Replaces the nonsensical stacked-sphere SunkenArch with a single watertight,
@@ -783,11 +673,9 @@ if __name__ == "__main__":
     reset_scene()
     bake_rock_and_moss_textures()
 
-    print("[make_reef_rocks] 2/2 sculpting watertight volcanic reef formations & sea arch...")
-    build_volcanic_boulders()
-    build_reef_ledges()
-    build_reef_pinnacles()
-    build_reef_slabs()
+    # The eleven seabed formations (volcanic_boulder_*, reef_ledge_*, reef_pinnacle_*,
+    # reef_slab_*) are made by make_volcanic_rocks.py; this script keeps the sea arch.
+    print("[make_reef_rocks] 2/2 sculpting the volcanic sea arch...")
     build_sea_arch()
 
     print("[make_reef_rocks] DONE ->", TEX_OUT, "and", MESH_OUT)

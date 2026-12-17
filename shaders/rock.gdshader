@@ -31,8 +31,10 @@ varying vec3 wp;
 varying vec3 wn;
 varying float caus;
 varying vec3 vcol;
+varying float base_y;   // model-space height: Blender rocks sit with y = 0 at the seabed
 
 void vertex() {
+	base_y = VERTEX.y;
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	vcol = COLOR.rgb;
@@ -68,18 +70,18 @@ void fragment() {
 	vec3 w = tri_w(wn);
 	float v_ao = mix(1.0, clamp(vcol.r, 0.18, 1.0), use_vcol);
 	float v_moss = mix(smoothstep(0.15, 0.72, wn.y), clamp(vcol.g, 0.0, 1.0), use_vcol);
-	float v_cor = mix(1.0, 0.45 + 0.90 * clamp(vcol.b, 0.0, 1.0), use_vcol);
+	float v_cor = mix(1.0, clamp(vcol.b * 1.3, 0.0, 1.0), use_vcol);
 
 	vec3 nw = wn;
 	if (near_detail > 0.02) {
-		nw += tri_perturb(wp, w, 0.24) * relief * 1.25 * near_detail;
+		nw += tri_perturb(wp, w, 0.24) * relief * 0.6 * near_detail;
 	}
 	float mott = tri_tex(macro, wp, w, 0.075);
 	float mott2 = tri_tex(macro, wp + vec3(5.3, 1.7, 8.9), w, 0.19);
 	float g = near_detail > 0.02 ? mix(0.5, tri_tex(grain, wp, w, 2.2), near_detail) : 0.5;
 
-	// Base wet dark volcanic Galápagos basalt with high-contrast geological strata
-	vec3 col = rock_color.rgb * mix(0.45, 1.60, mott) * mix(0.80, 1.18, g);
+	// Base: wet dark basalt with gentle large-scale tonal variation (clean, not noisy)
+	vec3 col = rock_color.rgb * mix(0.72, 1.28, mott) * mix(0.90, 1.10, g);
 	// Triplanar fractured volcanic basalt maps (1.4 m tile)
 	float bs = 0.72;
 	vec3 ba = texture(rock_albedo_tex, wp.zy * bs).rgb * w.x + texture(rock_albedo_tex, wp.xz * bs).rgb * w.y + texture(rock_albedo_tex, wp.xy * bs).rgb * w.z;
@@ -88,18 +90,26 @@ void fragment() {
 	vec3 by = texture(rock_normal_tex, wp.xz * bs).xyz * 2.0 - 1.0;
 	vec3 bz = texture(rock_normal_tex, wp.xy * bs).xyz * 2.0 - 1.0;
 	vec3 rock_n = vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, -by.y) * w.y + vec3(bz.x, bz.y, 0.0) * w.z;
-	nw = normalize(nw + rock_n * relief * 1.75);
+	nw = normalize(nw + rock_n * relief * 0.75);
 
 	float underwater = 1.0 - smoothstep(-1.2, -0.15, wp.y);
-	float crust = bh.b * coralline * underwater * v_cor * smoothstep(0.24, 0.68, mott2 + 0.14);
-	vec3 bas = clamp(ba / ROCK_MEAN, 0.0, 2.8);
-	// Stretch basalt fracture contrast so dark cracks & sharp rock facets stand out clearly
-	col *= mix(vec3(1.0), pow(bas, vec3(1.28)), 0.88 * (1.0 - bh.b * 0.65));
-	// Warm iron-oxide volcanic streaks
-	col = mix(col, col * vec3(1.50, 1.04, 0.72), smoothstep(0.56, 0.84, mott2) * 0.48);
-	// Vibrant dusty-rose / magenta coralline crust contrasting sharply against dark basalt
-	vec3 cor_col = mix(vec3(0.46, 0.18, 0.28), vec3(0.64, 0.30, 0.42), g) * mix(0.75, 1.15, bh.g);
-	col = mix(col, cor_col, clamp(crust * 0.82, 0.0, 0.80));
+	// coralline crust: patch shapes from the basalt map (b), only where the baked
+	// mask allows it (shoulders, convex edges), so the stone stays mostly dark
+	float crust = coralline * underwater * smoothstep(0.30, 0.75, v_cor)
+		* smoothstep(0.45, 0.72, bh.b * 0.65 + mott2 * 0.45)
+		* smoothstep(0.30, 0.62, mott);   // grouped in large areas, not spread evenly
+	// basalt map as luminance only (vesicles, fracture lines): its baked pink
+	// patches would tint the whole rock
+	const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+	float bl = clamp(dot(ba, LUMA) / dot(ROCK_MEAN, LUMA), 0.0, 2.2);
+	col *= mix(1.0, bl, 0.6);
+	// warm iron-oxide streaks here and there
+	col = mix(col, col * vec3(1.35, 1.05, 0.80), smoothstep(0.58, 0.85, mott2) * 0.35);
+	// faces turned to the light read a little lighter (weathered), the foot darker
+	col *= mix(0.82, 1.15, smoothstep(-0.2, 0.8, wn.y));
+	// dusty-rose coralline crust: the colourful accent on the dark stone
+	vec3 cor_col = mix(vec3(0.36, 0.17, 0.23), vec3(0.52, 0.27, 0.34), g) * mix(0.8, 1.1, bh.g) * mix(0.75, 1.0, bl);
+	col = mix(col, cor_col, clamp(crust, 0.0, 0.85));
 
 	// Restrained sunlit crown moss ONLY on flat upper shelves so dark rugged basalt faces stay crisp
 	float shallow = 1.0 - smoothstep(22.0, 48.0, -wp.y);
@@ -118,16 +128,23 @@ void fragment() {
 	}
 	col = mix(col, moss_col, alg);
 
-	// Minimal coral sand dust only in flat horizontal pockets
-	float up = smoothstep(0.68, 0.94, nw.y + (g - 0.5) * 0.20);
-	float d = up * dust * smoothstep(0.42, 0.74, mott + 0.10) * (1.0 - alg * 0.85) * underwater;
-	col = mix(col, dust_color.rgb, d * 0.62);
+	// sand settles on the flat ledges: pale lines that make the layers read
+	float up = smoothstep(0.70, 0.93, nw.y + (g - 0.5) * 0.16);
+	float d = up * dust * smoothstep(0.30, 0.62, mott + 0.12) * (1.0 - alg * 0.85) * underwater;
+	col = mix(col, dust_color.rgb, d * 0.8);
 
-	// Strong sculpted crevice AO so ridges pop and overhangs drop into dark volcanic shadow
-	col *= mix(0.42, 1.18, v_ao);
+	// baked crevice AO: undersides of the ledges and the cracks drop into shadow
+	col *= mix(0.35, 1.12, v_ao);
+
+	// sand skirt: the seabed's sand banks up around the foot of the formation
+	float skirt = use_vcol * underwater
+		* (1.0 - smoothstep(0.0, 0.42, base_y + (mott2 - 0.5) * 0.45 + (g - 0.5) * 0.3))
+		* smoothstep(0.15, 0.6, wn.y);
+	col = mix(col, vec3(0.44, 0.42, 0.35) * mix(0.85, 1.1, g), skirt * 0.6);
+	d = max(d, skirt * 0.6);
 
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(0.58, 0.92, d), moss_rough, alg);
+	ROUGHNESS = mix(mix(0.64, 0.92, d), moss_rough, alg);
 	SPECULAR = mix(0.52, 0.22, alg);
 	AO = v_ao * mix(0.55, 1.0, bh.g);
 	AO_LIGHT_AFFECT = 0.52;
@@ -144,5 +161,5 @@ void light() {
 	vec3 caustic_tint = LIGHT_IS_DIRECTIONAL ? vec3(0.40, 0.92, 1.0) * caus * 0.24 * ndl * ATTENUATION : vec3(0.0);
 	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caustic_tint;
 	vec3 hv = normalize(LIGHT + VIEW);
-	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 22.0) * ndl * ATTENUATION * LIGHT_COLOR * 0.075 * boost;
+	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 22.0) * ndl * ATTENUATION * LIGHT_COLOR * 0.055 * boost;
 }

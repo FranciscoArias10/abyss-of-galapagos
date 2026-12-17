@@ -1,5 +1,5 @@
 # Bakes the seafloor's detail textures in Blender.
-#   blender --background --factory-startup --python tools/blender/make_seafloor.py [-- --quick]
+#   blender --background --factory-startup --python tools/blender/make_seafloor.py [-- --quick] [--sand]
 #
 # SAND: a real 3D patch of Galápagos sand is built and photographed from
 # straight above with an orthographic camera: ~100k modelled grains (white
@@ -391,6 +391,10 @@ def bake_rock():
     save("rock_height", np.stack([hn, cav, coral], -1))
 
 
-bake_sand()
+# The sand maps in use are the rippled ones from
+# tools/blender_pipeline/build_seafloor_sand.py; the grain sand here is kept
+# for reference and only baked with --sand (it would overwrite them).
+if "--sand" in argv:
+    bake_sand()
 bake_rock()
 print("done ->", OUT)

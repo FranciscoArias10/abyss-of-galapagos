@@ -7,6 +7,9 @@ extends Node3D
 ##   --pos=x,y,z  --look=yaw_deg,pitch_deg  --give  --testbase  --inside
 ##   --wraith (puts a wraith near the diver)  --build=N (build mode, piece N)
 ##   --noflash  --nohelp  --frames=N  --shot=C:/path.png  --quit=N  --log
+##   --gputime (prints the GPU/CPU render time averaged over the last 120
+##   frames before --frames; the FPS counter is capped when the window is in
+##   the background, the measured render time is not)
 
 static var instance: Game
 
@@ -22,8 +25,11 @@ var env: Environment
 var sun: DirectionalLight3D
 var water_mat: ShaderMaterial
 var water_node: MeshInstance3D
-var god_rays_mmi: MultiMeshInstance3D
-var god_rays_mat: ShaderMaterial
+var god_rays: GodRays
+var _gpu_ms := 0.0
+var _cpu_ms := 0.0
+var _gpu_n := 0
+var _ray_fade := 0.0
 var terrain: Terrain
 var far_sea_mat: ShaderMaterial
 var _max_dt := 0.0
@@ -247,7 +253,10 @@ func _build_surface() -> void:
 	water.material_override = water_mat
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
-	_build_god_rays()
+	god_rays = GodRays.new()
+	god_rays.name = "GodRays"
+	add_child(god_rays)
+	god_rays.build()
 	# emergency beacon buoy at the spawn
 	var beacon := MeshInstance3D.new()
 	beacon.mesh = AssetFactory.get_mesh("beacon", func(): return AssetFactory.beacon_mesh())
@@ -261,63 +270,6 @@ func _build_surface() -> void:
 	bl.name = "BeaconLight"
 	beacon.add_child(bl)
 	beacon_light = bl
-
-
-func _sunbeam_mesh(sides := 14, r_top := 0.65, r_bot := 2.65, height := 24.0) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in sides:
-		var u0 := float(i) / float(sides)
-		var u1 := float(i + 1) / float(sides)
-		var a0 := u0 * TAU
-		var a1 := u1 * TAU
-		var n0 := Vector3(cos(a0), 0.12, sin(a0)).normalized()
-		var n1 := Vector3(cos(a1), 0.12, sin(a1)).normalized()
-		var t0 := Vector3(cos(a0) * r_top, 0.0, sin(a0) * r_top)
-		var t1 := Vector3(cos(a1) * r_top, 0.0, sin(a1) * r_top)
-		var b0 := Vector3(cos(a0) * r_bot, -height, sin(a0) * r_bot)
-		var b1 := Vector3(cos(a1) * r_bot, -height, sin(a1) * r_bot)
-		# Clockwise outward winding in Godot (+X viewer sees +Z left, -Y down -> t0 -> b1 -> t1 is CW)
-		st.set_normal(n0); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(t0)
-		st.set_normal(n1); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(b1)
-		st.set_normal(n1); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(t1)
-		st.set_normal(n0); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(t0)
-		st.set_normal(n0); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(b0)
-		st.set_normal(n1); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(b1)
-	return st.commit()
-
-
-func _build_god_rays() -> void:
-	var shaft_mesh := _sunbeam_mesh(14, 0.45, 2.05, 24.0)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_custom_data = true
-	mm.mesh = shaft_mesh
-	var count := 22
-	mm.instance_count = count
-	var r := RandomNumberGenerator.new()
-	r.seed = 4242
-	for i in count:
-		# Distinct golden-angle spiral shafts from 6m..36m anchored just beneath the wave plane
-		var ring := float(i) / float(count)
-		var ang := i * 2.399963 + r.randf_range(-0.22, 0.22)
-		var dist := lerpf(6.5, 36.0, sqrt(ring))
-		var pos := Vector3(cos(ang) * dist, -0.15, sin(ang) * dist)
-		var sx := r.randf_range(0.75, 1.45)
-		var sy := r.randf_range(0.80, 1.20)
-		var b := Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3(sx, sy, sx))
-		mm.set_instance_transform(i, Transform3D(b, pos))
-		mm.set_instance_custom_data(i, Color(r.randf(), 0.0, 0.0, 0.0))
-	mm.custom_aabb = AABB(Vector3(-55.0, -36.0, -55.0), Vector3(110.0, 42.0, 110.0))
-	god_rays_mat = ShaderMaterial.new()
-	god_rays_mat.shader = load("res://shaders/god_rays.gdshader")
-	god_rays_mmi = MultiMeshInstance3D.new()
-	god_rays_mmi.name = "GodRays"
-	god_rays_mmi.multimesh = mm
-	god_rays_mmi.material_override = god_rays_mat
-	god_rays_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	god_rays_mmi.extra_cull_margin = 40.0
-	add_child(god_rays_mmi)
 
 
 ## Wave patch around the diver: rings growing geometrically from ~20 cm
@@ -609,21 +561,13 @@ func _update_atmosphere(delta: float) -> void:
 		env.ambient_light_color = Color(0.82, 0.83, 0.82).lerp(Color(0.3, 0.4, 0.6), 1.0 - daylight)
 		env.ambient_light_energy = lerpf(0.12, 0.75, daylight)
 	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0))
-	if god_rays_mmi and god_rays_mat:
-		var ray_vis := cam_y <= 0.0 and d < 34.0 and daylight > 0.12
-		god_rays_mmi.visible = ray_vis
-		if ray_vis:
-			god_rays_mmi.global_position = Vector3(snappedf(cp.x, 8.0), 0.0, snappedf(cp.z, 8.0))
-			# Tilt the sunbeam shafts smoothly along the refracted underwater sun vector
-			var beam_up := Vector3(sun_dir.x * 0.52, maxf(sun_dir.y, 0.45), sun_dir.z * 0.52).normalized()
-			var bx := beam_up.cross(Vector3.BACK)
-			if bx.length_squared() < 0.001:
-				bx = Vector3.RIGHT
-			bx = bx.normalized()
-			var bz := bx.cross(beam_up).normalized()
-			god_rays_mmi.global_transform.basis = Basis(bx, beam_up, bz)
-			var depth_fade := 1.0 - smoothstep(12.0, 32.0, d)
-			god_rays_mat.set_shader_parameter("intensity", 0.25 * depth_fade * daylight)
+	if god_rays:
+		# sunbeams: by day, under water, fading in the habitat and with the sun low
+		var want := daylight * smoothstep(0.04, 0.45, sun_dir.y) * (1.0 - smoothstep(-0.3, 0.25, cam_y))
+		if player.in_base:
+			want = 0.0
+		_ray_fade = move_toward(_ray_fade, want, delta * 1.5)
+		god_rays.update(cp, sun_dir, _ray_fade, env.fog_density)
 	if water_mat:
 		var under := c if cam_y <= 0.0 else Color(0.04 * lum, 0.3 * lum, 0.38 * lum)
 		var sd := sun.global_transform.basis.z
@@ -756,21 +700,34 @@ func _apply_test_args() -> void:
 			print("[Test] sealife ", best.kind, " at ", best.global_position)
 	if args.has("swim"):		Input.action_press("move_forward")
 	if args.has("near"):
-		# --near=<mesh name>: camera beside the nearest model of that kind
+		# --near=<mesh name>: camera in front of the model of that kind nearest
+		# to the spawn (or to --pos), far enough back to frame all of it
+		var from := player.global_position
 		var best := Vector3.INF
+		var box := AABB()
 		for n in find_children("*", "GeometryInstance3D", true, false):
-			var cands: Array[Vector3] = []
+			var mesh: Mesh = null
+			var xforms: Array[Transform3D] = []
 			if n is MeshInstance3D and n.mesh and n.mesh.resource_name == args["near"]:
-				cands.append(n.global_position)
+				mesh = n.mesh
+				xforms.append(n.global_transform)
 			elif n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh and n.multimesh.mesh.resource_name == args["near"]:
+				mesh = n.multimesh.mesh
 				for i in mini(n.multimesh.instance_count, 200):
-					cands.append(n.global_transform * n.multimesh.get_instance_transform(i).origin)
-			for c in cands:
-				if c.distance_to(SPAWN) < best.distance_to(SPAWN):
-					best = c
+					xforms.append(n.global_transform * n.multimesh.get_instance_transform(i))
+			for t in xforms:
+				if t.origin.distance_to(from) < best.distance_to(from):
+					best = t.origin
+					box = t * mesh.get_aabb()
 		if best != Vector3.INF:
-			player.global_position = best + Vector3(0, 1.8, 5.0)
-			player.set_look(0.0, deg_to_rad(-14.0))
+			var c := box.get_center()
+			var back := maxf(box.size.x, box.size.z) * 0.5 + 2.5 + box.size.y * 0.35
+			var eye := Vector3(c.x, c.y + box.size.y * 0.2, c.z + back)
+			player.global_position = eye
+			player.set_look(0.0, -atan2(eye.y - c.y, back))
+			print("[Test] near ", args["near"], " at ", best, " size ", box.size)
+		else:
+			print("[Test] near: no ", args["near"], " loaded")
 	if args.has("wraith"):
 		var w := wraiths[0]
 		w.global_position = player.global_position - player.camera.global_transform.basis.z * 14.0 + Vector3(2, 0, 0)
@@ -815,6 +772,16 @@ func _check_test_exit() -> void:
 		menu.close()
 		print("[Test] play: cam current=%s player proc=%d" % [player.camera.current, player.process_mode])
 	var frames := int(args.get("frames", "120"))
+	if args.has("gputime"):
+		var rid := get_viewport().get_viewport_rid()
+		if _frame == 2:
+			RenderingServer.viewport_set_measure_render_time(rid, true)
+		elif _frame > frames - 120:
+			_gpu_ms += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+			_cpu_ms += RenderingServer.viewport_get_measured_render_time_cpu(rid)
+			_gpu_n += 1
+		if _frame == frames - 1 and _gpu_n > 0:
+			print("[Perf] gpu=%.2fms cpu=%.2fms (avg of %d frames)" % [_gpu_ms / _gpu_n, _cpu_ms / _gpu_n, _gpu_n])
 	if args.has("shot") and _frame == frames:
 		var img := get_viewport().get_texture().get_image()
 		img.save_png(args["shot"])

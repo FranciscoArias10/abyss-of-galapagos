@@ -164,13 +164,26 @@ nada.
 
 ### Shaders (`shaders/`)
 `water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
-Snell), `seafloor` (arena + musgo marino + cáusticas), `rock` (basalto y musgo
-triplanar sin estiramiento), `flora` (corales/kelp opacos con Early-Z),
+Snell), `seafloor` (arena con ondas + musgo marino + cáusticas), `rock` (basalto
+triplanar; en las rocas de Blender lee el color de vértice R=AO, G=césped,
+B=coralina y echa arena en la base), `god_rays` (haces de sol bajo el agua, ver
+abajo), `flora` (corales/kelp opacos con Early-Z),
 `algae_cutout` (algas plumosas y césped marino 3D recortados por alfa que
 ondean con la corriente), `creature` (patrones de fauna y ondulación al nadar),
 `character`, `neoprene` (reloj/guantes), `sky`, `ui_blur`. Uniformes globales en
 `project.godot` → `[shader_globals]` (texturas del fondo, posición del
 jugador, corriente...).
+
+**Rayos de sol (`scripts/god_rays.gd` + `shaders/god_rays.gdshader`).** Un
+`MultiMeshInstance3D` de cintas que miran a la cámara. Cada haz baja en la
+dirección del sol refractada en la superficie (Snell, n = 1,333) y vive en una
+celda fija del mundo (5 m, más una capa fina de 2,5 m cerca de la cámara), así
+que no aparece ni desaparece al moverse. Se desvanece suavemente al acercarse,
+con la niebla, al tocar el fondo (profundidad suave) y de noche
+(`main.gd → _update_atmosphere`). `render_priority = 2`: se dibuja **después**
+de la superficie del mar, que es transparente pero tapa todo lo que hay detrás
+cuando se mira desde abajo (antes era la causa de que los rayos desaparecieran
+al mirar hacia arriba).
 
 ---
 
@@ -201,11 +214,33 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   Skin, 30 fps* en `animation/`, añadirla a `CLIPS` en el script (nombre →
   archivo, si es bucle), volver a ejecutar, y si es bucle añadirla a
   `DiverCharacter.LOOPS`. Después usarla en `DiverBody._process`.
-- `make_seafloor.py`: texturas base de arena (~170k granos renderizados) → `assets/textures/seafloor/sand_*.png`.
-- `make_reef_rocks.py`: esculpe 12 formaciones volcánicas cerradas/manifold erosionadas y redondeadas por el océano (bloques volcánicos `volcanic_boulder_0..3`, terrazas suaves `reef_ledge_0..2`, pináculos/bommies `reef_pinnacle_0..1`, losas `reef_slab_0..1` y el arco marino volcánico continuo `sea_arch`) → `assets/reef/*.glb`, y genera las texturas PBR de basalto fracturado (`rock_*.png`) y musgo marino verde de Galápagos (`moss_*.png`) → `assets/textures/seafloor/`.
+- `tools/blender_pipeline/build_seafloor_sand.py` (+ `pbr_bake_utils.py`):
+  mapas PBR de arena con ondas, repetibles, horneados en Cycles →
+  `assets/textures/seafloor/sand_{albedo,normal,roughness,height}.png`.
+  `tools/blender_pipeline/run_all.ps1` regenera la arena y las rocas.
+- `make_seafloor.py`: texturas de basalto `rock_*.png`; la arena antigua de
+  granos solo se hornea con `--sand` (sobrescribiría la arena con ondas).
+- `make_volcanic_rocks.py`: las 11 formaciones del fondo
+  (`volcanic_boulder_0..3`, `reef_ledge_0..2`, `reef_pinnacle_0..1`,
+  `reef_slab_0..1` → `assets/reef/*.glb`). Cada una es una pila de coladas de
+  lava (prismas irregulares) con repisas y salientes, unida con remallado de
+  vóxeles, cortada por planos de fractura (caras nítidas), con surcos entre
+  capas, reducida a 2–4,5k triángulos y con normales divididas por ángulo.
+  Color de vértice: R = AO trazado con rayos (incluye el suelo), G = césped en
+  repisas, B = coralina. Sin texturas propias: el detalle lo pone `rock.gdshader`
+  en triplanar. `-- --preview[=png]` renderiza todas; `-- nombre ...` genera
+  solo esas; `--out=DIR` escribe en otra carpeta. Godot les añade LOD
+  (`AssetFactory.reef_rock_mesh`).
+- `make_reef_rocks.py`: el arco marino `sea_arch` y las texturas de basalto
+  (`rock_*.png`) y musgo (`moss_*.png`) → `assets/textures/seafloor/`.
 - `make_reef.py`: esculpe 30 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, almejas gigantes acanaladas con manto azul `giant_clam`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp, anémonas, **algas plumosas 3D `feathery_algae_0..1` y césped marino de roca `rock_algae_turf_0..1`** montados sobre los vértices exactos de las rocas) → `assets/reef/*.glb` y 12 sets PBR (incluidos mapas RGBA con alfa para frondas de algas) → `assets/textures/reef/`.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
+- **Blender MCP**: sus herramientas interactivas necesitan Blender abierto con
+  el complemento MCP y su servidor iniciado (localhost:9876); las variantes
+  `_for_cli` necesitan la variable de entorno `BLENDER_PATH` con la ruta de
+  `blender.exe` en el servidor MCP. Si no están disponibles, ejecuta los
+  scripts con la línea de comandos de arriba (es lo que se usa para generar).
 - Trucos: usar rutas absolutas (`os.path.abspath`) para las salidas; el
   personaje mira a +Y en Blender (= −Z en Godot), los de Mixamo a −Y; el
   albedo horneado sale oscuro (se compensa con `brightness` en el shader);
@@ -279,7 +314,9 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--tp` | cámara detrás del buzo (solo depuración) |
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
 | `--specimens`, `--school=angel\|surgeon\|idol\|parrot`, `--sealife=`, `--fish=` | fauna |
-| `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--near=malla`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
+| `--near=malla` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño |
+| `--gputime` | imprime `[Perf] gpu=… cpu=…` (media de 120 fotogramas antes de `--frames`): mide el coste real de la GPU |
+| `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
 Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 `1010,0,380` con `--look=-107,..` y `--swim` llega a tierra (isla).
@@ -294,6 +331,9 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 - Los avisos "ObjectDB instances were leaked at exit" ya existían; no son
   errores nuevos. Busca `SCRIPT ERROR` / `Parse Error`.
 - Los argumentos con comas se citan en PowerShell: `'--pos=x,y,z'`.
+- Las ventanas de prueba en segundo plano marcan ~25–40 FPS por un límite
+  externo, no por la escena: para medir rendimiento usa `--gputime` (unos
+  12 ms de GPU en la GTX 1650 a 1080p).
 
 ---
 

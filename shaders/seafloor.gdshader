@@ -11,15 +11,17 @@ uniform sampler2D grain : hint_default_white, filter_linear_mipmap_anisotropic, 
 uniform sampler2D moss_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D moss_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D moss_rough_ao_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D sand_roughness_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float use_moss_tex = 0.0;
-uniform float brightness = 0.62;
+uniform float use_sand_rough_tex = 0.0;
+uniform float brightness = 0.64;
 uniform float ripple_len = 0.42;
-uniform float ripple_slope = 0.26;
+uniform float ripple_slope = 0.11;
 
 varying vec3 wp;
 varying vec3 wn;
 varying float caus;
-uniform float caustic_strength = 2.30;
+uniform float caustic_strength = 1.75;
 uniform float caustic_fade_depth = 28.0;
 uniform float hole_radius = 0.0;    // far mesh: cut out where detailed chunks are
 global uniform vec3 player_pos;
@@ -44,7 +46,7 @@ global uniform sampler2D sand_height_tex : filter_linear_mipmap, repeat_enable;
 global uniform sampler2D rock_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D rock_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D rock_height_tex : filter_linear_mipmap, repeat_enable;
-const vec3 SAND_MEAN = vec3(0.754, 0.728, 0.693);
+const vec3 SAND_MEAN = vec3(0.629, 0.614, 0.557);   // mean of sand_albedo.png
 
 vec3 tn(sampler2D t, vec2 uv) {
 	return texture(t, uv).xyz * 2.0 - 1.0;
@@ -55,7 +57,7 @@ float caustic_at(vec2 p, float t) {
 	float a = texture(caustics_tex, p / 6.2 + vec2(0.036, 0.020) * t).r;
 	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 8.2 - vec2(0.022, 0.031) * t).r;
 	float web = min(a, b) * 2.35 + a * b * 1.85;
-	return pow(clamp(web, 0.0, 2.4), 1.55);
+	return pow(clamp(web, 0.0, 2.4), 1.9);
 }
 
 void fragment() {
@@ -81,7 +83,7 @@ void fragment() {
 	float reef_field = m1 * 0.48 + m2 * 0.38 + m3 * 0.24;
 	// Rockier slopes grow moss readily; flat sandy areas form lush organic reef patches
 	float slope_moss = (1.0 - sandm) * smoothstep(0.45, 0.85, wn.y) * smoothstep(0.28, 0.62, reef_field);
-	float flat_moss = sandm * smoothstep(0.50, 0.72, reef_field);
+	float flat_moss = sandm * smoothstep(0.58, 0.78, reef_field) * 0.7;
 	float moss_mask = clamp(max(slope_moss * 1.15, flat_moss * 0.92) * reef_depth, 0.0, 0.92);
 	// Subtle olive algal biofilm tint around the edges of moss beds & ripple troughs
 	float algae_rim = smoothstep(0.38, 0.64, reef_field) * reef_depth * (1.0 - moss_mask);
@@ -101,20 +103,22 @@ void fragment() {
 	vec3 nw = wn;
 	nw.xz -= d * dh * ripple_slope * rip_amt;
 
-	// Blender-baked coral + basalt sand grains
+	// Blender 5.3 Cycles-baked tileable stylized PBR sand ripples + coastal grains
 	float trough = 1.0 - (h * 0.5 + 0.5);
-	vec2 suv = wp.xz / 0.3;
-	vec2 suv2 = (mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * wp.xz) / 1.3;
-	float near_k = 1.0 - smoothstep(6.0, 16.0, dist);
-	float mid_k = 1.0 - smoothstep(25.0, 60.0, dist);
-	vec3 sg = texture(sand_albedo_tex, suv).rgb / SAND_MEAN;
-	vec3 sg2 = texture(sand_albedo_tex, suv2).rgb / SAND_MEAN;
-	vec3 sand_var = mix(mix(vec3(1.0), sg2, 0.6 * mid_k), sg, near_k);
-	float cav = texture(sand_height_tex, suv).g;
+	vec2 suv = wp.xz / 2.6;
+	vec2 suv2 = (mat2(vec2(0.84, 0.54), vec2(-0.54, 0.84)) * wp.xz) / 5.4;
+	float near_k = 1.0 - smoothstep(14.0, 34.0, dist);
+	float mid_k = 1.0 - smoothstep(30.0, 72.0, dist);
+	vec3 sg = clamp(texture(sand_albedo_tex, suv).rgb / SAND_MEAN, 0.55, 1.55);
+	vec3 sg2 = clamp(texture(sand_albedo_tex, suv2).rgb / SAND_MEAN, 0.65, 1.40);
+	vec3 sand_var = mix(mix(vec3(1.0), sg2, 0.55 * mid_k), mix(sg2, sg, 0.78), near_k);
+	vec3 sh_tex = texture(sand_height_tex, suv).rgb;
+	float cav = sh_tex.g;
+	float sand_rgh = use_sand_rough_tex > 0.5 ? texture(sand_roughness_tex, suv).r : 0.88;
 	base *= mix(vec3(1.0), sand_var, sandm);
-	base *= mix(1.0, mix(1.05, 0.86, trough), rip_amt);
+	base *= mix(1.0, mix(1.04, 0.90, trough), rip_amt * 0.55);
 	// Soft olive-green algal tint in sheltered troughs near reef patches
-	base = mix(base, base * vec3(0.72, 0.96, 0.64), algae_rim * (0.28 + 0.38 * trough));
+	base = mix(base, base * vec3(0.82, 0.92, 0.70), algae_rim * (0.18 + 0.25 * trough));
 
 	// Basalt slopes (triplanar volcanic rock)
 	vec3 tw = pow(abs(wn), vec3(4.0));
@@ -134,8 +138,8 @@ void fragment() {
 	// Rock relief + sand grain relief
 	nw += tri_perturb(wp, wn, 0.3) * mix(1.0, 0.18, sandm);
 	nw += tri_perturb(wp, wn, 1.4) * mix(0.35, 0.0, sandm);
-	vec3 sn = tn(sand_normal_tex, suv) * near_k + tn(sand_normal_tex, suv2) * 0.5 * mid_k * (1.0 - near_k);
-	nw += vec3(sn.x, 0.0, -sn.y) * 0.85 * sandm * (1.0 - moss_mask * 0.8);
+	vec3 sn = tn(sand_normal_tex, suv) * near_k + tn(sand_normal_tex, suv2) * 0.45 * mid_k;
+	nw += vec3(sn.x, 0.0, -sn.y) * 1.15 * sandm * (1.0 - moss_mask * 0.8);
 	float rock_n_fade = (1.0 - sandm) * (1.0 - smoothstep(20.0, 48.0, dist));
 	if (rock_n_fade > 0.02) {
 		vec3 rx = tn(rock_normal_tex, wp.zy * 0.5);
@@ -155,6 +159,8 @@ void fragment() {
 		vec3 mrao = texture(moss_rough_ao_tex, muv1).rgb;
 		vec3 mn = tn(moss_normal_tex, muv1) * (1.0 - smoothstep(10.0, 32.0, dist)) + tn(moss_normal_tex, muv2) * 0.45;
 		vec3 moss_col = mix(ma2, ma1, 0.65) * mix(vec3(0.85, 1.08, 0.76), vec3(1.12, 1.05, 0.65), m3) * 0.88;
+		// real turf algae read olive / brown-green under water, not emerald
+		moss_col = mix(vec3(dot(moss_col, vec3(0.3, 0.59, 0.11))), moss_col, 0.62) * vec3(0.95, 0.93, 0.72);
 		base = mix(base, moss_col, moss_mask);
 		nw += vec3(mn.x, 0.0, -mn.y) * 0.95 * moss_mask;
 		moss_ao = mrao.g;
@@ -164,7 +170,7 @@ void fragment() {
 	nw = normalize(nw);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ALBEDO = base;
-	ROUGHNESS = mix(mix(0.72, 0.97, sandm), moss_rough, moss_mask);
+	ROUGHNESS = mix(mix(0.68, sand_rgh, sandm), moss_rough, moss_mask);
 	SPECULAR = mix(0.34, 0.20, moss_mask);
 	AO = mix(1.0, 0.75 + 0.25 * (h * 0.5 + 0.5), rip_amt)
 		* mix(1.0, mix(0.7, 1.0, cav), sandm * near_k * (1.0 - moss_mask))
