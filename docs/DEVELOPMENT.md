@@ -236,11 +236,16 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef.py`: esculpe 30 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, almejas gigantes acanaladas con manto azul `giant_clam`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp, anémonas, **algas plumosas 3D `feathery_algae_0..1` y césped marino de roca `rock_algae_turf_0..1`** montados sobre los vértices exactos de las rocas) → `assets/reef/*.glb` y 12 sets PBR (incluidos mapas RGBA con alfa para frondas de algas) → `assets/textures/reef/`.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
-- **Blender MCP**: sus herramientas interactivas necesitan Blender abierto con
-  el complemento MCP y su servidor iniciado (localhost:9876); las variantes
-  `_for_cli` necesitan la variable de entorno `BLENDER_PATH` con la ruta de
-  `blender.exe` en el servidor MCP. Si no están disponibles, ejecuta los
-  scripts con la línea de comandos de arriba (es lo que se usa para generar).
+- **Blender MCP** (extensión "Blender" de Claude, de Blender Lab): sus
+  herramientas interactivas (`execute_blender_code`, `get_objects_summary`,
+  capturas de la ventana, renders...) hablan con un Blender abierto por
+  `localhost:9876`. En vez del complemento oficial (repositorio de extensiones
+  lab.blender.org, no instalado aquí) se usa el puente del proyecto:
+  `& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --python tools/blender/mcp_bridge.py`
+  (abre Blender y escucha solo en 127.0.0.1 mientras la ventana siga abierta).
+  Las variantes `_for_cli` necesitan además la variable de entorno
+  `BLENDER_PATH` con la ruta de `blender.exe` (y reiniciar la app). Sin MCP,
+  los scripts se ejecutan con la línea de comandos de arriba.
 - Trucos: usar rutas absolutas (`os.path.abspath`) para las salidas; el
   personaje mira a +Y en Blender (= −Z en Godot), los de Mixamo a −Y; el
   albedo horneado sale oscuro (se compensa con `brightness` en el shader);
