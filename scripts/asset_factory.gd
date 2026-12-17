@@ -1062,6 +1062,9 @@ static func mask_item_mesh(tier := 0) -> ArrayMesh:
 
 
 static func suit_item_mesh() -> ArrayMesh:
+	var glb := gear_mesh("dive_suit")
+	if glb:
+		return glb
 	var parts := []
 	var suit_m := mat(Color(0.09, 0.13, 0.16), 0.55, 0.1)
 	var plate_m := mat(Color(0.24, 0.68, 0.72), 0.32, 0.65, Color(0.10, 0.42, 0.48), 0.55)

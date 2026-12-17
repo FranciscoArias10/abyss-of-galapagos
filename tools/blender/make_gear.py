@@ -13,6 +13,7 @@ Writes assets/gear/<name>.glb:
                      under the bezel top (z 0.0438), so there is no dial here.
   dive_mask_0..2     inventory items (x4 scale), lens facing +Y (Godot -Z)
   dive_light_0..2    inventory items (x4 scale), beam toward +Y (Godot -Z)
+  dive_suit          suit repair item (real scale), front toward +Y
 show=True keeps everything in a "Gear" collection for screenshots.
 Material names avoid those AssetFactory.resolve_material swaps (glass, hull...).
 """
@@ -58,6 +59,9 @@ def materials():
         "glow": mat("gear_glow", (0.1, 0.4, 0.5), 0.0, 0.3, (0.2, 0.8, 1.0), 0.7),
         "orange": mat("gear_orange", (0.95, 0.36, 0.06), 0.0, 0.38),
         "beam": mat("gear_light_lens", (0.9, 0.97, 1.0), 0.0, 0.08, (0.8, 0.95, 1.0), 5.0),
+        "neoprene": mat("gear_neoprene", (0.018, 0.03, 0.04), 0.0, 0.78),
+        "armor": mat("gear_armor", (0.05, 0.36, 0.4), 0.55, 0.34),
+        "copper": mat("gear_copper", (0.72, 0.36, 0.18), 1.0, 0.35),
     }
 
 
@@ -369,6 +373,84 @@ def build_dive_light(M, tier, x0=0.0):
     return ob
 
 
+# ----------------------------------------------------------------- dive suit ---
+
+SUIT_PROFILE = ((0.0, 0.140, 0.095, 2.6), (0.02, 0.146, 0.099, 2.6), (0.17, 0.146, 0.104, 2.5),
+                (0.33, 0.178, 0.120, 2.7), (0.43, 0.176, 0.112, 3.0), (0.475, 0.13, 0.095, 2.6),
+                (0.50, 0.085, 0.072, 2.2))
+
+
+def suit_side_x(y, z, side=1.0):
+    """Left (side -1) or right side of the vest at (y, z)."""
+    for (z0, a0, d0, n0), (z1, a1, d1, n1) in zip(SUIT_PROFILE[:-1], SUIT_PROFILE[1:]):
+        if z <= z1:
+            f = min(max((z - z0) / (z1 - z0), 0.0), 1.0)
+            a, d, n = a0 + (a1 - a0) * f, d0 + (d1 - d0) * f, n0 + (n1 - n0) * f
+            return side * a * max(1.0 - (abs(y) / d) ** n, 0.0) ** (1.0 / n)
+    return 0.0
+
+
+def suit_surface_y(x, z, side=1.0):
+    """Front (side 1) or back (side -1) of the vest at (x, z)."""
+    for (z0, a0, d0, n0), (z1, a1, d1, n1) in zip(SUIT_PROFILE[:-1], SUIT_PROFILE[1:]):
+        if z <= z1 or z1 == SUIT_PROFILE[-1][0]:
+            f = min(max((z - z0) / (z1 - z0), 0.0), 1.0)
+            a, d, n = a0 + (a1 - a0) * f, d0 + (d1 - d0) * f, n0 + (n1 - n0) * f
+            return side * d * max(1.0 - (abs(x) / a) ** n, 0.0) ** (1.0 / n)
+    return 0.0
+
+
+def build_dive_suit(M, x0=0.0):
+    """Suit repair item: armoured neoprene vest with curved chest plates, a
+    zip, shoulder pads and a copper patch canister on the back."""
+    b = Builder("dive_suit")
+    b.loft([sell(a, d, n, 48, z) for z, a, d, n in SUIT_PROFILE], M["neoprene"])
+    # collar
+    b.loft([sell(0.085, 0.072, 2.2, 48, 0.5), sell(0.079, 0.067, 2.2, 48, 0.53),
+            sell(0.07, 0.06, 2.2, 48, 0.534), sell(0.07, 0.06, 2.2, 48, 0.505)], M["rubber"])
+    # curved chest plates with a luminous status bar each
+
+    def on_chest(pts2d, cx, cz, t0, t1, m):
+        back = [(cx + x, suit_surface_y(cx + x, cz + z) + t0, cz + z) for x, z in pts2d]
+        front = [(cx + x, suit_surface_y(cx + x, cz + z) + t1, cz + z) for x, z in pts2d]
+        b.prism(back, front, m)
+    for sx in (-1.0, 1.0):
+        on_chest(outline(0.052, 0.068, 3.5, 32), sx * 0.078, 0.32, -0.004, 0.009, M["armor"])
+        on_chest([(-0.026, -0.004), (0.026, -0.004), (0.026, 0.004), (-0.026, 0.004)], sx * 0.078, 0.37, 0.006, 0.0115, M["lume"])
+    # armholes: a dark opening with a rubber binding on each side
+    for sx in (-1.0, 1.0):
+        def oval(scale, lift):
+            pts = []
+            for i in range(28):
+                t = TAU * i / 28
+                y, z = 0.05 * scale * math.cos(t), 0.385 + 0.062 * scale * math.sin(t)
+                pts.append((suit_side_x(y, z, sx) + sx * lift, y, z))
+            return pts
+        b.loft([oval(0.82, 0.001)], M["rubber"], cap_end=True)
+        rim = [oval(0.8, -0.002), oval(1.0, -0.002), oval(1.0, 0.005), oval(0.8, 0.005)]
+        b.loft(rim + [rim[0]], M["rubber"])
+    # zip down the front
+    zips = []
+    for z in (0.03, 0.12, 0.19, 0.26, 0.33, 0.4, 0.45):
+        y = suit_surface_y(0.0, z)
+        zips.append([(-0.006, y - 0.003, z), (0.006, y - 0.003, z), (0.006, y + 0.005, z), (-0.006, y + 0.005, z)])
+    b.loft(zips, M["orange"], cap_start=True, cap_end=True)
+    # shoulder pads
+    for sx in (-1.0, 1.0):
+        pad = lambda a, d, z: [(x + sx * 0.118, y, zz) for x, y, zz in sell(a, d, 3.0, 32, z)]
+        b.loft([pad(0.042, 0.07, 0.425), pad(0.045, 0.074, 0.465), pad(0.036, 0.062, 0.48)], M["armor"], cap_end=True)
+    # copper patch canister strapped across the back
+    yb = suit_surface_y(0.0, 0.3, -1.0) - 0.034
+    b.lathe([(0.0, -0.1), (0.024, -0.1), (0.035, -0.09), (0.035, 0.09), (0.024, 0.1), (0.0, 0.1)],
+            M["copper"], axis="X", seg=24, origin=(0.0, yb, 0.3))
+    for xs in (-0.06, 0.06):
+        b.lathe([(0.0372, xs - 0.008), (0.0372, xs + 0.008)], M["rubber"], axis="X", seg=24,
+                origin=(0.0, yb, 0.3), cap_start=False, cap_end=False)
+    ob = b.finish(sharp_deg=40.0)
+    ob.location.x = x0
+    return ob
+
+
 # ------------------------------------------------------------------ export ---
 
 def export(ob):
@@ -405,7 +487,7 @@ def build_all(show=False):
             bpy.data.meshes.remove(me)
     Builder.collection = col
     M = materials()
-    obs = [build_dive_computer(M, 0.0)]
+    obs = [build_dive_computer(M, 0.0), build_dive_suit(M, -0.6)]
     for t in range(3):
         obs.append(build_dive_mask(M, t, 0.25 + t * 0.85))
         obs.append(build_dive_light(M, t, 0.25 + t * 0.85 + 0.45))

@@ -249,8 +249,9 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   cerámico con marcadores luminosos, pulsadores a las 3 y a las 9, asas y
   correa abierta que pasa por debajo del antebrazo); la esfera **no** está en
   el modelo: la dibuja `_WatchFace` en un quad a z 0,0438, bajo el borde del
-  bisel (radio interior 0,0238). `dive_mask_0..2` y `dive_light_0..2`: objetos
-  del inventario (Mk1–Mk3, escala ×4; los carga
+  bisel (radio interior 0,0238). `dive_mask_0..2`, `dive_light_0..2` y `dive_suit` (chaleco
+  blindado del kit de reparación del traje): objetos del inventario (Mk1–Mk3,
+  máscaras y linternas a escala ×4; los carga
   `AssetFactory.gear_mesh`, con los primitivos de antes como respaldo).
   Desde el MCP: `runpy.run_path(ruta)["build_all"](show=True)` los deja en la
   colección "Gear" para capturas. Tras regenerar: `godot --headless --path . --import`.
