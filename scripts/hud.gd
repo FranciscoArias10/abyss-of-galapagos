@@ -31,11 +31,21 @@ const MASK_SHADER := """
 shader_type canvas_item;
 uniform float strength = 1.0;
 uniform float aspect = 1.7778;
+uniform float lift = 0.0;    // 0 = on the eyes, 1 = lifted clear of the view
+uniform float press = 0.0;   // seating push at the end of putting it on
 void fragment() {
-	vec2 q = abs(UV - 0.5) * 2.0;
+	// lifting: the mask rises, tips forward (its lower rim leads) and moves away
+	// from the eyes, so the opening looks smaller on the way
+	float away = sin(3.14159 * clamp(lift, 0.0, 1.0));
+	vec2 uv = UV - 0.5;
+	uv.y += lift * 1.32;
+	uv /= vec2(1.0 - 0.10 * away + 0.012 * press, 1.0 - 0.16 * away + 0.012 * press);
+	uv.y *= 1.0 + 0.22 * away * step(0.0, uv.y);
+	vec2 q = abs(uv) * 2.0;
 	float n = 4.2;
 	float r = pow(pow(q.x / 1.04, n) + pow(q.y / 1.1, n), 1.0 / n);
-	float frame = smoothstep(0.985, 1.0, r);
+	// silicone skirt from the glass edge to the outer edge of the mask body
+	float frame = smoothstep(0.985, 1.0, r) * (1.0 - smoothstep(1.42, 1.48, r));
 	float rim = exp(-pow((r - 0.975) / 0.008, 2.0));
 	float shade = smoothstep(0.78, 0.985, r) * 0.35;
 	// reflection streak across the upper-left glass
@@ -521,11 +531,13 @@ func _process(delta: float) -> void:
 	var underwater := pl.camera.global_position.y < cam_wave - 0.04 and not pl.in_base
 	var deep_submerged := pl.camera.global_position.y < cam_wave - 0.12 and not pl.in_base
 	var no_mask_under := underwater and not pl.mask_worn and not pl.fly_mode
-	mask_mat.set_shader_parameter("strength", (0.88 if no_mask_under else 0.55) if underwater else 0.15)
-	# the mask frame directly reflects whether the diver is wearing the mask (slides off with toggle animation)
-	var show_frame := pl.mask_worn and not pl.dead
-	_frame_vis = move_toward(_frame_vis, 1.0 if show_frame else 0.0, delta * 3.8)
-	frame_mat.set_shader_parameter("strength", _frame_vis)
+	# the mask frame moves with the hands that lift it off or bring it down
+	var lift := pl.mask_lift()
+	mask_mat.set_shader_parameter("strength", lerpf(0.55, 0.88, lift) if underwater else 0.15)
+	_frame_vis = move_toward(_frame_vis, 0.0 if pl.dead else 1.0, delta * 3.8)
+	frame_mat.set_shader_parameter("strength", _frame_vis if lift < 0.999 else 0.0)
+	frame_mat.set_shader_parameter("lift", lift)
+	frame_mat.set_shader_parameter("press", pl.mask_press())
 	var vs := get_viewport().get_visible_rect().size
 	frame_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	# Snappy natural clearing (~2.2 s un-wiped, ~1.2 s once wiped); clears immediately if mask removed

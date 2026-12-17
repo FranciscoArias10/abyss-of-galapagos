@@ -93,7 +93,7 @@ def _execute(conn):
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), _context_override():
             exec(compile(req.get("code", ""), "<mcp>", "exec"), ns)
-    except Exception:
+    except BaseException:   # SystemExit etc. too: the bridge must keep serving
         _reply(conn, {"status": "error", "message": traceback.format_exc(),
                       "stdout": out.getvalue(), "stderr": err.getvalue()}, True)
         return
@@ -112,12 +112,21 @@ def _execute(conn):
 def _poll():
     if _server is None:
         return None
+    try:
+        return _serve()
+    except BaseException:
+        # never let an error unregister the timer (Blender drops timers that raise)
+        traceback.print_exc()
+        return 0.1
+
+
+def _serve():
     for job in list(_pending):
         conn, checker, strict, out, err = job
         try:
             with _context_override():
                 done = checker()
-        except Exception:
+        except BaseException:
             _pending.remove(job)
             _reply(conn, {"status": "error", "message": traceback.format_exc()}, True)
             continue

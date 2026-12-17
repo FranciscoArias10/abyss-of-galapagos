@@ -772,6 +772,27 @@ func _lbl(text: String, size := 14, color := Color.WHITE, wrap := false) -> Labe
 class _ModelSlot3D extends SubViewportContainer:
 	var _pivot: Node3D
 	var _speed := 0.85
+	static var _env: Environment
+
+	## Shared slot lighting: flat cyan ambient plus a soft studio sky that only
+	## reflections use (the card stays transparent), so metal parts do not go black.
+	static func _slot_env() -> Environment:
+		if _env == null:
+			_env = Environment.new()
+			_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			_env.ambient_light_color = Color(0.38, 0.72, 0.84)
+			_env.ambient_light_energy = 0.75
+			var sm := ProceduralSkyMaterial.new()
+			sm.sky_top_color = Color(0.3, 0.6, 0.7)
+			sm.sky_horizon_color = Color(0.75, 0.88, 0.94)
+			sm.ground_horizon_color = Color(0.28, 0.4, 0.46)
+			sm.ground_bottom_color = Color(0.04, 0.08, 0.1)
+			var sky := Sky.new()
+			sky.sky_material = sm
+			sky.radiance_size = Sky.RADIANCE_SIZE_32
+			_env.sky = sky
+			_env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		return _env
 
 	func setup(mesh: Mesh, cam_dist := 1.8) -> void:
 		stretch = true
@@ -783,12 +804,8 @@ class _ModelSlot3D extends SubViewportContainer:
 		vp.size = Vector2i(112, 102)
 		add_child(vp)
 
-		var env := Environment.new()
-		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = Color(0.38, 0.72, 0.84)
-		env.ambient_light_energy = 0.75
 		var we := WorldEnvironment.new()
-		we.environment = env
+		we.environment = _slot_env()
 		vp.add_child(we)
 
 		var key := DirectionalLight3D.new()

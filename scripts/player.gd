@@ -120,6 +120,9 @@ var mask_tier := 0
 var mask_worn := true
 var mask_anim_t := 99.0
 var mask_anim_putting_on := false
+const MASK_OFF_TIME := 1.15      # take-off gesture length (s)
+const MASK_ON_TIME := 1.25       # put-on gesture length (s)
+const MASK_TOGGLE_LOCK := 0.95   # G is ignored until the gesture is this far along
 var is_crouching := false
 var crouch_t := 0.0           # 0 standing .. 1 fully crouched (out of water only)
 var fly_mode := false         # toggled by triple-tapping 'ñ' (or from DevMenu)
@@ -358,6 +361,8 @@ func eat_food(kind := "") -> bool:
 func toggle_mask(put_on := not mask_worn, auto := false) -> void:
 	if put_on == mask_worn:
 		return
+	if not auto and mask_anim_t < MASK_TOGGLE_LOCK:
+		return   # let the current gesture finish
 	mask_worn = put_on
 	mask_anim_t = 0.0
 	mask_anim_putting_on = put_on
@@ -369,6 +374,22 @@ func toggle_mask(put_on := not mask_worn, auto := false) -> void:
 	Audio.play("ui_click" if put_on else "ui_hover", -8.0, 0.08)
 	if Game.instance and Game.instance.hud and not auto:
 		Game.instance.hud.message("Máscara puesta" if put_on else "Máscara retirada (pulsa G para volver a ponerla)", HUD.INFO)
+
+
+## How far the mask is lifted off the eyes: 0 = fitted, 1 = clear of the view
+## (up on the forehead). Follows the take-off / put-on gestures so the HUD frame
+## and the hands holding it move together.
+func mask_lift() -> float:
+	if mask_worn:
+		return 1.0 - smoothstep(0.30, 0.74, mask_anim_t)   # brought down onto the eyes
+	return smoothstep(0.30, 0.80, mask_anim_t)             # lifted off the face
+
+
+## The short push that seats the mask on the face at the end of putting it on.
+func mask_press() -> float:
+	if not mask_worn:
+		return 0.0
+	return sin(PI * clampf((mask_anim_t - 0.66) / 0.3, 0.0, 1.0))
 
 
 func toggle_fly_mode() -> void:
@@ -1141,6 +1162,7 @@ func respawn(pos: Vector3) -> void:
 	oxygen = max_oxygen()
 	stamina = 100.0
 	mask_worn = true
+	mask_anim_t = 99.0
 	_mask_needs_clear = false
 	is_crouching = false
 	crouch_t = 0.0

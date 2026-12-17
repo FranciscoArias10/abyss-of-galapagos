@@ -1,12 +1,13 @@
 class_name Game
 extends Node3D
-## Abyss of GalÃƒÂ¡pagos Ã¢â‚¬â€ game bootstrap. Builds the world procedurally,
+## Abyss of Galápagos — game bootstrap. Builds the world procedurally,
 ## drives the depth-based underwater atmosphere and handles death/respawn.
 ##
 ## Test flags (after `--` on the command line):
 ##   --pos=x,y,z  --look=yaw_deg,pitch_deg  --give  --testbase  --inside
 ##   --wraith (puts a wraith near the diver)  --build=N (build mode, piece N)
 ##   --noflash  --nohelp  --frames=N  --shot=C:/path.png  --quit=N  --log
+##   --maskt=T [--maskon] (holds the mask take-off / put-on gesture at T s)
 ##   --gputime (prints the GPU/CPU render time averaged over the last 120
 ##   frames before --frames; the FPS counter is capped when the window is in
 ##   the background, the measured render time is not)
@@ -461,6 +462,11 @@ func _process(delta: float) -> void:
 		Input.action_press("move_forward")   # test: keep swimming even without window focus
 	if args.has("swimback") and not Input.is_action_pressed("move_back"):
 		Input.action_press("move_back")      # test: swim backward
+	if args.has("maskt") and player:
+		# test: hold the mask gesture at T seconds (taking it off; --maskon: putting it on)
+		player.mask_worn = args.has("maskon")
+		player.mask_anim_putting_on = player.mask_worn
+		player.mask_anim_t = float(args["maskt"])
 	if args.has("surft") and player:
 		# test: hold the surfacing animation at T seconds (--wet=0..1 water on the mask)
 		player.surfacing_t = float(args["surft"])

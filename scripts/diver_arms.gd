@@ -279,27 +279,15 @@ func _build_watch(fore: Node3D) -> void:
 	w.position = Vector3(0, 0, -_fore * WATCH_AT)
 	fore.add_child(w)
 	var ry := 0.031   # forearm radius (vertical) at the watch
-	# strap around the wrist
-	_mesh(w, _bone_mesh(0.0405, 0.0405, 0.0), "rubber", Vector3(0, 0, 0.012), Vector3.ZERO, Vector3(1, 1, 0.024))
-	var body := CylinderMesh.new()
-	body.top_radius = 0.028
-	body.bottom_radius = 0.03
-	body.height = 0.013
-	body.radial_segments = 32
-	_mesh(w, body, "rubber", Vector3(0, ry + 0.006, 0))
-	var bezel := TorusMesh.new()
-	bezel.inner_radius = 0.0245
-	bezel.outer_radius = 0.0305
-	bezel.rings = 32
-	bezel.ring_segments = 8
-	_mesh(w, bezel, "steel", Vector3(0, ry + 0.0125, 0), Vector3.ZERO, Vector3(1, 0.45, 1))
-	# buttons on the sides (crown side faces the hand)
-	var btn := CylinderMesh.new()
-	btn.top_radius = 0.004
-	btn.bottom_radius = 0.004
-	btn.height = 0.008
-	for z in [-0.031, 0.031]:
-		_mesh(w, btn, "button" if z < 0 else "steel", Vector3(0.012, ry + 0.007, z), Vector3(PI * 0.5, 0, 0))
+	# titanium case, ceramic bezel, pushers, lugs and strap modelled in
+	# Blender (tools/blender/make_gear.py), authored in this node's frame
+	var model := AssetFactory.gear_mesh("dive_computer")
+	if model:
+		var mi := MeshInstance3D.new()
+		mi.mesh = model
+		w.add_child(mi)
+	else:
+		_build_watch_fallback(w, ry)
 	# screen
 	_vp = SubViewport.new()
 	_vp.size = Vector2i(256, 256)
@@ -347,6 +335,30 @@ func _build_watch(fore: Node3D) -> void:
 	_holo_beam.position = Vector3(0, ry + 0.044, 0)
 	_holo_beam.visible = false
 	w.add_child(_holo_beam)
+
+
+## Primitive watch body, used only when the Blender model is missing.
+func _build_watch_fallback(w: Node3D, ry: float) -> void:
+	_mesh(w, _bone_mesh(0.0405, 0.0405, 0.0), "rubber", Vector3(0, 0, 0.012), Vector3.ZERO, Vector3(1, 1, 0.024))
+	var body := CylinderMesh.new()
+	body.top_radius = 0.028
+	body.bottom_radius = 0.03
+	body.height = 0.013
+	body.radial_segments = 32
+	_mesh(w, body, "rubber", Vector3(0, ry + 0.006, 0))
+	var bezel := TorusMesh.new()
+	bezel.inner_radius = 0.0245
+	bezel.outer_radius = 0.0305
+	bezel.rings = 32
+	bezel.ring_segments = 8
+	_mesh(w, bezel, "steel", Vector3(0, ry + 0.0125, 0), Vector3.ZERO, Vector3(1, 0.45, 1))
+	# buttons on the sides (crown side faces the hand)
+	var btn := CylinderMesh.new()
+	btn.top_radius = 0.004
+	btn.bottom_radius = 0.004
+	btn.height = 0.008
+	for z in [-0.031, 0.031]:
+		_mesh(w, btn, "button" if z < 0 else "steel", Vector3(0.012, ry + 0.007, z), Vector3(PI * 0.5, 0, 0))
 
 
 ## Screen-space 2D coordinates of the raised wrist dive computer (for holographic projection rays).
@@ -452,10 +464,16 @@ func _process(delta: float) -> void:
 	var st := player.surfacing_t
 	_wipe = _env(st, 0.14, 0.30, 0.72, 0.98) if (not player.dead and player.mask_worn and not airborne and not watch_open) else 0.0
 	_wipe_y = lerpf(0.08, -0.14, smoothstep(0.28, 0.76, st))
-	# two-hand put-on / take-off mask animation (0.85 s total)
+	# two-hand put-on / take-off: the hands hold the frame while it moves
+	# (Player.mask_lift drives both the HUD frame and these hands)
 	var mt := player.mask_anim_t
-	_mask_w = _env(mt, 0.0, 0.18, 0.62, 0.85) if (not player.dead and not watch_open) else 0.0
-	_mask_prog = clampf(mt / 0.85, 0.0, 1.0)
+	if player.mask_worn:
+		_mask_w = _env(mt, 0.0, 0.24, 0.92, Player.MASK_ON_TIME)
+	else:
+		_mask_w = _env(mt, 0.0, 0.26, 0.86, Player.MASK_OFF_TIME)
+	if player.dead or watch_open:
+		_mask_w = 0.0
+	_mask_prog = player.mask_lift()
 	_eat_w = _env(_eat, 0.0, 0.18, 0.52, 0.75) if (not player.dead and not watch_open) else 0.0
 	_gw = _env(_grab, 0.0, 0.16, 0.28, 0.6) if not player.dead else 0.0
 	var no_air := player.oxygen <= 0.0 and player.env_state == Player.EnvState.UNDERWATER and not player.dead
@@ -574,12 +592,24 @@ func _apply(delta: float) -> void:
 			# Two-hand diving mask take-off / put-on animation:
 			# Both hands reach up to the sides of the mask frame and lift it off the brow (or pull it cleanly onto the eyes)
 			wt = _mask_w
-			var u := _mask_prog if player.mask_anim_putting_on else (1.0 - _mask_prog)
-			# u = 0 (forehead/off) <-> u = 1 (fitted over eyes)
-			var y_m := lerpf(0.11, -0.02, smoothstep(0.15, 0.85, u))
-			var z_m := lerpf(-0.20, -0.13, smoothstep(0.20, 0.80, u))
-			var x_m := lerpf(0.16, 0.11, smoothstep(0.20, 0.80, u)) * side
-			var tgt := Vector3(x_m, y_m, z_m)
+			# the fingers hold the lower corners of the mask, just under the rim of
+			# the HUD frame (same lift curve and offsets as HUD.MASK_SHADER), so the
+			# hands are seen pushing it up off the face or bringing it down onto it
+			var lf := _mask_prog
+			var arc := sin(PI * lf)
+			var press := player.mask_press()
+			# inverse of the frame transform in HUD.MASK_SHADER: where the grip point
+			# of the rubber rim (just under the glass, at the lower corners) is on screen
+			var sx := 1.0 - 0.10 * arc + 0.012 * press
+			var sy := 1.0 - 0.16 * arc + 0.012 * press
+			var grip := Vector2(0.5 + 0.30 * side * sx, 0.5 - 1.32 * lf + 0.62 * sy / (1.0 + 0.22 * arc))
+			var vs := get_viewport().get_visible_rect().size
+			var cam_m := get_parent() as Camera3D
+			var tgt := Vector3((0.1 + 0.01 * arc) * side, lerpf(-0.06, 0.2, lf), -0.125)
+			if cam_m:
+				var px := Vector2(grip.x * vs.x, clampf(grip.y, -0.4, 1.3) * vs.y)
+				var ray := cam_m.project_local_ray_normal(px)
+				tgt = ray * ((0.125 + 0.03 * arc - 0.01 * press) / maxf(-ray.z, 0.25))
 			var res := _solve_elbow(S, tgt, side, up_c, fo_c, 0.35)
 			E = res[0]
 			hinge = res[1]

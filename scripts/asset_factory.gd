@@ -990,8 +990,28 @@ static func ore_mesh(kind: String, seed: int) -> ArrayMesh:
 	return merge(parts)
 
 
-## 3D rotating inventory item models (procedural geometry, zero texture edits).
+## Diver gear modelled in Blender (tools/blender/make_gear.py ->
+## res://assets/gear/<id>.glb), flattened to one ArrayMesh; null when missing.
+static func gear_mesh(id: String) -> ArrayMesh:
+	var key := "gear:" + id
+	if _cache.has(key):
+		return _cache[key]
+	var path := "res://assets/gear/%s.glb" % id
+	var mesh: ArrayMesh = null
+	if ResourceLoader.exists(path):
+		mesh = mesh_from_scene(load(path), id)
+		if mesh:
+			mesh.resource_name = id
+	_cache[key] = mesh
+	return mesh
+
+
+## 3D rotating inventory item models: the Blender gear when exported, else
+## the procedural stand-ins below.
 static func flashlight_item_mesh(tier := 0) -> ArrayMesh:
+	var glb := gear_mesh("dive_light_%d" % tier)
+	if glb:
+		return glb
 	var parts := []
 	var body_m := shared("dark_metal") if tier == 0 else (shared("metal") if tier == 1 else mat(Color(0.16, 0.22, 0.28), 0.32, 0.85))
 	var accent_m := shared("orange") if tier < 2 else mat(Color(0.22, 0.86, 1.0), 0.3, 0.4, Color(0.15, 0.85, 1.0), 1.4)
@@ -1016,6 +1036,9 @@ static func flashlight_item_mesh(tier := 0) -> ArrayMesh:
 
 
 static func mask_item_mesh(tier := 0) -> ArrayMesh:
+	var glb := gear_mesh("dive_mask_%d" % tier)
+	if glb:
+		return glb
 	var parts := []
 	var frame_m := mat(Color(0.08, 0.10, 0.12), 0.52, 0.15) if tier == 0 else (mat(Color(0.14, 0.22, 0.28), 0.36, 0.55) if tier == 1 else mat(Color(0.12, 0.18, 0.24), 0.28, 0.78))
 	var glass_m := mat(Color(0.35, 0.85, 1.0), 0.08, 0.1, Color(0.15, 0.65, 0.85), 0.65 + float(tier) * 0.35)

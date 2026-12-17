@@ -122,7 +122,13 @@ nada.
   resuelve IK de dos huesos y la mezcla sobre el esqueleto:
   - Tab / I: reloj de buceo en la muñeca izquierda, cruzado delante de los
     ojos, mientras el resto del cuerpo sigue nadando/caminando. La pantalla del
-    reloj es un `SubViewport` (`_WatchFace`) que se pone derecha sola.
+    reloj es un `SubViewport` (`_WatchFace`) que se pone derecha sola; el
+    cuerpo del reloj es `assets/gear/dive_computer.glb` (`make_gear.py`).
+  - Quitarse / ponerse la máscara (`G`): `Player.mask_lift()` (0 puesta → 1
+    en la frente) mueve a la vez el marco del HUD (`MASK_SHADER`: `lift`,
+    `press`) y las manos, que agarran el borde inferior del marco proyectando
+    ese punto de la pantalla con `Camera3D.project_local_ray_normal`; al
+    ponérsela, un último apretón sella el faldón (`mask_press`).
   - Al salir a la superficie: la mano derecha limpia la máscara de arriba
     abajo (`HUD.wipe_mask` borra las gotas por donde pasa la palma).
   - Recolectar: la mano derecha se estira y se cierra.
@@ -236,6 +242,20 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef.py`: esculpe 30 modelos orgánicos de arrecife (corales cerebro, corales plato escalonados, corales ramificados porosos, corales panal con cráteres 3D `honeycomb_coral`, montículos *Pavona* `reef_mound`, almejas gigantes acanaladas con manto azul `giant_clam`, esponjas porosas grumosas, arbustos de gorgonia 3D `bush_coral`, abanicos de mar, erizos negros `urchin_cluster`, praderas marinas, matas multi-tallo de kelp, anémonas, **algas plumosas 3D `feathery_algae_0..1` y césped marino de roca `rock_algae_turf_0..1`** montados sobre los vértices exactos de las rocas) → `assets/reef/*.glb` y 12 sets PBR (incluidos mapas RGBA con alfa para frondas de algas) → `assets/textures/reef/`.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
+- `make_gear.py`: el equipo del buzo → `assets/gear/*.glb`. `dive_computer`
+  (ordenador de buceo de la muñeca, a escala real y ya colocado en el marco
+  del reloj de `DiverArms._build_watch`: +Z = esfera, +Y = hacia la mano, las
+  12 hacia −X; caja de titanio satinado tipo cojín con tornillos, bisel
+  cerámico con marcadores luminosos, pulsadores a las 3 y a las 9, asas y
+  correa abierta que pasa por debajo del antebrazo); la esfera **no** está en
+  el modelo: la dibuja `_WatchFace` en un quad a z 0,0438, bajo el borde del
+  bisel (radio interior 0,0238). `dive_mask_0..2` y `dive_light_0..2`: objetos
+  del inventario (Mk1–Mk3, escala ×4; los carga
+  `AssetFactory.gear_mesh`, con los primitivos de antes como respaldo).
+  Desde el MCP: `runpy.run_path(ruta)["build_all"](show=True)` los deja en la
+  colección "Gear" para capturas. Tras regenerar: `godot --headless --path . --import`.
+  Ojo con el brillo: el titanio es satinado (F0 lineal ~0,46, rugosidad 0,48)
+  para que el reflejo del sol no supere el umbral del bloom (1,18).
 - **Blender MCP** (extensión "Blender" de Claude, de Blender Lab): sus
   herramientas interactivas (`execute_blender_code`, `get_objects_summary`,
   capturas de la ventana, renders...) hablan con un Blender abierto por
@@ -313,6 +333,7 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--swim` / `--swimback` | mantener W / S pulsadas |
 | `--hover` | congela la física del jugador (cámara fija) |
 | `--watch` | reloj levantado |
+| `--maskt=T [--maskon]` | mantener el gesto de quitarse (o ponerse) la máscara en T s |
 | `--surft=T --wet=W` | mantener la animación de salir a la superficie en T s con agua W en la máscara |
 | `--oxygen=N --health=N` | valores iniciales (`--oxygen=0` ahogándose) |
 | `--time=H` | hora del día |
