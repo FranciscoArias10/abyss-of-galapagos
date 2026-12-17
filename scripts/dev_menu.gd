@@ -56,7 +56,8 @@ func _build() -> void:
 	title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.35))
 	hdr.add_child(title)
 	var xbtn := Button.new()
-	xbtn.text = "✕"
+	xbtn.icon = HudIcons.tex("close", 16)
+	xbtn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	xbtn.custom_minimum_size = Vector2(36, 30)
 	xbtn.add_theme_font_size_override("font_size", 14)
 	xbtn.pressed.connect(close)

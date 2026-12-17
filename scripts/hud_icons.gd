@@ -1,91 +1,175 @@
 class_name HudIcons
 extends RefCounted
-## Vector icons for the HUD, drawn as SVG and rasterised once at the size
-## needed (crisp at any resolution). Each icon has a soft dark outline so it
-## reads over bright sand and dark water alike.
+## Original sci-fi icon set for the HUD, the wrist computer and the inventory.
+## Every icon is composed here as SVG from layers on a 24 x 24 grid (line
+## strokes, translucent fills) and rasterised once at the size needed, so it
+## stays crisp at any resolution. All icons share one dark halo behind their
+## strokes so they read over bright sand and dark water alike.
 
-const SVG := {
-	"health": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M12 21.3l-1.5-1.3C5.3 15.4 2 12.4 2 8.6 2 5.5 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.5 22 8.6c0 3.8-3.3 6.8-8.5 11.4L12 21.3z' fill='#e8463c' stroke='#2a0505' stroke-width='1.2'/>
-<path d='M6.2 6.2c-1.2.6-1.9 1.8-1.9 3' fill='none' stroke='#ffb0a8' stroke-width='1.4' stroke-linecap='round'/>
-<path d='M7 12h3l1.3-2.6 2 5 1.4-2.4H17' fill='none' stroke='#fff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/></svg>""",
-	"oxygen": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<rect x='7' y='5' width='10' height='17' rx='5' fill='#2fa8e8' stroke='#03202e' stroke-width='1.2'/>
-<rect x='10' y='2' width='4' height='3.4' rx='1' fill='#cfe9f5' stroke='#03202e' stroke-width='1'/>
-<rect x='8.8' y='8' width='1.8' height='10' rx='.9' fill='#9fe0ff' opacity='.8'/>
-<circle cx='13.2' cy='15.5' r='2.3' fill='none' stroke='#fff' stroke-width='1.3'/><circle cx='14' cy='10.6' r='1.3' fill='none' stroke='#fff' stroke-width='1.1'/></svg>""",
-	"stamina": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M13.5 2L4.5 13.5h6L9 22l10.5-12.5h-6.2L13.5 2z' fill='#f2c53d' stroke='#2e2200' stroke-width='1.2' stroke-linejoin='round'/>
-<path d='M12 5.5l-4.6 6' stroke='#fff3b8' stroke-width='1.3' stroke-linecap='round'/></svg>""",
-	"depth": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<circle cx='12' cy='12' r='10' fill='#0b2f3d' stroke='#9fe6ff' stroke-width='1.6'/>
-<path d='M12 5v10' stroke='#9fe6ff' stroke-width='2.2' stroke-linecap='round'/>
-<path d='M7.8 11.5L12 16.5l4.2-5' fill='none' stroke='#9fe6ff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/>
-<path d='M6 19h12' stroke='#4fb8d8' stroke-width='1.2' stroke-linecap='round'/></svg>""",
-	"biome": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M12 22s7-7.2 7-12.4C19 5.4 15.9 2.5 12 2.5S5 5.4 5 9.6C5 14.8 12 22 12 22z' fill='#5fcfb5' stroke='#062820' stroke-width='1.2'/>
-<circle cx='12' cy='9.5' r='2.8' fill='#062820'/></svg>""",
-	"flashlight": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M3 9.5h8l3-3h4v11h-4l-3-3H3z' fill='#d8dde0' stroke='#1a1e20' stroke-width='1.2' stroke-linejoin='round'/>
-<path d='M19.5 7.5l3-2M20 12h3M19.5 16.5l3 2' stroke='#fff2a0' stroke-width='1.6' stroke-linecap='round'/></svg>""",
-	"mask": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M4 9.5C4 7 6.2 5.5 12 5.5s8 1.5 8 4v4.2c0 2.1-1.7 3.6-4.1 3.6-1.4 0-2.5-.7-3.1-1.9-.4-.7-1.2-.7-1.6 0-.6 1.2-1.7 1.9-3.1 1.9-2.4 0-4.1-1.5-4.1-3.6V9.5z' fill='#28353c' stroke='#091318' stroke-width='1.2'/>
-<path d='M6 9.8c0-1.4 1.6-2.3 6-2.3s6 .9 6 2.3v3.2c0 1.2-1.1 2.1-2.5 2.1-1 0-1.7-.5-2.2-1.5-.6-1-2-.9-2.6 0-.5 1-1.2 1.5-2.2 1.5-1.4 0-2.5-.9-2.5-2.1V9.8z' fill='#64dcff' stroke='#0d2b36' stroke-width='1'/>
-<path d='M7.8 9.2c1.6-.6 3.5-.8 5.2-.7' fill='none' stroke='#dcf9ff' stroke-width='1.3' stroke-linecap='round'/>
-<path d='M12 16.5v3.5m-2.5-1.5h5' stroke='#9fe6ff' stroke-width='1.4' stroke-linecap='round'/></svg>""",
-	"titanium": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M3 16l4-8h10l4 8z' fill='#b9c4cc' stroke='#1c2328' stroke-width='1.2' stroke-linejoin='round'/>
-<path d='M3 16h18v3H3z' fill='#7f8c95' stroke='#1c2328' stroke-width='1.2'/>
-<path d='M8 10h7' stroke='#eef4f8' stroke-width='1.4' stroke-linecap='round'/></svg>""",
-	"copper": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M5 15l2-7 6-3 6 4 1 7-6 4-7-1z' fill='#d1773a' stroke='#2e1406' stroke-width='1.2' stroke-linejoin='round'/>
-<path d='M7 8l6-3 6 4-6 3z' fill='#f0a565'/><path d='M13 12v8' stroke='#8f4a1c' stroke-width='1'/>
-<circle cx='9.5' cy='14' r='1' fill='#ffd2a6'/></svg>""",
-	"quartz": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M9 21V8l3-6 3 6v13z' fill='#bdf3ff' stroke='#0a2a33' stroke-width='1.2' stroke-linejoin='round'/>
-<path d='M4 21v-8l2.5-4 2.5 4v8zM15 21v-9l2.5-4 2.5 4v9z' fill='#8fdff5' stroke='#0a2a33' stroke-width='1.2' stroke-linejoin='round'/>
-<path d='M12 3v18' stroke='#ffffff' stroke-width='1' opacity='.8'/></svg>""",
-	"habitat": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M3 18a9 9 0 0118 0z' fill='#c9d3d6' stroke='#182024' stroke-width='1.2'/>
-<circle cx='12' cy='13' r='2.6' fill='#6fe0ff' stroke='#182024' stroke-width='1'/>
-<path d='M2 18h20v2.5H2z' fill='#7d898e' stroke='#182024' stroke-width='1.2'/></svg>""",
-	"warning": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M12 2.5L22 20.5H2z' fill='#ff5a3c' stroke='#2b0702' stroke-width='1.3' stroke-linejoin='round'/>
-<path d='M12 8.5v6' stroke='#fff' stroke-width='2.2' stroke-linecap='round'/><circle cx='12' cy='17.5' r='1.3' fill='#fff'/></svg>""",
-	"hunger": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M5 12c0-4.2 3.2-7 7.5-7 3.8 0 6.5 2.4 6.5 5.5 0 2.8-2.2 5.2-5.5 5.8L12 20.5l-2.2-3.5C6.8 16.4 5 14.5 5 12z' fill='#f28b3c' stroke='#2b1203' stroke-width='1.2'/>
-<path d='M9.5 9.2c1.2-.8 2.8-.9 4.2-.3' fill='none' stroke='#ffe0b8' stroke-width='1.4' stroke-linecap='round'/></svg>""",
-	"suit": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M12 2.5L4.5 6v6.2c0 4.6 3.2 8.2 7.5 9.8 4.3-1.6 7.5-5.2 7.5-9.8V6L12 2.5z' fill='#45b8c8' stroke='#062229' stroke-width='1.2' stroke-linejoin='round'/>
-<path d='M9 12.2l2.1 2.2 4.2-4.6' fill='none' stroke='#e6fcff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>""",
-	"sea_lettuce": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M12 21c-1-4-5-6-5-11 0-3 2-6 5-7 3 1 5 4 5 7 0 5-4 7-5 11z' fill='#47b854' stroke='#0d2e11' stroke-width='1.2'/>
-<path d='M12 20c-3-2-7-2-8-6 2-1 5 0 7 2M12 20c3-2 7-2 8-6-2-1-5 0-7 2' fill='#66d96f' stroke='#0d2e11' stroke-width='1'/>
-<path d='M12 6v14' stroke='#b4f7b8' stroke-width='1.1' stroke-linecap='round'/></svg>""",
-	"edible_clam": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M3 14c0-5 4-9 9-9s9 4 9 9c0 2.5-2.5 5-9 5s-9-2.5-9-5z' fill='#d6cbb8' stroke='#2b241c' stroke-width='1.2'/>
-<path d='M6 14c1.5-2 3.5-3 6-3s4.5 1 6 3' fill='#f5a373' stroke='#5e2a12' stroke-width='1.1'/>
-<path d='M12 5v6M8 6.5l2 5M16 6.5l-2 5' stroke='#857867' stroke-width='1'/></svg>""",
-	"species": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M3 12c2.5-4 7-6 11-5 2 .5 3.6 1.8 4.8 3.2L22 8v8l-3.2-2.2C17.6 15.2 16 16.5 14 17c-4 1-8.5-1-11-5z' fill='#52c8e8' stroke='#072530' stroke-width='1.2' stroke-linejoin='round'/>
-<circle cx='7.5' cy='11' r='1.3' fill='#072530'/></svg>""",
-	"wrench": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<path d='M14.7 6.3a4.5 4.5 0 00-5.8 5.8L4 17a1.8 1.8 0 002.6 2.6l4.9-4.9a4.5 4.5 0 005.8-5.8l-2.4 2.4-2.6-2.6 2.4-2.4z' fill='#d0dde3' stroke='#162126' stroke-width='1.2' stroke-linejoin='round'/></svg>""",
-	"holo": """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>
-<circle cx='12' cy='12' r='8.5' fill='none' stroke='#66f0ff' stroke-width='1.6'/>
-<circle cx='12' cy='12' r='4.2' fill='#66f0ff' opacity='.45'/>
-<path d='M12 2v3M12 19v3M2 12h3M19 12h3' stroke='#aef7ff' stroke-width='1.8' stroke-linecap='round'/></svg>""",
+## Icon layers, drawn in order: [kind, colour, path, stroke width, opacity].
+## kind "s" strokes the path, "f" fills it.
+const GLYPHS := {
+	# --- vitals (colours match their HUD rings)
+	"health": [
+		["f", "#ff6b5e", "M12 2.6L20.1 7.3V16.7L12 21.4L3.9 16.7V7.3Z", 0.0, 0.16],
+		["s", "#ff6b5e", "M12 2.6L20.1 7.3V16.7L12 21.4L3.9 16.7V7.3Z", 1.7, 1.0],
+		["s", "#ffe4df", "M6.2 12.4H8.8L10.3 9L12.9 15.4L14.7 11L15.8 12.4H17.8", 1.9, 1.0],
+	],
+	"oxygen": [
+		["f", "#5fd8ff", "M8.2 10.2A3.8 3.8 0 0 1 15.8 10.2V18.4A2.6 2.6 0 0 1 13.2 21H10.8A2.6 2.6 0 0 1 8.2 18.4Z", 0.0, 0.16],
+		["s", "#5fd8ff", "M8.2 10.2A3.8 3.8 0 0 1 15.8 10.2V18.4A2.6 2.6 0 0 1 13.2 21H10.8A2.6 2.6 0 0 1 8.2 18.4Z", 1.7, 1.0],
+		["s", "#5fd8ff", "M10.4 6.4H13.6M12 6.4V3.6M10.6 3.6H13.4", 1.7, 1.0],
+		["s", "#e6fbff", "M10.2 14.6a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0M12.2 18.1a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0", 1.3, 1.0],
+	],
+	"stamina": [
+		["f", "#ffd24a", "M13.6 2.6L5.4 13.4H11.1L9.9 21.4L18.6 10.4H12.8Z", 0.0, 0.3],
+		["s", "#ffd24a", "M13.6 2.6L5.4 13.4H11.1L9.9 21.4L18.6 10.4H12.8Z", 1.7, 1.0],
+		["s", "#fff6cf", "M12.2 5.9L8.7 10.6", 1.2, 0.9],
+	],
+	"hunger": [
+		["s", "#ffa04a", "M6.6 3.2V8.2M8.8 3.2V8.2M11 3.2V8.2M6.6 8.2A2.2 2.2 0 0 0 11 8.2M8.8 10.4V21", 1.8, 1.0],
+		["f", "#ffa04a", "M17.4 3.2C15.6 4.8 14.9 7.4 14.9 10.2C14.9 11.6 15.8 12.6 17.4 12.6Z", 0.0, 0.25],
+		["s", "#ffa04a", "M17.4 3.2C15.6 4.8 14.9 7.4 14.9 10.2C14.9 11.6 15.8 12.6 17.4 12.6V21", 1.8, 1.0],
+	],
+	"suit": [
+		["f", "#4fe0c8", "M12 2.8L19.2 5.7V11.2C19.2 15.8 16.2 19.5 12 21.1C7.8 19.5 4.8 15.8 4.8 11.2V5.7Z", 0.0, 0.16],
+		["s", "#4fe0c8", "M12 2.8L19.2 5.7V11.2C19.2 15.8 16.2 19.5 12 21.1C7.8 19.5 4.8 15.8 4.8 11.2V5.7Z", 1.7, 1.0],
+		["s", "#dafff8", "M8.6 9.2L12 12.2L15.4 9.2M8.6 13.2L12 16.2L15.4 13.2", 1.8, 1.0],
+	],
+	# --- navigation and status
+	"depth": [
+		["s", "#7ef0ff", "M3.2 12a8.8 8.8 0 1 0 17.6 0a8.8 8.8 0 1 0 -17.6 0", 1.6, 1.0],
+		["s", "#e6fbff", "M12 6.8V16.4M8.6 13L12 16.4L15.4 13", 2.0, 1.0],
+		["s", "#7ef0ff", "M3.2 12H5.2M18.8 12H20.8", 1.6, 1.0],
+	],
+	"biome": [
+		["f", "#6ff0c8", "M12 21.4C12 21.4 18.6 15.1 18.6 9.9A6.6 6.6 0 0 0 5.4 9.9C5.4 15.1 12 21.4 12 21.4Z", 0.0, 0.16],
+		["s", "#6ff0c8", "M12 21.4C12 21.4 18.6 15.1 18.6 9.9A6.6 6.6 0 0 0 5.4 9.9C5.4 15.1 12 21.4 12 21.4Z", 1.7, 1.0],
+		["s", "#e0fff5", "M12 6.9L14.4 8.3V11.1L12 12.5L9.6 11.1V8.3Z", 1.5, 1.0],
+	],
+	"flashlight": [
+		["f", "#cfe6ee", "M3.2 9.8H10.2L12.8 7.4H15.4V16.6H12.8L10.2 14.2H3.2Z", 0.0, 0.14],
+		["s", "#cfe6ee", "M3.2 9.8H10.2L12.8 7.4H15.4V16.6H12.8L10.2 14.2H3.2Z", 1.6, 1.0],
+		["s", "#fff0a0", "M17.6 8.2L21.2 6.4M18 12H21.6M17.6 15.8L21.2 17.6", 1.8, 1.0],
+	],
+	"mask": [
+		["f", "#7ef0ff", "M3.8 9.4C3.8 7.2 6.2 5.8 12 5.8S20.2 7.2 20.2 9.4V12.8C20.2 14.8 18.6 16.2 16.4 16.2C15 16.2 13.9 15.5 13.2 14.3C12.7 13.4 11.3 13.4 10.8 14.3C10.1 15.5 9 16.2 7.6 16.2C5.4 16.2 3.8 14.8 3.8 12.8Z", 0.0, 0.2],
+		["s", "#7ef0ff", "M3.8 9.4C3.8 7.2 6.2 5.8 12 5.8S20.2 7.2 20.2 9.4V12.8C20.2 14.8 18.6 16.2 16.4 16.2C15 16.2 13.9 15.5 13.2 14.3C12.7 13.4 11.3 13.4 10.8 14.3C10.1 15.5 9 16.2 7.6 16.2C5.4 16.2 3.8 14.8 3.8 12.8Z", 1.7, 1.0],
+		["s", "#7ef0ff", "M3.8 10.4H2.2M20.2 10.4H21.8", 1.6, 1.0],
+		["s", "#ffffff", "M6.8 8.8C8.2 8.3 9.8 8.1 11.2 8.1", 1.3, 0.85],
+	],
+	"warning": [
+		["f", "#ff6a4a", "M12 3.2L21.4 19.8H2.6Z", 0.0, 0.22],
+		["s", "#ff6a4a", "M12 3.2L21.4 19.8H2.6Z", 1.8, 1.0],
+		["s", "#ffffff", "M12 9.2V14.2", 2.2, 1.0],
+		["s", "#ffffff", "M12 17.2V17.3", 2.6, 1.0],
+	],
+	"holo": [
+		["s", "#66f0ff", "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0", 1.6, 1.0],
+		["f", "#66f0ff", "M8.2 12a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0", 0.0, 0.4],
+		["s", "#66f0ff", "M8.2 12a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0", 1.2, 1.0],
+		["s", "#aef7ff", "M12 1.8V4.6M12 19.4V22.2M1.8 12H4.6M19.4 12H22.2", 1.8, 1.0],
+	],
+	"fly": [
+		["s", "#8fffd8", "M2.8 14.2L12 7.8L21.2 14.2M6.4 18.2L12 14.2L17.6 18.2", 2.0, 1.0],
+	],
+	# --- inventory categories and actions
+	"gear": [
+		["f", "#7ef0ff", "M3.6 8.4H20.4V19.6H3.6Z", 0.0, 0.15],
+		["s", "#7ef0ff", "M3.6 8.4H20.4V19.6H3.6Z", 1.6, 1.0],
+		["s", "#7ef0ff", "M9 8.4V5.8H15V8.4", 1.6, 1.0],
+		["s", "#e6fbff", "M3.6 12.6H10.8M13.2 12.6H20.4M10.8 11.4V13.8H13.2V11.4Z", 1.4, 1.0],
+	],
+	"habitat": [
+		["f", "#7ef0ff", "M7.4 7.6H16.6A4.4 4.4 0 0 1 16.6 16.4H7.4A4.4 4.4 0 0 1 7.4 7.6Z", 0.0, 0.15],
+		["s", "#7ef0ff", "M7.4 7.6H16.6A4.4 4.4 0 0 1 16.6 16.4H7.4A4.4 4.4 0 0 1 7.4 7.6Z", 1.6, 1.0],
+		["s", "#e6fbff", "M7.6 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0M13.4 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0", 1.3, 1.0],
+		["s", "#7ef0ff", "M12 7.6V4.6M10.4 4.6H13.6M7.6 16.4L6 20.4M16.4 16.4L18 20.4M3 20.4H21", 1.6, 1.0],
+	],
+	"species": [
+		["f", "#7ef0ff", "M2.6 12C5.2 8 9.8 6 13.8 7C15.8 7.5 17.4 8.8 18.6 10.2L21.6 8V16L18.6 13.8C17.4 15.2 15.8 16.5 13.8 17C9.8 18 5.2 16 2.6 12Z", 0.0, 0.16],
+		["s", "#7ef0ff", "M2.6 12C5.2 8 9.8 6 13.8 7C15.8 7.5 17.4 8.8 18.6 10.2L21.6 8V16L18.6 13.8C17.4 15.2 15.8 16.5 13.8 17C9.8 18 5.2 16 2.6 12Z", 1.6, 1.0],
+		["f", "#e6fbff", "M6.6 11.2a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0", 0.0, 1.0],
+		["s", "#e6fbff", "M10.2 9.4C11 11.1 11 12.9 10.2 14.6", 1.3, 1.0],
+	],
+	"wrench": [
+		["f", "#cfe6ee", "M14.7 6.3A4.5 4.5 0 0 0 8.9 12.1L4 17A1.8 1.8 0 0 0 6.6 19.6L11.5 14.7A4.5 4.5 0 0 0 17.3 8.9L14.9 11.3L12.3 8.7Z", 0.0, 0.15],
+		["s", "#cfe6ee", "M14.7 6.3A4.5 4.5 0 0 0 8.9 12.1L4 17A1.8 1.8 0 0 0 6.6 19.6L11.5 14.7A4.5 4.5 0 0 0 17.3 8.9L14.9 11.3L12.3 8.7Z", 1.6, 1.0],
+	],
+	"close": [
+		["s", "#d6f6ff", "M6.5 6.5L17.5 17.5M17.5 6.5L6.5 17.5", 2.2, 1.0],
+	],
+	"check": [
+		["s", "#6dff9c", "M5 12.6L9.6 17.2L19 7.6", 2.4, 1.0],
+	],
+	# --- resources and food
+	"titanium": [
+		["f", "#b9c8d2", "M3.4 15.2L7 8.6H17L20.6 15.2L17 19.4H7Z", 0.0, 0.3],
+		["s", "#e2ebf0", "M3.4 15.2L7 8.6H17L20.6 15.2L17 19.4H7Z", 1.5, 1.0],
+		["s", "#e2ebf0", "M7 8.6L9.6 15.2H14.4L17 8.6M9.6 15.2L7 19.4M14.4 15.2L17 19.4", 1.1, 0.8],
+	],
+	"copper": [
+		["f", "#e08848", "M4.8 14.6L6.7 8.2L12.2 5.1L17.9 8.5L19.2 15.1L13.7 19.1L7.2 18.2Z", 0.0, 0.4],
+		["s", "#ffb27a", "M4.8 14.6L6.7 8.2L12.2 5.1L17.9 8.5L19.2 15.1L13.7 19.1L7.2 18.2Z", 1.5, 1.0],
+		["s", "#ffd0a8", "M6.7 8.2L12.4 11.5L17.9 8.5M12.4 11.5L13.7 19.1M12.4 11.5L4.8 14.6", 1.0, 0.8],
+	],
+	"quartz": [
+		["f", "#bff4ff", "M4.6 21V13.2L7.1 9.8L9 12.4V21Z", 0.0, 0.28],
+		["s", "#e2fbff", "M4.6 21V13.2L7.1 9.8L9 12.4V21Z", 1.4, 1.0],
+		["f", "#bff4ff", "M15 21V11.6L17.6 8.4L20 11.6V21Z", 0.0, 0.28],
+		["s", "#e2fbff", "M15 21V11.6L17.6 8.4L20 11.6V21Z", 1.4, 1.0],
+		["f", "#bff4ff", "M12 2.6L15 7.2V21H9V7.2Z", 0.0, 0.32],
+		["s", "#e2fbff", "M12 2.6L15 7.2V21H9V7.2Z", 1.4, 1.0],
+		["s", "#ffffff", "M12 3.4V20.6", 1.0, 0.5],
+	],
+	"sea_lettuce": [
+		["f", "#4fd068", "M12 21.2C11.4 16.8 6.5 14.6 6.5 9.6C6.5 6.4 8.9 3.8 12 2.8C15.1 3.8 17.5 6.4 17.5 9.6C17.5 14.6 12.6 16.8 12 21.2Z", 0.0, 0.3],
+		["s", "#8cf59a", "M12 21.2C11.4 16.8 6.5 14.6 6.5 9.6C6.5 6.4 8.9 3.8 12 2.8C15.1 3.8 17.5 6.4 17.5 9.6C17.5 14.6 12.6 16.8 12 21.2Z", 1.6, 1.0],
+		["s", "#d4ffd8", "M12 5.4V21M12 10.2L9.2 8.2M12 13.2L14.8 11.2M12 16.2L9 14.2", 1.1, 0.9],
+	],
+	"edible_clam": [
+		["f", "#f2d4b0", "M3.4 14.2A8.6 8.6 0 0 1 20.6 14.2C20.6 16.8 17 18.8 12 18.8S3.4 16.8 3.4 14.2Z", 0.0, 0.3],
+		["s", "#f7dcbc", "M3.4 14.2A8.6 8.6 0 0 1 20.6 14.2C20.6 16.8 17 18.8 12 18.8S3.4 16.8 3.4 14.2Z", 1.6, 1.0],
+		["s", "#f7dcbc", "M12 5.8V18.6M8.4 6.8L9.8 18.4M15.6 6.8L14.2 18.4M5.4 9.6L7.8 18M18.6 9.6L16.2 18", 1.0, 0.7],
+		["s", "#f7dcbc", "M9.6 20.6H14.4", 1.6, 1.0],
+	],
 }
 
+const HALO := "#021219"
+
 static var _cache := {}
+
+
+static func has(id: String) -> bool:
+	return GLYPHS.has(id)
+
+
+## The SVG document of one icon: the shared halo first, then its layers.
+static func svg(id: String) -> String:
+	var halo := ""
+	var body := ""
+	for l: Array in GLYPHS[id]:
+		var w: float = l[3]
+		if l[0] == "s":
+			halo += "<path d='%s' stroke-width='%.2f'/>" % [l[2], w + 2.4]
+			body += "<path d='%s' fill='none' stroke='%s' stroke-width='%.2f' stroke-opacity='%.2f'/>" % [l[2], l[1], w, l[4]]
+		else:
+			halo += "<path d='%s' fill='%s' fill-opacity='0.35' stroke-width='2.4'/>" % [l[2], HALO]
+			body += "<path d='%s' fill='%s' fill-opacity='%.2f'/>" % [l[2], l[1], l[4]]
+	return ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
+		+ "<g fill='none' stroke='%s' stroke-opacity='0.6' stroke-linecap='round' stroke-linejoin='round'>%s</g>" % [HALO, halo]
+		+ "<g stroke-linecap='round' stroke-linejoin='round'>%s</g></svg>" % body)
 
 
 static func tex(id: String, px := 28) -> Texture2D:
 	var key := "%s@%d" % [id, px]
 	if _cache.has(key):
 		return _cache[key]
+	if not GLYPHS.has(id):
+		push_warning("HudIcons: no icon '%s'" % id)
+		return null
 	var img := Image.new()
-	img.load_svg_from_string(String(SVG[id]), px / 24.0)
+	img.load_svg_from_string(svg(id), px / 24.0)
 	img.generate_mipmaps()
 	var t := ImageTexture.create_from_image(img)
 	_cache[key] = t

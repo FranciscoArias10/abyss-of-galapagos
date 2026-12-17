@@ -176,7 +176,7 @@ static func preview_mesh(kind: String) -> Mesh:
 			return AssetFactory.get_mesh("sl_surgeon", CreatureMeshes.yellowtail_surgeonfish)
 		"parrotfish":
 			return AssetFactory.get_mesh("sl_parrot", CreatureMeshes.bluechin_parrotfish)
-		"wraith":
+		"wraith", "vent_wraith":
 			return AssetFactory.get_mesh("wraith", func(): return AssetFactory.wraith_head())
 		_:
 			return AssetFactory.sphere(0.4)

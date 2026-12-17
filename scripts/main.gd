@@ -135,6 +135,8 @@ func _ready() -> void:
 		player.set_process_unhandled_input(false)
 	if args.has("watch"):
 		player.arms.set_watch(true)
+	if args.has("fly"):     # test: start in fly mode (its HUD badge shows)
+		player.toggle_fly_mode()
 	if args.has("tp"):      # test: start in the third-person view
 		player.third_person = true
 	if args.has("oxygen"):  # test: --oxygen=0 starts out of air

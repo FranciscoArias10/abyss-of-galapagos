@@ -157,11 +157,22 @@ nada.
   indicadores, mensajes, menú de construcción) y efectos de pantalla:
   viñeta, daño, y **gotas en la máscara** (`WET_SHADER`: gotas que refractan,
   película de agua, `wipe_clear`).
-- `hud_icons.gd` (iconos SVG), `ui_style.gd` (estilo de menús),
+- `hud_icons.gd` (`HudIcons`): **iconos vectoriales propios** del HUD, el
+  reloj, el inventario y los recursos. Cada icono es una lista de capas
+  (trazo o relleno, color, trazado SVG en una rejilla de 24×24) en `GLYPHS`;
+  `svg()` las compone con un halo oscuro común (se leen sobre arena clara y
+  agua oscura) y `tex()` las rasteriza una vez al tamaño pedido. La interfaz
+  **no usa emojis**: un símbolo nuevo se añade aquí como capas.
+  `ui_style.gd` (estilo de menús),
   `species_data.gd` (catálogo de especies marinas con estado de peligro y comestibilidad),
-  `inventory_ui.gd` (`InventoryUI`: interfaz holográfica estilo ARK con ranuras de
-  **modelos 3D giratorios**, botón `Craftear` o contador rojo `x/y` bajo cada
-  ranura, inspector lateral y pestaña de Enciclopedia Marina), `dev_menu.gd`
+  `inventory_ui.gd` (`InventoryUI`: proyección holográfica del ordenador de
+  muñeca con paneles de esquinas cortadas (`StyleBoxFlat` con
+  `corner_detail = 1`), pestañas con icono y tecla, tarjetas con nombre,
+  etiqueta e icono sobre un **modelo 3D giratorio** que se encuadra solo
+  (altura y radio de giro dentro del plano), botón de acción o materiales que
+  faltan en rojo, inspector lateral y Enciclopedia Marina; los módulos del
+  hábitat se muestran con sus piezas reales del kit; seleccionar una tarjeta
+  no reconstruye la cuadrícula), `dev_menu.gd`
   (`DevMenu`, tecla `F9`), `game_menu.gd` (menú inicio/pausa/ajustes),
   `settings.gd`, `map_view.gd` (mapa M). El reloj de muñeca (`diver_arms.gd` →
   `_WatchFace`) es minimalista y muestra **solo iconos y arcos**.
@@ -282,7 +293,10 @@ Los modelos complejos se generan con PowerShell (`tools/gen_fish.ps1`,
 `gen_wraith.ps1`, `gen_base_kit.ps1`) porque las macros de Sculta tienen un
 límite de expansión. Notas: Z arriba, +Y = adelante de Godot (−Z); `scale()`
 pivota en el origen (escalar antes de mover); los scripts generadores deben
-ser **solo ASCII** (PowerShell 5.1 lee mal UTF-8 sin BOM).
+ser **solo ASCII** (PowerShell 5.1 lee mal UTF-8 sin BOM). Ojo con los
+decimales: `"$(...)"` los escribe con punto, pero `-join` usa la cultura de
+Windows (coma en español) y Sculta lee `0,75` como dos números; formatea con
+`.ToString([Globalization.CultureInfo]::InvariantCulture)` antes de unir.
 
 ### 4.3 Modelado procedural en GDScript
 
@@ -334,6 +348,9 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--swim` / `--swimback` | mantener W / S pulsadas |
 | `--hover` | congela la física del jugador (cámara fija) |
 | `--watch` | reloj levantado |
+| `--inv [--invtab=0\|1\|2]` | abre el inventario en esa pestaña (equipo, hábitat, enciclopedia) |
+| `--give` | 50 de cada material y alimento |
+| `--dev`, `--fly` | abre el menú de desarrollo / empieza en modo vuelo |
 | `--maskt=T [--maskon]` | mantener el gesto de quitarse (o ponerse) la máscara en T s |
 | `--surft=T --wet=W` | mantener la animación de salir a la superficie en T s con agua W en la máscara |
 | `--oxygen=N --health=N` | valores iniciales (`--oxygen=0` ahogándose) |

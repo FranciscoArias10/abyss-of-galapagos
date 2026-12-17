@@ -165,7 +165,7 @@ var vitals: _Vitals
 var hints: Label
 var biome_label: Label
 var light_icon: TextureRect
-var fly_label: Label
+var fly_badge: HBoxContainer
 var dread := 0.0               # horror proximity intensity (0..1) driven by nearby Vent Wraith
 
 var wet := 0.0                 # water on the mask glass (0 dry .. 1 just surfaced)
@@ -261,10 +261,14 @@ func _build() -> void:
 	add_child(vitals)
 
 	# fly mode indicator (top-left under FPS)
-	fly_label = _label("✈ MODO VUELO ACTIVO [ñ×3]", 14, Color(0.55, 1.0, 0.85))
-	fly_label.position = Vector2(70, 68)
-	fly_label.visible = false
-	add_child(fly_label)
+	fly_badge = HBoxContainer.new()
+	fly_badge.position = Vector2(70, 66)
+	fly_badge.add_theme_constant_override("separation", 6)
+	fly_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fly_badge.add_child(HudIcons.rect("fly", 18))
+	fly_badge.add_child(_label("MODO VUELO ACTIVO  [ñ ×3]", 14, Color(0.55, 1.0, 0.85)))
+	fly_badge.visible = false
+	add_child(fly_badge)
 
 	# biome + flashlight (top-right, inside the mask)
 	var tr := HBoxContainer.new()
@@ -525,8 +529,8 @@ func _process(delta: float) -> void:
 			_messages.remove_at(i)
 
 	# screen fx
-	if fly_label:
-		fly_label.visible = pl.fly_mode
+	if fly_badge:
+		fly_badge.visible = pl.fly_mode
 	var cam_wave := Water.wave_height(pl.camera.global_position.x, pl.camera.global_position.z)
 	var underwater := pl.camera.global_position.y < cam_wave - 0.04 and not pl.in_base
 	var deep_submerged := pl.camera.global_position.y < cam_wave - 0.12 and not pl.in_base
