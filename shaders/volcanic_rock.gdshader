@@ -1,8 +1,9 @@
 // Baked Galápagos volcanic rock (tools/blender/make_volcanic_rocks.py): every
 // rock has its own albedo / normal / ORM maps baked from a sculpted high poly
 // (basalt, worn edges, coralline crust, algal turf, cup corals in the shade).
-// On top: a triplanar basalt detail layer for close-ups, a sand skirt where the
-// rock meets the seabed and the shared shadow-aware caustics. Per instance
+// On top: a triplanar basalt detail layer for close-ups, a carpet of short algal
+// turf on the sunlit tops, a sand skirt where the rock meets the seabed and the
+// shared shadow-aware caustics. Per instance
 // (MultiMesh custom data, Seabed.skirt_data): xyz = the seabed under the rock as
 // a plane in model space (y = x + y * VERTEX.x + z * VERTEX.z), w = 1 + the
 // terrain colour packed as 8-bit RGB; w = 0 falls back to y = 0 and skirt_color.
@@ -17,6 +18,13 @@ uniform float detail_strength = 0.5;
 uniform float brightness = 1.0;
 uniform vec4 skirt_color : source_color = vec4(0.40, 0.38, 0.31, 1.0);
 uniform float skirt_height = 0.35;
+// the algal turf carpet: the seafloor moss maps (tools/blender/make_reef_rocks.py)
+// laid in world space, tinted to the olive-brown turf grazed short by urchins
+uniform sampler2D turf_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D turf_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float turf = 1.0;
+uniform vec4 turf_olive : source_color = vec4(0.30, 0.33, 0.12, 1.0);
+uniform vec4 turf_brown : source_color = vec4(0.33, 0.27, 0.12, 1.0);
 
 // fractured basalt detail maps baked by tools/blender/make_reef_rocks.py (1.4 m tile)
 global uniform sampler2D rock_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -50,6 +58,17 @@ vec3 tri_w(vec3 n) {
 	return w / (w.x + w.y + w.z);
 }
 
+float hash2(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), u.x), mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
 float caustic_at(vec2 p, float t) {
 	float a = texture(caustics_tex, p / 6.2 + vec2(0.036, 0.020) * t).r;
 	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 8.2 - vec2(0.022, 0.031) * t).r;
@@ -81,6 +100,24 @@ void fragment() {
 	}
 
 	float underwater = 1.0 - smoothstep(-1.2, -0.15, wp.y);
+	// algal turf carpets the sunlit tops in patches: thinning out with depth,
+	// never deep in a crevice (baked AO), ragged at its edges
+	float rough = orm.g;
+	float tt = turf * underwater * smoothstep(0.48, 0.8, wn.y) * (1.0 - smoothstep(17.0, 32.0, -wp.y))
+			* smoothstep(0.3, 0.72, orm.r);
+	if (tt > 0.01) {
+		float pn = vnoise(wp.xz * 0.3) * 0.62 + vnoise(wp.xz * 1.3 + 7.1) * 0.38;
+		tt *= smoothstep(0.4, 0.58, pn + (wn.y - 0.85) * 0.6);
+		vec3 ta = texture(turf_albedo_tex, wp.xz * 0.45).rgb;
+		float tl = dot(ta, LUMA);
+		vec3 tc = mix(turf_olive.rgb, turf_brown.rgb, smoothstep(0.35, 0.65, vnoise(wp.xz * 0.6 + 3.3)));
+		tc *= mix(0.55, 1.45, clamp(tl * 2.2, 0.0, 1.0));
+		alb = mix(alb, tc, tt * 0.92);
+		vec3 tn = texture(turf_normal_tex, wp.xz * 0.45).xyz * 2.0 - 1.0;
+		vec3 tv = (VIEW_MATRIX * vec4(tn.x, 0.0, -tn.y, 0.0)).xyz;
+		nxy = mix(nxy, nxy * 0.35 + vec2(dot(tv, TANGENT), dot(tv, BINORMAL)), tt);
+		rough = mix(rough, 0.93, tt);
+	}
 	// sand banked against the foot of the rock, in the colour of the seabed around it
 	float blot = texture(caustics_tex, wp.xz * 0.11).r;
 	float skirt = (1.0 - smoothstep(-0.05, skirt_height, above + (blot - 0.5) * 0.25))
@@ -88,7 +125,7 @@ void fragment() {
 	alb = mix(alb, sand * mix(0.86, 1.08, blot), skirt * 0.85);
 
 	ALBEDO = alb * brightness;
-	ROUGHNESS = mix(orm.g, 0.95, skirt * 0.7);
+	ROUGHNESS = mix(rough, 0.95, skirt * 0.7);
 	SPECULAR = 0.4;
 	AO = orm.r;
 	AO_LIGHT_AFFECT = 0.55;

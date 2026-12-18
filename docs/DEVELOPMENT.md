@@ -98,9 +98,14 @@ nada.
   el set de rocas volcánicas (`info(id)`: malla, `TriangleMesh`, colisión,
   muestras de superficie con su normal y si hay roca encima), la
   distribución determinista de rocas por chunk (`layout`: afloramientos con
-  bloques y cascajo alrededor, bloques sueltos, losas, cascajo, y el arco y
-  la cueva del Canal Bolívar) y las pruebas de anclaje (`inside_rock`,
-  `rock_below`, `first_hit`, `ground_anchor`).
+  bloques y cascajo alrededor, bloques sueltos, losas, cascajo, y los hitos
+  del Canal Bolívar: el arco, la cueva y las formaciones de `FORMATIONS`) y
+  las pruebas de anclaje (`inside_rock`, `rock_below`, `first_hit`,
+  `ground_anchor`). Cada formación se asienta a tamaño real con `_seat`:
+  inclinada con el plano que mejor encaja con el suelo bajo toda su huella
+  (8° como mucho) y con la base bajo el punto más bajo de ese suelo; ninguna
+  otra roca entra en su caja. `out_of_landmarks` saca un punto de la caja de
+  todos los hitos: por ahí no pasan los bancos de peces.
 - `asset_factory.gd`: **modelado procedural** de casi todo (rocas, basalto,
   flora, menas, equipo) a partir de primitivas + ruido; cachea mallas por id.
   Si existe `assets/custom/<id>.glb` (o `.obj`), lo usa en su lugar.
@@ -112,7 +117,14 @@ nada.
   con MultiMesh), `vent_wraith.gd` (el depredador: IA PATROL → STALK → ATTACK
   → RETREAT / RAMS_BASE). Todos aplican contención estricta al volumen de agua
   (nunca se meten bajo la arena ni salen al aire) y el Vent Wraith muerde con
-  precisión sin enterrar el hocico.
+  precisión sin enterrar el hocico. Además de las columnas de las huellas de
+  roca (`WorldDecor.push_out_of_rocks`), usan **sensores de rayos** contra la
+  colisión real (capa 1): las criaturas miran hacia delante y giran a lo largo
+  de la pared, y ningún paso cruza una cara (se quedan a un cuerpo de ella);
+  así entran en túneles y cuevas sin atravesar techos ni salientes. Los
+  bancos de peces rodean y sobrevuelan los hitos (`Seabed.out_of_landmarks`),
+  su centro tampoco cruza caras, y cada 0,3 s 18 rayos guardan las caras de
+  roca de alrededor como planos que ningún pez pasa.
 - `resource_node.gd`: menas recolectables (E).
 
 ### Jugador y personaje (primera persona "real")
@@ -203,7 +215,9 @@ nada.
 `water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
 Snell), `seafloor` (arena con ondas + musgo marino + cáusticas), `volcanic_rock`
 (las rocas de Blender: sus mapas horneados albedo/normal/ORM, detalle triplanar
-de basalto de cerca y una falda de arena que sigue el plano real del fondo bajo
+de basalto de cerca, una alfombra de césped de algas en las caras que miran
+arriba (el musgo del fondo en coordenadas de mundo, por manchas, menos en lo
+hondo y nunca en grietas) y una falda de arena que sigue el plano real del fondo bajo
 cada roca, con el color del terreno; ambos van en los datos de instancia del
 MultiMesh, ver `Seabed.skirt_data`), `rock` (basalto triplanar de fumarolas y
 columnas), `god_rays` (haces de sol bajo el agua, ver abajo), `flora` (corales,
@@ -268,11 +282,16 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   con salientes y socavones (`lava_ledge_0..2`), pináculos
   (`lava_pinnacle_0..1`), losas de lava rota (`lava_slab_0..1`), un arco
   macizo con su abertura (`rock_arch_0`), una cueva con túnel y tragaluz
-  (`rock_cave_0`) y cascajo (`rubble_0..2`). Cada roca es un campo de
+  (`rock_cave_0`), cascajo (`rubble_0..2`) y las formaciones del canal: un
+  tubo de lava de 36 m con dos tragaluces y un derrumbe (`lava_tube_0`), una
+  grieta navegable con dos bloques encajados como puentes (`lava_fissure_0`),
+  una pared con cornisas y huecos por debajo (`lava_wall_0`), un arrecife de
+  bloques con un paso por debajo (`lava_reef_0`) y lava almohadillada
+  (`pillow_mound_0`), de 4.800 a 14.000 triángulos. Cada roca es un campo de
   distancia en numpy (capas de lava desiguales, planos de fractura, grietas
   que serpentean, se estrechan con la profundidad y se apagan en sus
   extremos) → malla de alta resolución → máscaras por vértice (arista,
-  grieta, abrigo) → reducida a 1,5–9k triángulos → mapas horneados en
+  grieta, abrigo) → reducida a 1,5–14k triángulos → mapas horneados en
   Cycles desde la alta (basalto, coralina, césped, arena, esponjas y corales
   de copa a la sombra, percebes; la jaula de horneado se ajusta al error de
   la reducción para que no queden manchas negras). `-- id ...` genera solo
@@ -391,12 +410,14 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
 | `--specimens`, `--school=angel\|surgeon\|idol\|parrot`, `--sealife=`, `--fish=` | fauna |
 | `--near=malla` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño |
-| `--gputime` | imprime `[Perf] gpu=… cpu=… tris=… draws=…` (tiempos: media de 120 fotogramas antes de `--frames`; triángulos y draw calls del último): mide el coste real de la GPU |
+| `--gputime` | imprime `[Perf] gpu=… cpu=… scripts=… physics=… tris=… draws=…` (tiempos: media de 120 fotogramas antes de `--frames`; `scripts` es todo `_process` y las llamadas diferidas, de `process_frame` a `frame_pre_draw`, y `physics` el paso de física; triángulos y draw calls del último): mide el coste real de la GPU y de la lógica |
 | `--spin=grados_s --drift=m_s --shots=F1,F2,...` | gira la vista y desliza la cámara (con `--hover`) y guarda `<shot>_F.png` en esos fotogramas: comprobar que nada parpadea ni desaparece al moverse (rayos de sol, LOD) |
 | `--exact` | con `--pos`, respeta la y exacta (no la eleva sobre el terreno): cuevas, túneles |
 | `--trace=N` | imprime `[Test] frame F pos (x, y, z)` cada N fotogramas: con `--swim`, comprobar que el buzo cruza una cueva sin chocar con muros invisibles (o que una pared sí lo para) |
 | `--flora=PÁGINA [--flora_yaw=GRADOS] [--flora_dist=M]` | galería de toda la flora del fondo y de los recursos, 5 modelos por página con su id, material y tamaño natural (girados y a la distancia que pidas); la página 0 imprime `[Flora] id triángulos tamaño` |
-| `--proto=id@x,z,yaw[,pitch[,escala]];...` | coloca formaciones de `assets/reef/rocks/` que aún no están en el mundo, con su colisión, apoyadas en el punto más bajo del suelo y quitando la flora y las rocas que tapan: probar bocetos en su sitio antes de añadirlos |
+| `--proto=id@x,z,yaw[,pitch[,escala]];...` | coloca formaciones de `assets/reef/rocks/` que aún no están en el mundo, con su colisión, apoyadas en el punto más bajo del suelo y quitando la flora y las rocas que tapan: probar bocetos en su sitio antes de añadirlos a `Seabed.FORMATIONS` |
+| `--hitch=MS` | imprime cada fotograma más lento que MS (tras el arranque) con la posición del buzo: con `--drift` localizar tirones al cargar chunks |
+| `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 |
 | `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
 Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
@@ -426,9 +447,16 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 - Los avisos "ObjectDB instances were leaked at exit" ya existían; no son
   errores nuevos. Busca `SCRIPT ERROR` / `Parse Error`.
 - Los argumentos con comas se citan en PowerShell: `'--pos=x,y,z'`.
-- Las ventanas de prueba en segundo plano marcan ~25–40 FPS por un límite
-  externo, no por la escena: para medir rendimiento usa `--gputime` (unos
-  12 ms de GPU en la GTX 1650 a 1080p).
+- Las ventanas de prueba marcan ~20–40 FPS y no es la GPU: en el Canal
+  Bolívar `--gputime` da ~15 ms de GPU y ~41 ms de scripts por fotograma
+  (`scripts=`), así que ahí limitan los scripts. Para medir rendimiento usa
+  `--gputime` (unos 12 ms de GPU en la GTX 1650 a 1080p fuera del canal).
+  El tiempo de GPU cambia hasta 5 ms
+  de una ejecución a otra con la misma escena: compara A/B alternando y
+  repitiendo. Para desglosarlo por pasada (prepase de profundidad, sombras,
+  opaco, transparente…) crea un `override.cfg` temporal en la raíz con
+  `[debug]` y `settings/stdout/print_gpu_profile=true` (imprime
+  `GPU PROFILE` cada segundo) y bórralo al acabar.
 
 ---
 

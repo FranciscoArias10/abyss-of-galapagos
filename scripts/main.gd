@@ -8,12 +8,15 @@ extends Node3D
 ##   --wraith (puts a wraith near the diver)  --build=N (build mode, piece N)
 ##   --noflash  --nohelp  --frames=N  --shot=C:/path.png  --quit=N  --log
 ##   --maskt=T [--maskon] (holds the mask take-off / put-on gesture at T s)
-##   --gputime (prints the GPU/CPU render time averaged over the last 120
-##   frames before --frames; the FPS counter is capped when the window is in
+##   --gputime (prints the GPU/CPU render time, the script time (every
+##   _process) and the physics step time averaged over the last 120 frames
+##   before --frames; the FPS counter is capped when the window is in
 ##   the background, the measured render time is not)
 ##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
 ##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
 ##   those frames too: checks that nothing pops or vanishes while you move
+##   --hitch=MS prints every frame slower than that; --fauna_check
+##   [--fauna_at=x,z] counts the swimmers' steps through a rock face
 
 static var instance: Game
 
@@ -33,6 +36,10 @@ var god_rays: GodRays
 var _gpu_ms := 0.0
 var _cpu_ms := 0.0
 var _gpu_n := 0
+var _script_ms := 0.0
+var _script_last := 0.0
+var _script_t0 := 0
+var _phys_ms := 0.0
 var _ray_fade := 0.0
 var terrain: Terrain
 var far_sea_mat: ShaderMaterial
@@ -454,6 +461,11 @@ func _process(delta: float) -> void:
 		WorldDecor.worst_slice_ms = 0.0
 	if args.has("trace") and player and _frame % maxi(int(args["trace"]), 1) == 0:
 		print("[Test] frame %d pos %s" % [_frame, player.global_position])
+	if args.has("fauna_check") and player and _frame > 20:
+		_fauna_check()
+	if args.has("hitch") and player and _frame > 150 and delta * 1000.0 > float(args["hitch"]):
+		# test: --hitch=MS prints every frame slower than that, with where the diver is
+		print("[Test] hitch frame %d: %.1f ms at %s, %d chunks" % [_frame, delta * 1000.0, player.global_position.snappedf(0.1), terrain.loaded_chunk_count()])
 	if (args.has("spin") or args.has("drift")) and player and _frame > 30:
 		# test: a moving view (turn and glide) without the real mouse or keys
 		player.set_look(player.rotation.y + deg_to_rad(float(args.get("spin", "0"))) * delta, player._pitch)
@@ -933,6 +945,87 @@ func _place_protos(spec: String) -> void:
 		print("[Test] proto %s at %s, size %s, xf %s" % [id, xf.origin, wbox.size, xf])
 
 
+## Test: --fauna_check counts the swimmers' steps that cross a rock face: a ray
+## from where each creature, school centre and fish (within 60 m of the check
+## point) was a frame ago to where it is now, back faces included (the seabed's
+## own collision is left out). --fauna_at=x,z first lets turtles, rays, sharks
+## and fish schools loose round that point (the check point; else the diver).
+## Prints the totals two frames before --frames.
+var _fauna_ray: PhysicsRayQueryParameters3D
+var _fauna_nodes: Array = []
+var _fauna_last := {}
+var _fauna_at := Vector3.INF
+var _fauna_n := [0, 0, 0, 0]   # creature steps, their crossings, fish steps, theirs
+var _fauna_where := {}         # crossings per rock: a landmark's id, or "rock"
+
+
+func _fauna_check() -> void:
+	if _fauna_ray == null:
+		_fauna_ray = PhysicsRayQueryParameters3D.new()
+		_fauna_ray.collision_mask = 1
+		_fauna_ray.hit_back_faces = true
+		if args.has("fauna_at"):
+			var v := (args["fauna_at"] as String).split(",")
+			var c := Vector2(float(v[0]), float(v[1]))
+			_fauna_at = Vector3(c.x, Terrain.height_at(c.x, c.y), c.y)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 4242
+			var surgeon := AssetFactory.get_mesh("sl_surgeon", CreatureMeshes.yellowtail_surgeonfish)
+			var salema := AssetFactory.get_mesh("sl_salema", CreatureMeshes.salema)
+			for i in 4:
+				WorldDecor._creature(self, rng, "turtle", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 26.0)
+				WorldDecor._creature(self, rng, "ray", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 30.0)
+			WorldDecor._sharks(self, rng, c)
+			for i in 3:
+				WorldDecor._school(self, rng, surgeon if i < 2 else salema, c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
+						30, 50, Vector3(4, 1.2, 4), 0.6, -1.0)
+		_fauna_nodes = find_children("*", "Node3D", true, false).filter(func(n): return n is SeaCreature or n is FishSchool)
+		print("[Test] fauna check: %d creatures and schools" % _fauna_nodes.size())
+	var at := _fauna_at if _fauna_at != Vector3.INF else player.global_position
+	var space := get_world_3d().direct_space_state
+	for n in _fauna_nodes:
+		if not is_instance_valid(n):
+			continue
+		var pts: Array[Vector3] = []
+		if n is SeaCreature:
+			pts.append(n.global_position)
+		else:
+			var c: Vector3 = n.get("_center")
+			if c.distance_to(at) > 60.0 or not n.visible:
+				_fauna_last.erase(n.get_instance_id())
+				continue
+			pts.append(c)
+			var mm := (n as FishSchool).multimesh
+			for i in mm.instance_count:
+				pts.append(n.global_position + mm.get_instance_transform(i).origin)
+		var last: Array = _fauna_last.get(n.get_instance_id(), [])
+		if last.size() == pts.size():
+			for k in pts.size():
+				if (last[k] as Vector3).distance_to(pts[k]) > 2.0:
+					continue   # not a swim: a school's fish set out on its first frame
+				_fauna_ray.from = last[k]
+				_fauna_ray.to = pts[k]
+				var hit := space.intersect_ray(_fauna_ray)
+				var rock: bool = not hit.is_empty() and (hit["collider"] as Node).get_parent() is StaticBody3D
+				var slot := 0 if n is SeaCreature or k == 0 else 2
+				_fauna_n[slot] += 1
+				if rock:
+					_fauna_n[slot + 1] += 1
+					var where := "rock"
+					var body := hit["collider"] as Node3D
+					for e: Dictionary in Seabed.landmarks():
+						if (e["xf"] as Transform3D).origin.distance_to(body.global_position) < 0.05:
+							where = e["id"]
+					_fauna_where[where] = int(_fauna_where.get(where, 0)) + 1
+					if _fauna_n[slot + 1] <= 6:
+						print("[Test] fauna crossing (%s) frame %d: %s %s -> %s at %s normal %s" % [where, _frame, "school" if n is FishSchool else (n as SeaCreature).kind,
+								last[k], pts[k], hit["position"], hit["normal"]])
+		_fauna_last[n.get_instance_id()] = pts
+	if _frame == int(args.get("frames", "0")) - 2:
+		print("[Test] fauna: %d creature and school steps, %d crossing rock; %d fish steps, %d crossing rock" % _fauna_n)
+		print("[Test] fauna crossings by rock: ", _fauna_where)
+
+
 func _hide_rocks_in(box: AABB) -> void:
 	var inner := box.grow(-0.4)
 	for n in find_children("Rocks_*", "MultiMeshInstance3D", true, false):
@@ -969,12 +1062,19 @@ func _check_test_exit() -> void:
 		var rid := get_viewport().get_viewport_rid()
 		if _frame == 2:
 			RenderingServer.viewport_set_measure_render_time(rid, true)
+			# the scripts: every _process and the deferred calls, from the start
+			# of the process step to the start of drawing
+			get_tree().process_frame.connect(func() -> void: _script_t0 = Time.get_ticks_usec())
+			RenderingServer.frame_pre_draw.connect(func() -> void: _script_last = (Time.get_ticks_usec() - _script_t0) / 1000.0)
 		elif _frame > frames - 120:
 			_gpu_ms += RenderingServer.viewport_get_measured_render_time_gpu(rid)
 			_cpu_ms += RenderingServer.viewport_get_measured_render_time_cpu(rid)
 			_gpu_n += 1
+			_script_ms += _script_last
+			_phys_ms += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 		if _frame == frames - 1 and _gpu_n > 0:
-			print("[Perf] gpu=%.2fms cpu=%.2fms (avg of %d frames) tris=%d draws=%d" % [_gpu_ms / _gpu_n, _cpu_ms / _gpu_n, _gpu_n,
+			print("[Perf] gpu=%.2fms cpu=%.2fms scripts=%.2fms physics=%.2fms (avg of %d frames) tris=%d draws=%d" % [_gpu_ms / _gpu_n, _cpu_ms / _gpu_n,
+					_script_ms / _gpu_n, _phys_ms / _gpu_n, _gpu_n,
 					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
 	if args.has("shot") and _frame == frames:

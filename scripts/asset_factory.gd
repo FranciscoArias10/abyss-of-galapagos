@@ -336,8 +336,11 @@ static func volcanic_rock_material(id: String) -> ShaderMaterial:
 	m.set_shader_parameter("albedo_tex", load(base + "_albedo.png"))
 	m.set_shader_parameter("normal_tex", load(base + "_normal.png"))
 	m.set_shader_parameter("orm_tex", load(base + "_orm.png"))
+	m.set_shader_parameter("turf_albedo_tex", load("res://assets/textures/seafloor/moss_albedo.png"))
+	m.set_shader_parameter("turf_normal_tex", load("res://assets/textures/seafloor/moss_normal.png"))
 	if id.begins_with("rubble"):
 		m.set_shader_parameter("detail_strength", 0.25)
+		m.set_shader_parameter("turf", 0.5)
 	return m
 
 

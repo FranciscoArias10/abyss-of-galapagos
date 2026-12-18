@@ -71,7 +71,8 @@ func _check_inside() -> bool:
 	var n := 0
 	var worst := ""
 	var worst_rate := 1.0
-	for id: String in Seabed.BOULDERS + Seabed.LEDGES + Seabed.PINNACLES + Seabed.SLABS + Seabed.RUBBLE + ["rock_arch_0", "rock_cave_0"]:
+	var formations: Array = Seabed.FORMATIONS.map(func(f: Array) -> String: return f[0])
+	for id: String in Seabed.BOULDERS + Seabed.LEDGES + Seabed.PINNACLES + Seabed.SLABS + Seabed.RUBBLE + ["rock_arch_0", "rock_cave_0"] + formations:
 		var inf := Seabed.info(id)
 		if inf.is_empty() or not inf.has("tm"):
 			print("inside test: %s missing" % id)

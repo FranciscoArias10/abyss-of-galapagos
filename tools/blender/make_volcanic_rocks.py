@@ -14,6 +14,16 @@ watertight):
   lava_slab_0..1        low lava pavement broken into tilted plates;
   rock_arch_0           a free-standing arch to swim through;
   rock_cave_0           a mound pierced by a winding tunnel with a skylight;
+  lava_tube_0           a long lava tube run out into the sea: a ridge of flow
+                        layers with a winding tunnel (rock floor, flared
+                        mouths), two skylights and a collapse at one end;
+  lava_fissure_0        a block of lava flows split by a winding fissure to
+                        swim along, bridged by two wedged blocks;
+  lava_wall_0           a long drop-off wall: stepped overhanging lips and
+                        undercut alcoves along its face;
+  lava_reef_0           a low rocky reef: fractured blocks fused along a curve,
+                        deep crevices, a gap to swim under;
+  pillow_mound_0        pillow lava: rounded lobes heaped into a mound;
   rubble_0..2           small chipped stones scattered on the sand.
 The dense mesh (high poly) is decimated to a game budget (low poly, smooth
 normals, Smart UV) and Cycles bakes the high poly onto the low poly:
@@ -1078,6 +1088,183 @@ def design_cave(seed):
     return (-11.5, -8.5, -0.9), (11.5, 8.5, 8.2), 14.0, sdf, layer_fn
 
 
+def _chain(p, pts, k=0.8):
+    """Smooth union of capsules through pts [(x, y, z, r), ...]: a winding tube."""
+    d = None
+    for a, b in zip(pts[:-1], pts[1:]):
+        seg, h = sd_capsule(p, a[:3], b[:3], 0.0)
+        seg = seg - (a[3] + (b[3] - a[3]) * h)
+        d = seg if d is None else smin(d, seg, k)
+    return d
+
+
+def _chain2d(p, pts):
+    """The same in plan [(x, y, r), ...]: a cut through the whole height."""
+    q = np.stack([p[:, 0], p[:, 1], np.zeros_like(p[:, 0])], 1)
+    return _chain(q, [(a[0], a[1], 0.0, a[2]) for a in pts])
+
+
+def design_lava_tube(seed):
+    """A lava tube run out into the sea: a long low ridge of flow layers with a
+    winding tunnel through it (rock floor, flared mouths at both ends), two
+    skylights where the roof fell in, a collapse with fallen blocks at one end."""
+    rng = np.random.default_rng(seed)
+    path = [(-17.0, -1.4, 2.55, 3.2), (-9.5, 0.5, 2.65, 2.55), (-3.0, 1.3, 2.75, 2.45),
+            (3.5, -0.2, 2.75, 2.45), (9.5, -1.3, 2.65, 2.55), (17.0, 0.3, 2.55, 3.2)]
+    ridge = [(-12.8, -0.6, 2.6, 4.5), (-6.0, 0.9, 2.7, 4.7), (0.0, 0.9, 2.8, 4.8),
+             (6.0, -0.6, 2.7, 4.7), (12.8, -0.9, 2.6, 4.4)]
+    offs = rng.uniform(-0.09, 0.1, 20).astype(np.float32)
+    planes = []
+    for _ in range(12):
+        a = rng.uniform(0, TAU)
+        n = unit([math.cos(a), math.sin(a), rng.uniform(0.0, 0.8)])
+        planes.append((n, ellipsoid_support((15.5, 6.6, 6.4), n) * rng.uniform(0.84, 0.95) + float(n[2]) * 1.2))
+    fallen = [((-14.2, 1.4, 0.7), (1.3, 1.0, 0.8)), ((-12.6, -1.6, 0.6), (1.0, 0.9, 0.7)),
+              ((-15.6, -0.6, 0.5), (0.8, 0.7, 0.55)), ((-11.8, 0.4, 0.45), (0.7, 0.6, 0.5))]
+    joints = [((rng.uniform(-11, 11), rng.uniform(-3, 3), 5.0), unit([rng.normal(), rng.normal(), 0.15])) for _ in range(6)]
+
+    def sdf(P):
+        p = warp(P, 0.5, 0.11, seed)
+        z = p[:, 2]
+        st, fr = strata_scale(np.maximum(z, 0.0) + 0.5, 1.0, offs)
+        q = p.copy()
+        q[:, 2] = (z - 2.7) * 1.38 + 2.7          # a wide, low ridge
+        d = _chain(q, ridge, 2.0) - st * 3.0
+        d = smin(d, sd_ellipsoid(p, (0.0, 0.0, 0.3), (15.0, 6.6, 2.0)), 1.4)   # the flow's spread foot
+        top = 6.2 + 0.7 * fbm(p * np.array([1, 1, 0], np.float32), 0.2, 3, seed + 9)
+        d = smax(d, z - top, 1.0)
+        d = chisel(d, p, planes, 0.12)
+        tube = smax(_chain(p, path), -(P[:, 2] - 0.55), 0.3)       # rock floor inside
+        sky1, _ = sd_capsule(p, (-2.4, 1.2, 3.4), (-1.9, 1.5, 9.5), 1.55)
+        sky2, _ = sd_capsule(p, (8.0, -1.2, 3.6), (8.5, -1.0, 9.5), 1.05)
+        pit = sd_ellipsoid(p, (-12.8, -0.4, 4.6), (3.0, 3.6, 2.5))   # the roof fell in near the west mouth
+        hole = smin(smin(smin(tube, sky1, 0.8), sky2, 0.6), pit, 0.9) + 0.22 * fbm(p, 0.6, 2, seed + 11)
+        d = smax(d, -hole, 0.45)
+        for c, r in fallen:
+            d = smin(d, sd_ellipsoid(p, c, r), 0.15)
+        d = np.maximum(d, -(P[:, 2] + 0.8))
+        band = np.abs(d) < 0.6
+        qb, db = p[band], d[band]
+        db = db + 0.08 * layer_grooves(fr[band], z[band], qb, seed)
+        db = db + 0.07 * fbm(qb, 0.75, 4, seed + 3) + 0.02 * fbm(qb, 4.0, 2, seed + 4)
+        for i, (c, n) in enumerate(joints):
+            cut = crack(db, qb, c, n, 0.075, 0.7, seed + 40 + i, wobble=0.3, length=(2.8, 3.0))
+            db = smax(db, -cut, 0.025)
+        d[band] = db
+        return d
+
+    def layer_fn(P):
+        lv = np.floor((np.maximum(warp(P, 0.5, 0.11, seed)[:, 2], 0.0) + 0.5) / 1.0).astype(np.int64)
+        return _hash(lv, lv * 0 + 3, lv * 0 + 5, seed)
+
+    return (-18.5, -9.0, -0.9), (18.5, 9.0, 8.2), 16.0, sdf, layer_fn
+
+
+def design_fissure(seed):
+    """A block of stacked lava flows split by a winding fissure to swim along
+    (3-6 m wide, open to the sky, a rock floor), the layers' lips stepping into
+    the gap, and two fallen blocks wedged across its top as natural bridges."""
+    lo, hi, size, base, layer_fn = design_layered(seed, 15.5, 7.8, 9.5, 1.05, taper=0.2, lips=0.1, joints=6,
+                                                  facets=11, profile=0.16, bites=12, cap=0.7, top_var=0.42)
+    path = [(-24.0, -1.6, 3.0), (-11.0, 0.9, 2.1), (-3.0, -0.4, 1.8), (5.0, 1.0, 2.0), (12.0, -0.3, 2.3),
+            (24.0, 0.8, 3.1)]
+    offs = np.random.default_rng(seed + 5).uniform(-0.25, 0.3, 16).astype(np.float32)
+    chocks = [((-2.6, -0.3, 7.6), (1.5, 3.2, 1.1)), ((9.0, 0.5, 8.3), (1.2, 3.0, 0.9))]
+
+    def sdf(P):
+        d = base(P)
+        p = warp(P, 0.45, 0.14, seed + 77)
+        z = p[:, 2]
+        st, fr = strata_scale(np.maximum(z, 0.0) + 0.3, 1.05, offs)
+        cut = _chain2d(p, path) - st
+        cut = smax(cut, -(P[:, 2] - 0.6), 0.4)       # the fissure floor
+        d = smax(d, -cut, 0.35)
+        for c, r in chocks:
+            d = smin(d, sd_ellipsoid(p, c, r), 0.45)
+        band = np.abs(d) < 0.5
+        qb = p[band]
+        d[band] = d[band] + 0.08 * layer_grooves(fr[band], z[band], qb, seed) + 0.05 * fbm(qb, 0.9, 4, seed + 31)
+        return d
+
+    return lo, hi, size, sdf, layer_fn
+
+
+def design_reef_ridge(seed, length=30.0, width=7.0, blocks=9):
+    """A low rocky reef: fractured lava blocks fused along a gently curving
+    line, deep crevices between them and a gap to swim under."""
+    rng = np.random.default_rng(seed)
+    parts = []
+    for i in range(blocks):
+        t = -0.5 + i / (blocks - 1)
+        x = t * length * 0.82 + rng.uniform(-0.6, 0.6)
+        y = math.sin(t * 2.6 + rng.uniform(-0.3, 0.3)) * width * 0.22
+        r = np.array([rng.uniform(2.0, 3.0), rng.uniform(1.8, 2.8), rng.uniform(1.5, 2.3)]) * (1.0 - 0.45 * abs(t))
+        c = np.array([x, y, r[2] * rng.uniform(0.35, 0.6)])
+        planes = []
+        for _ in range(7):
+            n = rand_dir(rng, -0.05, 0.9)
+            planes.append((n, float(n @ c) + ellipsoid_support(r, n) * rng.uniform(0.62, 0.8)))
+        parts.append((c, r, planes))
+    gx = float(parts[blocks // 2][0][0]) + 1.4
+    cracks_ = [(parts[i][0] + np.array([0, 0, parts[i][1][2] * 0.6]), unit([rng.normal(), rng.normal(), 0.2]))
+               for i in range(0, blocks, 2)]
+
+    def sdf(P):
+        p = warp(P, 0.25, 0.2, seed)
+        d = None
+        for c, r, planes in parts:
+            di = chisel(sd_ellipsoid(p, c, r), p, planes, 0.05)
+            d = di if d is None else smin(d, di, 0.35)
+        g, _ = sd_capsule(p, (gx, -7.0, 1.0), (gx + 0.6, 7.0, 1.1), 1.15)
+        d = smax(d, -g, 0.4)
+        d = np.maximum(d, -(P[:, 2] + 0.7))
+        band = np.abs(d) < 0.45
+        q, db = P[band], d[band]
+        db = db + 0.05 * fbm(q, 0.9, 4, seed + 3) + 0.02 * (np.abs(fbm(q, 3.0, 3, seed + 4)) - 0.2)
+        for i, (c, n) in enumerate(cracks_):
+            cut = crack(db, q, c, n, 0.06, 0.5, seed + 40 + i, wobble=0.2, length=1.8)
+            db = smax(db, -cut, 0.02)
+        d[band] = db
+        return d
+
+    return (-length * 0.5 - 3.5, -width * 0.5 - 3.5, -0.8), (length * 0.5 + 3.5, width * 0.5 + 3.5, 5.5), 4.0, sdf, None
+
+
+def design_pillow_mound(seed):
+    """Pillow lava: rounded lava lobes heaped where lava erupted under water,
+    draped down the mound, each with a cracked rind, dark gaps between them."""
+    rng = np.random.default_rng(seed)
+    lobes = []
+    for n, ring, z, size in ((7, 3.4, 0.9, 1.25), (6, 2.1, 2.1, 1.05), (3, 0.9, 3.1, 0.9)):
+        a0 = rng.uniform(0, TAU)
+        for k in range(n):
+            a = a0 + k * TAU / n + rng.uniform(-0.25, 0.25)
+            c = np.array([math.cos(a) * ring * rng.uniform(0.9, 1.1), math.sin(a) * ring * 0.85 * rng.uniform(0.9, 1.1),
+                          z + rng.uniform(-0.2, 0.2)])
+            out = unit([math.cos(a), math.sin(a), -0.55])
+            ln = size * rng.uniform(0.9, 1.6)
+            lobes.append((c - out * ln * 0.5, c + out * ln * 0.5, size * rng.uniform(0.75, 1.0)))
+    cracks_ = [(np.asarray(lb[1]), unit([rng.normal(), rng.normal(), rng.normal() * 0.5])) for lb in lobes[::2]]
+
+    def sdf(P):
+        p = warp(P, 0.15, 0.3, seed)
+        d = sd_ellipsoid(p, (0.0, 0.0, 0.6), (3.4, 2.9, 1.9))
+        for a, b, r in lobes:
+            di, _ = sd_capsule(p, a, b, r)
+            d = smin(d, di, 0.18)
+        d = np.maximum(d, -(P[:, 2] + 0.7))
+        band = np.abs(d) < 0.4
+        q, db = P[band], d[band]
+        db = db + 0.035 * fbm(q, 1.0, 4, seed + 3) + 0.015 * (np.abs(fbm(q, 4.0, 2, seed + 4)) - 0.2)
+        for i, (c, n) in enumerate(cracks_):
+            cut = crack(db, q, c, n, 0.05, 0.25, seed + 40 + i, wobble=0.15, length=0.9)
+            db = smax(db, -cut, 0.02)
+        d[band] = db
+        return d
+
+    return (-6.8, -6.2, -0.8), (6.8, 6.2, 5.4), 4.0, sdf, None
+
+
 ROCKS = {
     # id: (design, voxel size, low-poly triangles, texture size)
     "basalt_boulder_0": (lambda: design_boulder(5101, (1.45, 1.2, 1.0), facets=12), 0.03, 1500, 1024),
@@ -1113,6 +1300,18 @@ ROCKS = {
                                                      ((-6.8, 2.6, 0.9), (2.0, 1.6, 1.2), 0.4)]),
                     0.07, 8000, 2048),
     "rock_cave_0": (lambda: design_cave(9207), 0.07, 9000, 2048),
+    "lava_tube_0": (lambda: design_lava_tube(9311), 0.075, 12000, 2048),
+    "lava_fissure_0": (lambda: design_fissure(9413), 0.085, 14000, 2048),
+    "lava_wall_0": (lambda: design_layered(9521, 13.0, 3.4, 9.0, 0.95, taper=0.08, lips=0.16, joints=7, facets=8,
+                                           profile=0.12, bites=10, cap=0.6, top_var=0.35,
+                                           undercut=[((-7.0, -3.6, 1.4), (2.6, 2.4, 1.6), 0.5),
+                                                     ((1.5, -3.8, 1.0), (3.2, 2.6, 1.3), 0.5),
+                                                     ((8.5, -3.4, 2.2), (2.2, 2.2, 1.5), 0.5)],
+                                           shelves=[((-3.0, -3.6, 5.6), (3.5, 1.4, 0.45)),
+                                                    ((6.0, -3.5, 4.0), (2.8, 1.3, 0.4))]),
+                    0.065, 9000, 2048),
+    "lava_reef_0": (lambda: design_reef_ridge(9617), 0.055, 7000, 2048),
+    "pillow_mound_0": (lambda: design_pillow_mound(9719), 0.045, 5000, 1024),
     "rubble_0": (lambda: design_boulder(3101, (0.26, 0.2, 0.15), facets=9, cracks=0), 0.012, 140, 256),
     "rubble_1": (lambda: design_boulder(3203, (0.34, 0.18, 0.13), facets=9, cracks=0), 0.012, 140, 256),
     "rubble_2": (lambda: design_boulder(3307, (0.22, 0.21, 0.2), facets=10, cracks=0), 0.012, 140, 256),

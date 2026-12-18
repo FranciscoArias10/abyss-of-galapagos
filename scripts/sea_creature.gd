@@ -25,6 +25,7 @@ var _bank := 0.0
 var _turn := 0.0
 var _flippers: Array = []   # [node, side, front]
 var _cfg: Array
+var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks and the seabed (layer 1)
 
 
 func setup(k: String, home_pos: Vector3, seed_v: int, area := 60.0) -> void:
@@ -35,6 +36,8 @@ func setup(k: String, home_pos: Vector3, seed_v: int, area := 60.0) -> void:
 	_cfg = KINDS[kind]
 	position = home_pos
 	_phase = _rng.randf() * TAU
+	_ray.collision_mask = 1
+	_ray.hit_back_faces = false   # from inside a rock (spawned there) it can swim out
 
 
 func _ready() -> void:
@@ -115,6 +118,19 @@ func _process(delta: float) -> void:
 			away_slope = dir_n.cross(Vector3.UP)
 		desired = (away_slope.normalized() * 0.85 + Vector3(0.0, 0.28, 0.0)).normalized() * speed
 		_retarget = minf(_retarget, 0.5)
+	# ray sensors against the real collision: a rock face ahead turns the swim
+	# along it (cave and tunnel walls, roofs and overhangs, which the footprint
+	# columns can't tell), and below no step ever crosses a face
+	var space: PhysicsDirectSpaceState3D = null if far else get_world_3d().direct_space_state
+	var body_r := 0.6 + 0.25 * speed
+	if space:
+		_ray.from = global_position
+		_ray.to = global_position + dir_n * (3.0 + speed * 1.2)
+		var hit := space.intersect_ray(_ray)
+		if not hit.is_empty():
+			var hn: Vector3 = hit["normal"]
+			desired = (desired.slide(hn) + hn * speed * 0.6).normalized() * speed
+			_retarget = minf(_retarget, 1.0)
 	vel = vel.lerp(desired, 1.0 - exp(-float(_cfg[1]) * delta))
 	var p := global_position + vel * delta
 	var alt: Vector2 = _cfg[3]
@@ -152,6 +168,25 @@ func _process(delta: float) -> void:
 	if p.y > max_y:
 		p.y = maxf(min_y, max_y)
 		vel.y = minf(vel.y, 0.0)
+	if space:
+		var step := p - global_position
+		var sl := step.length()
+		if sl > 0.0001:
+			var sd := step / sl
+			_ray.from = global_position
+			_ray.to = p + sd * body_r
+			var sh := space.intersect_ray(_ray)
+			if not sh.is_empty():
+				var hn: Vector3 = sh["normal"]
+				p = global_position + sd * maxf(0.0, ((sh["position"] as Vector3) - global_position).dot(sd) - body_r)
+				vel = vel.slide(hn)
+				# the body's width off that face too, not only its nose: sliding
+				# along a wall at a glancing angle would creep up to it
+				_ray.from = p
+				_ray.to = p - hn * body_r
+				var bh := space.intersect_ray(_ray)
+				if not bh.is_empty():
+					p = (bh["position"] as Vector3) + hn * body_r
 	if not has_meta("freeze_speed"):   # test screenshots hold the pose
 		global_position = p
 	if far:

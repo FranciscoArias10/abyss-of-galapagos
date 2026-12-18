@@ -18,6 +18,18 @@ const LEDGES := ["lava_ledge_0", "lava_ledge_1", "lava_ledge_2"]
 const PINNACLES := ["lava_pinnacle_0", "lava_pinnacle_1"]
 const SLABS := ["lava_slab_0", "lava_slab_1"]
 const RUBBLE := ["rubble_0", "rubble_1", "rubble_2"]
+## The canal's volcanic formations (make_volcanic_rocks.py): [id, site, yaw in
+## degrees]. A lava tube and a fissure to swim through and a drop-off wall in
+## the deep channel, pillow lava, and two rocky reefs on the shallower ground;
+## each site is level enough along the formation's length.
+const FORMATIONS := [
+	["lava_tube_0", Vector2(-15.0, -60.0), 75.0],
+	["lava_wall_0", Vector2(-34.0, -14.0), -165.0],
+	["lava_fissure_0", Vector2(-52.0, -62.0), 30.0],
+	["pillow_mound_0", Vector2(-62.0, -26.0), 0.0],
+	["lava_reef_0", Vector2(-30.0, 8.0), 95.0],
+	["lava_reef_0", Vector2(16.0, 30.0), 20.0],
+]
 
 static var _info := {}
 static var _layouts := {}
@@ -247,10 +259,18 @@ static func _crowded(list: Array, p: Vector2, r: float) -> bool:
 	for e: Dictionary in list + landmarks():
 		if e["kind"] == "rubble":
 			continue
-		var c: Vector3 = (e["xf"] as Transform3D).origin
+		var xf: Transform3D = e["xf"]
+		var c := xf.origin
 		var rr: float = r + float(e["foot"]) * 0.8
 		if Vector2(c.x, c.z).distance_squared_to(p) < rr * rr:
 			return true
+		if e["kind"] == "landmark":
+			# the long formations: their whole footprint box, not just a circle
+			var lp := xf.affine_inverse() * Vector3(p.x, c.y, p.y)
+			var box: AABB = info(e["id"])["aabb"]
+			var g := r / float(e["s"])
+			if lp.x > box.position.x - g and lp.x < box.end.x + g and lp.z > box.position.z - g and lp.z < box.end.z + g:
+				return true
 	return false
 
 
@@ -275,11 +295,13 @@ static func _place(list: Array, id: String, p: Vector2, s: float, yaw: float, al
 	return e
 
 
-## Canal Bolívar landmarks: the sea arch (opening turned to the dive site) and
-## the cave with its tunnel and skylight, near the reef marker of the map.
+## Canal Bolívar landmarks: the sea arch (opening turned to the dive site),
+## the cave with its tunnel and skylight near the reef marker of the map, and
+## the volcanic formations (FORMATIONS).
 static func landmarks() -> Array:
 	if not _landmarks.is_empty():
 		return _landmarks
+	Terrain.load_data()
 	var a: Variant = Terrain.meta.get("arch")
 	var ap := Vector2(a[0], a[1]) if a is Array else Vector2(-22.0, -94.0)
 	var r: Variant = Terrain.meta.get("reef")
@@ -293,7 +315,87 @@ static func landmarks() -> Array:
 		var h := Terrain.height_at(p.x, p.y)
 		var s := clampf((-h - 2.5) / float(inf["height"]), 0.55, 1.0)
 		_place(_landmarks, id, p, s, spec[2], 0.0, "landmark")
+	for f: Array in FORMATIONS:
+		_seat(_landmarks, f[0], f[1], deg_to_rad(f[2]))
 	return _landmarks
+
+
+## p moved out of the bounds of every landmark (the arch, the cave and the
+## formations), grown by margin, through the nearest side (over the top is out
+## too): where fish schools may go, which keep out of tunnels and crevices too
+## narrow for them while the big swimmers find their way in.
+static func out_of_landmarks(p: Vector3, margin: float) -> Vector3:
+	for e: Dictionary in landmarks():
+		var xf: Transform3D = e["xf"]
+		var box: AABB = info(e["id"]).get("aabb", AABB())
+		if (xf * box.get_center()).distance_to(p) > box.size.length() * 0.5 * float(e["s"]) + margin:
+			continue
+		var g := box.grow(margin / float(e["s"]))
+		var lp := xf.affine_inverse() * p
+		if not g.has_point(lp):
+			continue
+		var outs := [lp.x - g.position.x, g.end.x - lp.x, g.end.y - lp.y, lp.z - g.position.z, g.end.z - lp.z]
+		var k := 0
+		for i in range(1, 5):
+			if outs[i] < outs[k]:
+				k = i
+		match k:
+			0: lp.x = g.position.x
+			1: lp.x = g.end.x
+			2: lp.y = g.end.y
+			3: lp.z = g.position.z
+			4: lp.z = g.end.z
+		p = xf * lp
+	return p
+
+
+## Whether the bounds of any landmark come within reach of p across the
+## ground: a fish school whose orbit reaches none skips out_of_landmarks.
+static func near_landmarks(p: Vector3, reach: float) -> bool:
+	for e: Dictionary in landmarks():
+		var xf: Transform3D = e["xf"]
+		var box: AABB = info(e["id"]).get("aabb", AABB())
+		var c := xf * box.get_center()
+		if Vector2(c.x - p.x, c.z - p.z).length() < box.size.length() * 0.5 * float(e["s"]) + reach:
+			return true
+	return false
+
+
+## Seats a formation full size on the ground under its whole footprint (a long
+## formation spans more ground than _place's ring round the centre): tilted
+## along most of the slope of the plane that best fits that ground (8 degrees
+## at most), so it stands about as tall at both ends, its base plane under the
+## lowest of that ground.
+static func _seat(list: Array, id: String, p: Vector2, yaw: float) -> void:
+	var inf := info(id)
+	if not inf.has("mesh"):
+		return
+	var box: AABB = inf["aabb"]
+	var flat := basis_up(Vector3.UP, yaw, 1.0)
+	var offs: Array[Vector2] = []
+	var gys := PackedFloat32Array()
+	var m := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)   # least squares: y = a + b dx + c dz
+	var r := Vector3.ZERO
+	for i in 7:
+		for j in 5:
+			var lp := Vector3(lerpf(box.position.x, box.end.x, i / 6.0), 0.0, lerpf(box.position.z, box.end.z, j / 4.0)) * 0.85
+			var wp := flat * lp
+			var g := ground_y(p.x + wp.x, p.y + wp.z)
+			offs.append(Vector2(wp.x, wp.z))
+			gys.append(g)
+			var row := Vector3(1.0, wp.x, wp.z)
+			m.x += row * row.x
+			m.y += row * row.y
+			m.z += row * row.z
+			r += row * g
+	var fit := m.inverse() * r
+	var n := Vector3(-fit.y, 1.0, -fit.z).normalized()
+	var up := Vector3.UP.slerp(n, minf(0.8, deg_to_rad(8.0) / maxf(n.angle_to(Vector3.UP), 0.001)))
+	var base := INF
+	for k in offs.size():
+		base = minf(base, gys[k] + (up.x * offs[k].x + up.z * offs[k].y) / up.y)
+	var xf := Transform3D(basis_up(up, yaw, 1.0), Vector3(p.x, base - 0.15, p.y))
+	list.append({"id": id, "xf": xf, "s": 1.0, "foot": float(inf["foot"]), "top": xf.origin.y + float(inf["height"]), "kind": "landmark"})
 
 
 # ------------------------------------------------------------- the ground

@@ -773,7 +773,8 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 	var s: float = e["s"]
 	var pi: int = e["probe"]
 	var area := float(inf["area"]) * s * s
-	var n := clampi(int(area * (0.5 if e["kind"] == "landmark" else 0.42)), 3, 220)
+	var big: bool = e["kind"] == "landmark"   # the arch, the cave and the long formations
+	var n := clampi(int(area * (0.5 if big else 0.42)), 3, 560 if big else 220)
 	# where a plant would not fit (its body in the rock, or another plant there)
 	# another spot is tried, up to two per plant wanted, until sixteen tries in a
 	# row fail (the rock is full)

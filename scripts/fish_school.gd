@@ -15,10 +15,21 @@ var _prev_center := Vector3.ZERO
 var _orbit := 1.0
 var last_min_floor_clear := 99.0
 var last_max_surf_margin := -99.0
+var _spread := Vector3(3, 1.2, 3)
+var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks and the seabed (layer 1)
+var _walls: Array[Plane] = []                     # the rock faces round the school (_sense)
+var _sense_t := 0.0
+var _by_landmark := false   # the orbit can reach a landmark (out_of_landmarks)
+static var _dirs: Array[Vector3] = []             # the axes and the edge diagonals of a cube
 
 
 func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), orbit := 1.0) -> void:
 	_orbit = orbit
+	_spread = spread
+	anchor_pos = Seabed.out_of_landmarks(anchor_pos, maxf(spread.x, spread.z) + 1.5)
+	# the orbit swings the target up to 23 m * orbit off the anchor (_process),
+	# and the rock columns can push it 3 m more
+	_by_landmark = Seabed.near_landmarks(anchor_pos, 23.0 * orbit + 3.0 + maxf(spread.x, spread.z) + 1.5)
 	var ag := Terrain.height_at(anchor_pos.x, anchor_pos.z)
 	anchor_pos.y = clampf(anchor_pos.y, ag + 1.4, minf(-1.2, maxf(ag + 1.4, -1.5)))
 	anchor = anchor_pos
@@ -39,6 +50,15 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 	multimesh = mm
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_t = rng.randf() * 100.0
+	_sense_t = rng.randf() * 0.3
+	_ray.collision_mask = 1
+	_ray.hit_back_faces = false
+	if _dirs.is_empty():
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for z in range(-1, 2):
+					if absi(x) + absi(y) + absi(z) in [1, 2]:
+						_dirs.append(Vector3(x, y, z).normalized())
 
 
 func _process(delta: float) -> void:
@@ -55,6 +75,9 @@ func _process(delta: float) -> void:
 	var c_surf := Water.wave_height(target_c.x, target_c.z) - 1.0
 	target_c.y = clampf(target_c.y, cg + 1.25, maxf(cg + 1.25, c_surf))
 	target_c = WorldDecor.push_out_of_rocks(target_c, 1.2)
+	# round the formations and over them, never into their tunnels and crevices
+	if _by_landmark:
+		target_c = Seabed.out_of_landmarks(target_c, maxf(_spread.x, _spread.z) + 1.5)
 	_center = _center.lerp(target_c, 1.0 - exp(-4.0 * delta))
 	_center = WorldDecor.push_out_of_rocks(_center, 0.9)
 	var pl: Player = Game.instance.player if Game.instance else null
@@ -67,6 +90,7 @@ func _process(delta: float) -> void:
 			visible = false
 			return
 		visible = true
+		_sense(delta, d < 70.0)
 		if d < 9.0:
 			scatter_target = 1.0
 			away = (_center - pl.global_position).normalized()
@@ -95,8 +119,47 @@ func _process(delta: float) -> void:
 			fg = Terrain.height_at(wp.x, wp.z)
 			fsurf = Water.wave_height(wp.x, wp.z) - 0.65
 		wp.y = clampf(wp.y, fg + 0.75, maxf(fg + 0.75, fsurf))
+		# never in the rock round the school: in front of every face _sense found
+		# (in a tunnel or a crevice the school closes up)
+		for w in _walls:
+			var dd := w.distance_to(wp)
+			if dd < 0.45:
+				wp += w.normal * (0.45 - dd)
 		last_min_floor_clear = minf(last_min_floor_clear, wp.y - fg)
 		last_max_surf_margin = maxf(last_max_surf_margin, wp.y - Water.wave_height(wp.x, wp.z))
 		var p := wp - global_position
 		var b := basis.rotated(Vector3.UP, sin(_t * 11.0 + ph) * 0.04)
 		multimesh.set_instance_transform(i, Transform3D(b, p))
+
+
+## Ray sensors against the real collision of the rocks: the centre never moves
+## through a rock face (it stops against it and slides on), and near the diver
+## every 0.3 s eighteen rays from it find the faces round the school, kept as
+## world planes (still true while the school moves on) that no fish may pass.
+func _sense(delta: float, near: bool) -> void:
+	var space := get_world_3d().direct_space_state
+	var step := _center - _prev_center
+	if step.length_squared() > 0.000001:
+		_ray.from = _prev_center
+		_ray.to = _center + step.normalized() * 0.9
+		var hit := space.intersect_ray(_ray)
+		if not hit.is_empty():
+			_center = (hit["position"] as Vector3) + (hit["normal"] as Vector3) * 0.9
+	# a face the centre got behind (round a corner) no longer bounds the school
+	for i in range(_walls.size() - 1, -1, -1):
+		if _walls[i].distance_to(_center) < 0.45:
+			_walls.remove_at(i)
+	_sense_t -= delta
+	if _sense_t > 0.0:
+		return
+	_sense_t = 0.3
+	_walls.clear()
+	if not near:
+		return
+	var reach := maxf(_spread.x, _spread.z) * (1.0 + 1.6 * _scatter) + 1.0 + 3.5 * _scatter
+	for dv in _dirs:
+		_ray.from = _center
+		_ray.to = _center + dv * reach
+		var h := space.intersect_ray(_ray)
+		if not h.is_empty():
+			_walls.append(Plane(h["normal"], h["position"]))
