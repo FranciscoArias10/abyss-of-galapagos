@@ -125,20 +125,19 @@ static func _static_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, basis: Basis,
 const FOOT := {
 	"rock_algae_turf": [0.8, 0.06, 0.92, 0.25], "caulerpa": [0.45, 0.02, 0.85, 0.25],
 	"sargassum": [0.12, 0.03, 0.3, 1.0], "eisenia": [0.18, 0.05, 0.2, 1.2],
-	"ribbon_algae": [0.16, 0.03, 0.3, 2.8],
 	"porites": [0.8, 0.06, 0.8, 0.7], "honeycomb_coral": [1.05, 0.1, 0.8, 0.6],
 	"pocillopora": [0.3, 0.05, 0.6, 0.55], "damicornis": [0.25, 0.04, 0.55, 0.45],
 	"pavona_plate": [0.12, 0.04, 0.0, 0.6],
-	"sponge": [0.5, 0.08, 0.5, 1.0], "sea_fan": [0.1, 0.05, 0.35, 1.3],
+	"sponge": [0.5, 0.08, 0.5, 1.0], "sea_fan": [0.1, 0.05, 0.35, 0.8], "black_coral": [0.12, 0.04, 0.25, 1.7],
 	"anemone": [0.34, 0.04, 0.85, 0.4],
 	"spondylus": [0.12, 0.02, 1.0, 0.16], "urchin_cluster": [0.45, 0.02, 0.85, 0.3],
 	"reef_mound": [1.1, 0.16, 0.75, 0.7], "sea_grass": [0.85, 0.05, 0.7, 0.8],
-	"cup_coral": [0.24, 0.015, 1.0, 0.12],
+	"tubastraea": [0.15, 0.012, 1.0, 0.12],
 }
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
 ## Mesh families whose bodies bend and interleave (algae, grass, sea palms): they
 ## may crowd each other, never a rigid coral, sponge or shell.
-const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "ribbon_algae", "sea_grass"]
+const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "sea_grass"]
 ## Shelf corals (laminar Pavona): upright, jutting out of steep rock faces along
 ## their model -Z. Their footing is measured along that outward axis: FOOT
 ## sink is how deep the root is set into the face, height how far they reach.
@@ -379,22 +378,14 @@ static func _chunk_meshes() -> Dictionary:
 		return _meshes
 	# Sculpted PBR reef coral, sponge, thorny oyster, urchin & swaying algae assets (tools/blender/make_reef.py)
 	for base_id in [
-		"porites", "pavona_plate", "pocillopora", "damicornis", "sponge", "sea_fan",
-		"sea_grass", "eisenia", "anemone", "honeycomb_coral", "spondylus",
-		"reef_mound", "urchin_cluster",
+		"porites", "pavona_plate", "pocillopora", "damicornis", "tubastraea", "sea_fan",
+		"black_coral", "sponge", "sea_grass", "eisenia", "anemone", "honeycomb_coral",
+		"spondylus", "reef_mound", "urchin_cluster",
 		"caulerpa", "sargassum", "rock_algae_turf"
 	]:
 		for v in 2:
 			var id := "%s_%d" % [base_id, v]
 			_meshes[id] = AssetFactory.reef_mesh(id)
-	# procedural: the deep glowing ribbon weed and cup-coral clusters (asset_factory.gd)
-	for v in 2:
-		var rid := "ribbon_algae_%d" % v
-		_meshes[rid] = AssetFactory.get_mesh(rid, func(): return AssetFactory.ribbon_algae_mesh(4100 + v * 17, 2.5 if v == 0 else 3.4, 16 if v == 0 else 11))
-		var cid := "cup_coral_%d" % v
-		_meshes[cid] = AssetFactory.get_mesh(cid, func(): return AssetFactory.cup_coral_mesh(5200 + v * 31, 13 if v == 0 else 21))
-		(_meshes[rid] as Mesh).resource_name = rid
-		(_meshes[cid] as Mesh).resource_name = cid
 	_meshes["deep_crystal"] = AssetFactory.get_mesh("deep_crystal", func(): return AssetFactory.crystal_cluster(700, AssetFactory.shared("deep_crystal"), 1.6))
 	(_meshes["deep_crystal"] as Mesh).resource_name = "deep_crystal"
 
@@ -427,9 +418,11 @@ static func _chunk_meshes() -> Dictionary:
 		# Chunky bumpy pitted orange-amber & plum barrel sponges (lowpoly_coral_pack inspiration!)
 		"sponge_ochre": AssetFactory.reef_material("sponge", Color(0.92, 0.52, 0.16), Color(0.84, 0.38, 0.16), 0.05, 0.0, 0.78, 0.08, 1.35, 1.2),
 		"sponge_plum": AssetFactory.reef_material("sponge", Color(0.62, 0.24, 0.42), Color(0.80, 0.44, 0.26), 0.05, 0.0, 0.78, 0.08, 1.35, 1.2),
-		# Reticulated gorgonian sea fans (Pacifigorgia): fiery red-orange & deep royal purple
-		"fan_red": AssetFactory.reef_material("gorgonian", Color(0.86, 0.20, 0.14), Color(0.94, 0.42, 0.14), 0.26, 0.35, 0.68, 0.45, 0.95, 1.5),
-		"fan_purple": AssetFactory.reef_material("gorgonian", Color(0.58, 0.20, 0.62), Color(0.76, 0.24, 0.42), 0.26, 0.35, 0.68, 0.45, 0.95, 1.5),
+		# Pacifigorgia sea fans: an alpha-cut lace of fine branches in the reds, purples and
+		# golden yellows of the Galápagos walls, swaying a little as one sheet
+		"fan_red": AssetFactory.reef_material("pacifigorgia", Color(0.88, 0.26, 0.17), Color(0.94, 0.38, 0.16), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4),
+		"fan_purple": AssetFactory.reef_material("pacifigorgia", Color(0.58, 0.26, 0.64), Color(0.72, 0.28, 0.48), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4),
+		"fan_yellow": AssetFactory.reef_material("pacifigorgia", Color(0.96, 0.74, 0.24), Color(0.96, 0.60, 0.20), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4),
 		# Galápagos black long-spined sea urchins (Diadema mexicanum)
 		"urchin_black": AssetFactory.reef_material("gorgonian", Color(0.10, 0.09, 0.13), Color(0.16, 0.11, 0.18), 0.04, 0.06, 0.48, 0.0, 0.7, 2.0, Color(0, 0, 0), 0.0, false, 0.35),
 		# Galápagos algae coloured by their own textures (tools/blender/make_reef.py):
@@ -443,16 +436,19 @@ static func _chunk_meshes() -> Dictionary:
 		"grass_gold": AssetFactory.reef_material("kelp", Color(0.88, 0.72, 0.24), Color(0.46, 0.68, 0.26), 0.45, 0.95, 0.40, 0.98, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.38),
 		# Eisenia galapagensis sea palms: corrugated golden-brown blades, translucent against the light
 		"eisenia": AssetFactory.reef_material("eisenia", Color(1.0, 0.96, 0.88), Color(0.88, 0.92, 0.80), 0.42, 0.7, 0.42, 0.7, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
-		# Shallow reef anemones / cup corals (Tubastraea): teal-coral flesh + vivid glowing golden heart
-		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.68, 0.66), Color(0.82, 0.38, 0.34), 0.24, 0.65, 0.38, 0.55, 0.85, 1.0, Color(1.0, 0.74, 0.12), 4.4, true, 0.42),
-		# Deep / vent bioluminescent anemones: dark indigo flesh + intense cyan-teal bioluminescence
-		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.18, 0.26, 0.42), Color(0.34, 0.20, 0.46), 0.24, 0.65, 0.36, 0.50, 0.85, 1.0, Color(0.12, 0.98, 0.90), 5.8, true, 0.48),
-		# Deep ribbon weed swaying its whole length, the tips glowing faintly cyan
-		"ribbon_glow": _flora_mat(Color(0.20, 0.30, 0.30), Color(0.26, 0.24, 0.36), 0.85, 0.5, 0.5, Color(0.25, 0.95, 0.85), 2.4, true),
-		# Orange sun corals on shaded walls and under overhangs (faint polyp glow keeps them
-		# vivid in blue water), and a bioluminescent deep variant
-		"cup_sun": _flora_mat(Color(1.0, 1.0, 1.0), Color(1.0, 0.92, 0.8), 0.0, 0.0, 0.35, Color(1.0, 0.58, 0.14), 0.55, true, 0.5),
-		"cup_glow": _flora_mat(Color(0.42, 0.46, 0.56), Color(0.5, 0.4, 0.6), 0.0, 0.0, 0.3, Color(0.2, 0.95, 1.0), 2.6, true, 0.5),
+		# Shallow reef anemones: teal-coral flesh, a soft warm glow in the oral disc and tentacle tips
+		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.68, 0.66), Color(0.82, 0.38, 0.34), 0.24, 0.65, 0.38, 0.55, 0.85, 1.0, Color(1.0, 0.74, 0.12), 1.4, true, 0.42),
+		# Deep and vent anemones: dark indigo flesh, a faint cyan bioluminescence
+		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.18, 0.26, 0.42), Color(0.34, 0.20, 0.46), 0.24, 0.65, 0.36, 0.50, 0.85, 1.0, Color(0.12, 0.98, 0.90), 2.4, true, 0.48),
+		# Tubastraea sun corals on shaded walls and under overhangs: orange tissue, the
+		# yellow-tipped tentacles faintly aglow (vertex alpha) so they stay vivid in blue
+		# water, a little more so deep down
+		"tubastraea_sun": AssetFactory.reef_material("coral_tubastraea", Color(1.0, 0.70, 0.32), Color(1.0, 0.62, 0.28), 0.0, 0.0, 0.5, 0.45, 1.0, 1.0, Color(1.0, 0.60, 0.16), 0.6, true, 0.4),
+		"tubastraea_deep": AssetFactory.reef_material("coral_tubastraea", Color(1.0, 0.66, 0.30), Color(0.98, 0.58, 0.26), 0.0, 0.0, 0.5, 0.45, 1.0, 1.0, Color(1.0, 0.62, 0.18), 1.3, true, 0.4),
+		# Antipathes galapagensis black coral: alpha-cut pinnate sprigs, olive-cream or golden,
+		# on a black-brown trunk (all in its atlas), shading as one bushy mass
+		"black_coral": _foliage(AssetFactory.reef_material("antipathes", Color(1.0, 0.98, 0.90), Color(0.92, 0.96, 0.84), 0.12, 0.0, 0.55, 0.45, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
+		"black_coral_gold": _foliage(AssetFactory.reef_material("antipathes", Color(1.0, 0.90, 0.68), Color(0.98, 0.86, 0.62), 0.12, 0.0, 0.55, 0.45, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
 	}
 	return _meshes
 
@@ -687,6 +683,22 @@ static func _branching_coral(rng: RandomNumberGenerator, v: int) -> Array:
 	return ["damicornis_%d|%s" % [v, "damicornis_cream" if rng.randf() < 0.55 else "damicornis_pink"], "damicornis", rng.randf_range(0.8, 1.3)]
 
 
+## Bucket key of a Pacifigorgia sea fan: red, purple or golden yellow.
+static func _sea_fan(rng: RandomNumberGenerator, v: int) -> String:
+	var r := rng.randf()
+	return "sea_fan_%d|%s" % [v, "fan_red" if r < 0.45 else ("fan_purple" if r < 0.75 else "fan_yellow")]
+
+
+## Bucket key of a Tubastraea sun coral clump, aglow a little more deep down.
+static func _tubastraea(rng: RandomNumberGenerator, v: int, depth: float) -> String:
+	return "tubastraea_%d|%s" % [v, "tubastraea_deep" if depth > 26.0 and rng.randf() < 0.5 else "tubastraea_sun"]
+
+
+## Bucket key of an Antipathes black coral, olive-cream or golden.
+static func _black_coral(rng: RandomNumberGenerator, v: int) -> String:
+	return "black_coral_%d|%s" % [v, "black_coral" if rng.randf() < 0.6 else "black_coral_gold"]
+
+
 ## Bucket key of a Porites lobata boulder in one of its colours.
 static func _porites(rng: RandomNumberGenerator, v: int) -> String:
 	return "porites_%d|%s" % [v, ["porites_tan", "porites_cream", "porites_mauve"][rng.randi() % 3]]
@@ -755,15 +767,17 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 				else:
 					_plant(add, "anemone_%d|anemone_sun" % v, "anemone", p, nrm, rng.randf_range(0.6, 1.0), yaw)
 			elif depth > 6.0:
-				_plant(add, "sea_fan_%d|%s" % [v, "fan_red" if rng.randf() < 0.55 else "fan_purple"], "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), yaw)
+				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), yaw)
 		elif nrm.y > -0.3:
 			# flanks: plate corals jutting out, fans, sponges, Caulerpa, sun corals in the shade
 			if shade or (depth > 12.0 and roll < 0.3):
-				_plant(add, "cup_coral_%d|%s" % [v, "cup_glow" if depth > 28.0 and rng.randf() < 0.45 else "cup_sun"], "cup_coral", p, nrm, rng.randf_range(0.8, 1.4), yaw)
+				_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.8, 1.4), yaw)
 			elif roll < 0.25:
 				_plant_shelf(add, "pavona_plate_%d|%s" % [v, "pavona_plate_brown" if rng.randf() < 0.6 else "pavona_plate_olive"], "pavona_plate", p, nrm, rng.randf_range(0.8, 1.3))
 			elif roll < 0.45 and depth > 4.0:
-				_plant(add, "sea_fan_%d|%s" % [v, "fan_red" if rng.randf() < 0.55 else "fan_purple"], "sea_fan", p, nrm, rng.randf_range(0.8, 1.6), yaw)
+				# spread along the face, leaning out of it
+				var wall_yaw := atan2(-nrm.x, -nrm.z) + rng.randf_range(-0.4, 0.4)
+				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.6), wall_yaw)
 			elif roll < 0.6:
 				_plant(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", p, nrm, rng.randf_range(0.55, 1.0), yaw)
 			elif roll < 0.8 and depth < 30.0:
@@ -773,20 +787,20 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 			elif roll < 0.95 and depth < 45.0:
 				_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 			else:
-				_plant(add, "cup_coral_%d|cup_sun" % v, "cup_coral", p, nrm, rng.randf_range(0.8, 1.3), yaw)
+				_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 		elif shade or nrm.y < -0.55:
 			# under lips and overhangs: sun corals and fans hanging from the ceiling
 			if roll < 0.64:
-				_plant(add, "cup_coral_%d|%s" % [v, "cup_glow" if depth > 24.0 and rng.randf() < 0.5 else "cup_sun"], "cup_coral", p, nrm, rng.randf_range(0.9, 1.5), yaw)
+				_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.9, 1.5), yaw)
 			elif roll < 0.8 and depth < 45.0:
 				_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.25), yaw)
 			elif depth > 5.0:
-				_plant(add, "sea_fan_%d|%s" % [v, "fan_red" if rng.randf() < 0.6 else "fan_purple"], "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
+				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
 	return true
 
 
 ## The seabed at the foot of a rock: corals, sponges, urchins and grass
-## in shallow water, fans and glowing anemones deeper.
+## in shallow water, sea fans, black coral and glowing anemones deeper.
 static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerator, add: Callable) -> bool:
 	var c: Vector3 = (e["xf"] as Transform3D).origin
 	var foot: float = e["foot"]
@@ -838,21 +852,21 @@ static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerat
 			else:
 				_plant_ground(add, "anemone_%d|anemone_sun" % v, "anemone", x, z, rng.randf_range(0.65, 1.1), yaw)
 		else:
-			if roll < 0.5:
-				_plant_ground(add, "sea_fan_%d|%s" % [v, "fan_red" if rng.randf() < 0.55 else "fan_purple"], "sea_fan", x, z, rng.randf_range(0.9, 1.8), yaw)
-			elif roll < 0.65:
+			if roll < 0.4:
+				_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.9, 1.8), yaw)
+			elif roll < 0.62:
+				_plant_ground(add, _black_coral(rng, v), "black_coral", x, z, rng.randf_range(0.7, 1.2), yaw)
+			elif roll < 0.8:
 				_plant_ground(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", x, z, rng.randf_range(0.8, 1.3), yaw)
-			elif roll < 0.82:
-				_plant_ground(add, "anemone_%d|anemone_deep" % v, "anemone", x, z, rng.randf_range(0.8, 1.6), yaw)
 			else:
-				_plant_ground(add, "ribbon_algae_%d|ribbon_glow" % v, "ribbon_algae", x, z, rng.randf_range(0.8, 1.3), yaw)
+				_plant_ground(add, "anemone_%d|anemone_deep" % v, "anemone", x, z, rng.randf_range(0.8, 1.6), yaw)
 	return true
 
 
 ## Populates the chunk's flora, every plant anchored on the exact surface it
 ## grows from (Seabed): life on and around the rocks, sunlit seagrass and algae
-## meadows, kelp groves whose canopy stays under the surface, and deep fans,
-## glowing anemones and crystals.
+## meadows, kelp groves whose canopy stays under the surface, and deep sea fans,
+## black coral, glowing anemones and crystals.
 static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumberGenerator, rp: Callable, rocks: Array) -> void:
 	var mats: Dictionary = m["mats"]
 	var buckets := {}
@@ -978,7 +992,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			else:
 				_plant_ground(add, "caulerpa_%d|caulerpa" % uv, "caulerpa", ux, uz, rng.randf_range(1.0, 1.5), rng.randf() * TAU)
 
-	# --- 4. deep gorgonian fans, bioluminescent anemones and ribbon weed, abyssal crystals
+	# --- 4. deep sea fans and black coral, bioluminescent anemones, abyssal crystals
 	for _i in _count(rng, 240):
 		if not await _slice(job):
 			return
@@ -987,10 +1001,10 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		if h > -16.0 or h < -95.0:
 			continue
 		var v := rng.randi() % 2
-		if rng.randf() < 0.7:
-			_plant_ground(add, "sea_fan_%d|%s" % [v, "fan_red" if rng.randf() < 0.55 else "fan_purple"], "sea_fan", p.x, p.y, rng.randf_range(0.9, 2.0), rng.randf() * TAU)
+		if rng.randf() < 0.62:
+			_plant_ground(add, _sea_fan(rng, v), "sea_fan", p.x, p.y, rng.randf_range(0.9, 2.0), rng.randf() * TAU)
 		else:
-			_plant_ground(add, "ribbon_algae_%d|ribbon_glow" % v, "ribbon_algae", p.x, p.y, rng.randf_range(0.8, 1.3), rng.randf() * TAU)
+			_plant_ground(add, _black_coral(rng, v), "black_coral", p.x, p.y, rng.randf_range(0.7, 1.3), rng.randf() * TAU)
 
 	for _i in _count(rng, 320):
 		if not await _slice(job):
@@ -1022,14 +1036,12 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		var parts := bkey.split("|")
 		var mesh_id := parts[0]
 		var mat_id := parts[1]
-		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("cup_coral")
+		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
 		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa")
 		var is_grass := mesh_id.begins_with("sea_grass") or is_algae_cutout
 		var is_low_coral := mesh_id.begins_with("honeycomb_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
 		var is_palm := mesh_id.begins_with("eisenia")
-		var vis := 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (70.0 if is_palm else (46.0 if mesh_id.begins_with("sargassum") else (52.0 if mesh_id.begins_with("ribbon") else 60.0))))))
-		if mat_id.ends_with("glow"):
-			vis = maxf(vis, 60.0)     # bioluminescence reads from far off in the dark
+		var vis := 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (70.0 if is_palm else (46.0 if mesh_id.begins_with("sargassum") else 60.0)))))
 		_emit_multimesh(chunk, m.get(mesh_id), mats.get(mat_id), buckets[bkey], vis, is_palm)
 
 

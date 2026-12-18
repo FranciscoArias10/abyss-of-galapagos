@@ -1,5 +1,6 @@
 # Generates realistic Galápagos / Subnautica-inspired reef flora: stony corals
-# (Porites lobata, Pocillopora elegans and damicornis, laminar Pavona), sponges,
+# (Porites lobata, Pocillopora elegans and damicornis, laminar Pavona), sun
+# corals (Tubastraea), Pacifigorgia sea fans, the black coral, sponges,
 # anemones, shells, seagrass and algae (rock turf, Caulerpa, Sargassum, the
 # Eisenia sea palm) with baked PBR textures.
 #
@@ -8,8 +9,9 @@
 #   (with names after --, only those models and their own texture sets)
 #
 # Outputs:
-#   assets/textures/reef/<kind>_{albedo,normal,rough_ao}.png   (512x512 PBR maps; RGBA atlases for the algae cards)
-#   assets/reef/<asset>.glb                                    (34 sculpted organic meshes, Y-up, tangents, UV, UV2, vertex colors)
+#   assets/textures/reef/<kind>_{albedo,normal,rough_ao}.png   (512x512 PBR maps; RGBA atlases for the algae, sea fan
+#                                                               (1024x1024) and black coral cards)
+#   assets/reef/<asset>.glb                                    (38 sculpted organic meshes, Y-up, tangents, UV, UV2, vertex colors)
 #
 # Vertex attribute conventions used by shaders/flora.gdshader:
 #   UV    = PBR texture coordinates
@@ -580,7 +582,7 @@ def generate_textures():
     rough_sp = 0.76 + 0.22 * (1.0 - pore_crev) - 0.12 * lumps
     save_pbr_set("sponge", alb_sp, h_sp, rough_sp, ao_sp, nrm_strength=11.0)
 
-    # 2. GORGONIAN (Pacifigorgia sea fan: granular polyp calyces along branches)
+    # 2. GORGONIAN (granular polyp calyces along a horny axis: the Diadema urchins' spines)
     f1g, _ = tile_worley(R, 36, seed=401)
     ng = tile_fbm(R, 10, 4, seed=409)
     polyp_dots = np.clip(1.0 - f1g * 1.65, 0.0, 1.0)
@@ -871,6 +873,255 @@ def generate_pocillopora_texture():
     save_pbr_set("coral_pocillopora", alb, h, rough, ao, nrm_strength=9.0)
 
 
+# ------------------------------------------------------------------------------
+# Skins of the sea fans, sun corals and black coral. The Pacifigorgia atlas
+# holds two fans drawn branch by branch (a broad one below, a tall one above)
+# and a solid strip for the stems; the black coral atlas three pinnate sprigs
+# and two stem strips.
+# ------------------------------------------------------------------------------
+FAN_RES = 1024
+FAN_SCALE = 0.46                               # atlas uv per fan unit: fan x -1 .. 1 spans u 0 .. 0.92
+FAN_ORIGINS = ((0.46, 0.012), (0.46, 0.512))   # the base of the broad and of the tall fan
+FAN_TOP = 0.07                                 # fan units up the trunk where it forks into the primaries
+FAN_SPAN = (1.2, 0.86)                         # half the angle the primaries of each fan spread over
+FAN_STEM = (0.94, 0.995)                       # solid strip: trunks and the round main branches
+
+
+def _fan_rim(kind, th):
+    """Distance from a fan's base to its rim along the heading th (radians
+    from straight up), in fan units: a gently lobed ellipse, broad (kind 0)
+    or tall (kind 1)."""
+    a, b = (0.96, 0.84) if kind == 0 else (0.64, 0.95)
+    r = 1.0 / math.sqrt((math.sin(th) / a) ** 2 + (math.cos(th) / b) ** 2)
+    return r * (1.0 + 0.035 * math.sin(5.0 * th + 1.3 + kind) + 0.02 * math.sin(9.0 * th - 0.4 * kind))
+
+
+def _fan_tree(kind):
+    """The branching of a Pacifigorgia fan in fan units (x across, y up, its
+    base at the origin): a few primaries spreading from the top of a short
+    trunk, each forking again and again; every branch owns a share of the rim
+    (an arc of headings seen from the trunk) and grows towards its middle,
+    halving the share at each fork, so the branches fill the fan evenly out
+    to the margin. Returns the segments (a, b, r0, r1, level), level 0 the
+    primaries."""
+    rng = np.random.default_rng(1901 + kind * 7)
+    span = FAN_SPAN[kind]
+    n_p = 3 if kind == 0 else 2
+    segs = []
+
+    def room(p, th):
+        dx, dy = math.sin(th), math.cos(th)
+        s = 0.0
+        while s < 2.0:
+            x, y = p[0] + dx * (s + 0.01), p[1] + dy * (s + 0.01)
+            if y < 0.0 or math.hypot(x, y) > _fan_rim(kind, math.atan2(x, y)):
+                break
+            s += 0.01
+        return s
+
+    def grow(p, lo, hi, r, level, left):
+        mid = (lo + hi) * 0.5 + rng.uniform(-0.08, 0.08) * (hi - lo)
+        reach = room((0.0, FAN_TOP), mid)
+        aim = (math.sin(mid) * reach, FAN_TOP + math.cos(mid) * reach)
+        dx, dy = aim[0] - p[0], aim[1] - p[1]
+        dist = math.hypot(dx, dy)
+        seg = max(0.012, dist - 0.015 if left == 0 else dist / (left + 1.15) * rng.uniform(0.85, 1.1))
+        q = (p[0] + dx / dist * seg, p[1] + dy / dist * seg)
+        segs.append((p, q, r, r * 0.86, level))
+        if left == 0:
+            return
+        split = (lo + hi) * 0.5 + rng.uniform(-0.06, 0.06) * (hi - lo)
+        grow(q, lo, split, r * 0.7, level + 1, left - 1)
+        grow(q, split, hi, r * 0.7, level + 1, left - 1)
+
+    for i in range(n_p):
+        grow((0.0, FAN_TOP), -span + 2.0 * span * i / n_p, -span + 2.0 * span * (i + 1) / n_p, 0.02, 0, 5)
+
+    # lateral branchlets into the room the forks leave open between sister
+    # branches: from the nearest branch to the open spot, then on out to the rim
+    a = np.array([s[0] for s in segs])
+    b = np.array([s[1] for s in segs])
+    for _ in range(1500):
+        x, y = rng.uniform(-1.0, 1.0), rng.uniform(0.1, 1.0)
+        th = math.atan2(x, y - FAN_TOP)
+        if abs(th) > span or math.hypot(x, y) > _fan_rim(kind, math.atan2(x, y)) - 0.03:
+            continue
+        ab = b - a
+        t = np.clip(((np.array([x, y]) - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-9), 0.0, 1.0)
+        near = a + ab * t[:, None]
+        dist = np.hypot(near[:, 0] - x, near[:, 1] - y)
+        j = int(np.argmin(dist))
+        if dist[j] < 0.032:
+            continue
+        r = min(0.0034, segs[j][2] * 0.6)
+        level = max(2, segs[j][4] + 1)
+        new = [(tuple(near[j]), (x, y), r, r * 0.92, level)]
+        reach = room((x, y), th) - 0.015
+        if reach > 0.02:
+            new.append(((x, y), (x + math.sin(th) * reach, y + math.cos(th) * reach), r * 0.92, r * 0.8, level))
+        segs.extend(new)
+        a = np.vstack([a, [s[0] for s in new]])
+        b = np.vstack([b, [s[1] for s in new]])
+    return segs
+
+
+def _fan_links(segs, rng, n):
+    """The cross-links that knit a fan's branches into a lace: at random
+    distances from the top of the trunk, a chord between two branches lying
+    side by side there, its ends slid a little along them so the meshes
+    come out irregular."""
+    keep = [s for s in segs if s[4] >= 1]
+    a = np.array([s[0] for s in keep])
+    d = np.array([s[1] for s in keep]) - a
+    e = a - np.array([0.0, FAN_TOP])
+    qa = (d * d).sum(1)
+    qb = 2.0 * (e * d).sum(1)
+    qc = (e * e).sum(1)
+    links = []
+    for _ in range(n):
+        rho = math.sqrt(rng.uniform(0.01, 1.0))      # evenly over the fan's area
+        disc = qb * qb - 4.0 * qa * (qc - rho * rho)
+        ok = disc >= 0.0
+        sq = np.sqrt(np.where(ok, disc, 0.0))
+        idx, ts = [], []
+        for t in ((-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa)):
+            m = np.nonzero(ok & (t >= 0.0) & (t <= 1.0))[0]
+            idx.append(m)
+            ts.append(t[m])
+        idx, ts = np.concatenate(idx), np.concatenate(ts)
+        if len(idx) < 2:
+            continue
+        p = a[idx] + d[idx] * ts[:, None]
+        order = np.argsort(np.arctan2(p[:, 0], p[:, 1] - FAN_TOP))
+        i = int(rng.integers(len(order) - 1))
+        ends = []
+        for j in (order[i], order[i + 1]):
+            seg_len = math.sqrt(qa[idx[j]])
+            t = min(1.0, max(0.0, ts[j] + rng.uniform(-0.018, 0.018) / seg_len))
+            ends.append(tuple(a[idx[j]] + d[idx[j]] * t))
+        gap = math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1])
+        if 0.006 < gap < 0.09:
+            links.append((ends[0], ends[1]))
+    return links
+
+
+def generate_pacifigorgia_texture():
+    """Pacifigorgia, the sea fans of the Galápagos walls: two fans drawn
+    branch by branch (_fan_tree), knitted into a lace by cross-links and
+    flecked with polyps, pale so that the material sets their colour; and a
+    solid strip for the trunks and the round main branches."""
+    cv = _AlgaeCanvas(FAN_RES)
+    rng = np.random.default_rng(1931)
+    for kind, (ox, oy) in enumerate(FAN_ORIGINS):
+        def uv(p):
+            return (ox + p[0] * FAN_SCALE, oy + p[1] * FAN_SCALE)
+
+        def t_of(p):
+            return 0.45 + 0.55 * min(1.0, math.hypot(p[0], p[1]))
+
+        segs = _fan_tree(kind)
+        r_link = 0.0024 * FAN_SCALE
+        for a, b in _fan_links(segs, rng, 2400 if kind == 0 else 1700):
+            cv.seg(uv(a), uv(b), r_link, r_link, (0.86, 0.82, 0.78), (0.86, 0.82, 0.78), t_of(a), t_of(b), z=0.2, relief=0.3)
+        cv.seg(uv((0.0, -0.03)), uv((0.0, FAN_TOP + 0.01)), 0.03 * FAN_SCALE, 0.026 * FAN_SCALE,
+               (0.72, 0.68, 0.64), (0.76, 0.72, 0.68), 0.3, 0.45, z=0.6, relief=0.5)
+        for a, b, r0, r1, level in segs:
+            c = 0.8 + 0.025 * level
+            cv.seg(uv(a), uv(b), r0 * FAN_SCALE, r1 * FAN_SCALE, (c, c * 0.95, c * 0.9), (c, c * 0.95, c * 0.9),
+                   t_of(a), t_of(b), z=0.5 - 0.04 * level, relief=0.45)
+    # polyps: pale flecks all over the lace
+    fleck = tile_fbm(cv.R, 160, 1, seed=1933)
+    on = cv.a > 0.3
+    cv.rgb = np.where(on[..., None], cv.rgb * (0.86 + 0.3 * fleck[..., None]), cv.rgb)
+    cv.h = np.where(on, cv.h + 0.12 * fleck, cv.h)
+    cv.fill(FAN_STEM, (0.78, 0.74, 0.7))
+    cv.save("pacifigorgia", [(0.0, 0.0, 0.93, 0.5), (0.0, 0.5, 0.93, 1.0), (0.93, 0.0, 1.0, 1.0)],
+            rough=0.55, nrm=3.0, seed=1937)
+
+
+def generate_tubastraea_texture():
+    """Skin of the sun corals (Tubastraea): fine costae running along the
+    corallite walls under a film of tissue, mottled and flecked with the warts
+    of stinging cells; tileable, pale enough for the material and the vertex
+    colours to set the hue."""
+    R = TEX_RES
+    y, x = np.mgrid[0:R, 0:R]
+    u = x / float(R)
+    n1 = tile_fbm(R, 6, 4, seed=2101)
+    n2 = tile_fbm(R, 48, 2, seed=2102)
+    f1, _e = tile_worley(R, 40, seed=2103)
+    wart = np.clip(1.0 - f1 / 0.32, 0.0, 1.0) ** 1.5
+    rib = (0.5 + 0.5 * np.cos((u * 16.0 + (n1 - 0.5) * 0.6) * math.tau)) ** 1.6
+    h = 0.42 * rib + 0.3 * wart + 0.14 * n2 + 0.1 * n1
+    alb = (np.array([0.96, 0.9, 0.84])[None, None, :] * (0.8 + 0.2 * rib[..., None]) * (0.9 + 0.16 * n1[..., None])
+           * (1.0 + 0.1 * wart[..., None]))
+    rough = 0.5 + 0.22 * (1.0 - rib)
+    ao = 0.7 + 0.3 * rib
+    save_pbr_set("coral_tubastraea", np.clip(alb, 0.0, 1.0), h, rough, ao, nrm_strength=4.0)
+
+
+ANTIPATHES_CELLS = ((0.0, 0.3), (0.3, 0.6), (0.6, 0.9))   # dense, forking and young pinnate sprigs
+ANTIPATHES_DARK = (0.905, 0.948)                           # the bare black-brown skeleton
+ANTIPATHES_PALE = (0.955, 0.995)                           # a branch under its film of living tissue
+
+
+def generate_antipathes_texture():
+    """Sprigs of the Galápagos black coral (Antipathes galapagensis): a thin
+    dark axis set on both sides with fine pinnules, all of it furred with
+    pale olive-cream polyps; three kinds (dense, forking, young) and two
+    solid strips, the bared skeleton and a branch under its tissue."""
+    cv = _AlgaeCanvas()
+    rng = np.random.default_rng(2201)
+    axis_c, tissue, polyp = (0.3, 0.23, 0.16), (0.76, 0.72, 0.54), (0.95, 0.91, 0.72)
+
+    def pinnule(p, ang, length, f, forks):
+        e = (p[0] + math.sin(ang) * length, p[1] + math.cos(ang) * length)
+        cv.seg(p, e, 0.0048, 0.0032, _mix3(axis_c, tissue, 0.6), tissue, f, min(1.0, f + 0.1), z=0.25, relief=0.3)
+        n_b = max(2, int(length / 0.008))
+        for k in range(1, n_b + 1):
+            t = k / (n_b + 0.5)
+            q = (p[0] + (e[0] - p[0]) * t, p[1] + (e[1] - p[1]) * t)
+            side = 1.0 if k % 2 else -1.0
+            off = (math.cos(ang) * 0.0045 * side, -math.sin(ang) * 0.0045 * side)
+            r = 0.006 * (1.0 - 0.3 * t) * rng.uniform(0.85, 1.15)
+            cv.ball((q[0] + off[0], q[1] + off[1]), r, _mix3(polyp, (1.0, 1.0, 0.85), rng.uniform(0.0, 0.4)),
+                    _mix3(tissue, axis_c, 0.25), f, z=0.4, shine=0.12)
+        if forks:
+            for t in (0.4, 0.7):
+                q = (p[0] + (e[0] - p[0]) * t, p[1] + (e[1] - p[1]) * t)
+                pinnule(q, ang + math.copysign(rng.uniform(0.45, 0.65), rng.uniform(-1.0, 1.0)), length * 0.45, f, False)
+
+    for ci, (u0, u1) in enumerate(ANTIPATHES_CELLS):
+        xc = (u0 + u1) * 0.5
+        half = (u1 - u0) * 0.45
+        ph = rng.uniform(0.0, math.tau)
+
+        def axis_x(v):
+            return xc + 0.01 * (math.sin(math.pi * v * 1.4 + ph) - math.sin(ph))
+
+        steps = 26
+        for k in range(steps):
+            va, vb = 0.01 + 0.97 * k / steps, 0.01 + 0.97 * (k + 1) / steps
+            cv.seg((axis_x(va), va), (axis_x(vb), vb), 0.006 - 0.0024 * k / steps, 0.006 - 0.0024 * (k + 1) / steps,
+                   _mix3(axis_c, tissue, 0.3 * k / steps), _mix3(axis_c, tissue, 0.3 * (k + 1) / steps),
+                   k / steps, (k + 1) / steps, z=0.3)
+        n_p = (46, 24, 22)[ci]
+        reach = (1.0, 0.85, 0.75)[ci]
+        side = 1.0
+        for i in range(n_p):
+            f = (i + 0.5) / n_p
+            v = 0.05 + 0.9 * f
+            env = math.sin(math.pi * min(1.0, 0.12 + f * 0.95)) ** 0.6   # short at both ends of the sprig
+            ang = side * math.radians(rng.uniform(48.0, 62.0))
+            length = half / math.sin(abs(ang)) * reach * (0.3 + 0.7 * env) * rng.uniform(0.85, 1.0)
+            pinnule((axis_x(v), v), ang, length, f, ci == 1 and f < 0.75)
+            side = -side
+    cv.fill(ANTIPATHES_DARK, (0.2, 0.15, 0.11))
+    cv.fill(ANTIPATHES_PALE, (0.66, 0.62, 0.46))
+    cv.save("antipathes", [(u0, 0.0, u1, 1.0) for (u0, u1) in ANTIPATHES_CELLS] + [(0.9, 0.0, 1.0, 1.0)],
+            rough=0.6, nrm=3.0, seed=2203)
+
+
 # ==============================================================================
 # PART 2: SCULPTED 3D REEF MESH BUILDERS (Blender bmesh -> GLB)
 # ==============================================================================
@@ -895,7 +1146,7 @@ def make_mesh_object(name):
     return ob, me, bm, uv1, uv2, col
 
 
-def finish_and_export(ob, me, bm, filename, normals=None):
+def finish_and_export(ob, me, bm, filename, normals=None, normals_from=0):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     bm.to_mesh(me)
     bm.free()
@@ -903,12 +1154,15 @@ def finish_and_export(ob, me, bm, filename, normals=None):
     me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
     me.update()
     if normals is not None:
-        # custom corner normals, normals(position, face normal) -> Vector
-        # (a dome over crossed turf cards, so the clump shades as one mass)
+        # custom corner normals, normals(position, face normal) -> Vector, for
+        # the faces from normals_from on (a dome over crossed turf cards, so
+        # the clump shades as one mass); the others keep their smooth normals
+        smooth = [cn.vector.copy() for cn in me.corner_normals] if normals_from else None
         corner = [None] * len(me.loops)
         for poly in me.polygons:
             for li in poly.loop_indices:
-                corner[li] = normals(me.vertices[me.loops[li].vertex_index].co, poly.normal)
+                corner[li] = (normals(me.vertices[me.loops[li].vertex_index].co, poly.normal)
+                              if poly.index >= normals_from else smooth[li])
         me.normals_split_custom_set(corner)
         me.update()
     # basic placeholder material so glTF keeps mesh attributes cleanly
@@ -1087,64 +1341,87 @@ def build_sponge_cluster(variant):
 
 
 # ------------------------------------------------------------------------------
-# 2. GORGONIAN SEA FAN (Pacifigorgia — lush reticulated 3D fan!)
+# 2. GALÁPAGOS SEA FANS: Pacifigorgia, lace fans on gently cupped cards
 # ------------------------------------------------------------------------------
+def _fan_covers(kind, x, y):
+    """Whether the point (x, y) of a fan (fan units) can carry its lace:
+    above the base, inside the rim and within the spread of the branches."""
+    if y < 0.0 or math.hypot(x, y) > _fan_rim(kind, math.atan2(x, y)) + 0.03:
+        return False
+    return abs(math.atan2(x, y - FAN_TOP)) <= FAN_SPAN[kind] + 0.15
+
+
+def add_sea_fan(bm, uv1, uv2, col, kind, frame, s, cup, wave, ph, shade, top_z, stems):
+    """One fan of the Pacifigorgia atlas on a card cupped and waved a little
+    out of its plane: its base at frame's origin, s metres per fan unit along
+    xa (across) and za (up), bent along ya. With stems, its first two orders
+    of branches get round stems over the card, following its curve. Flex and
+    growth rise with height alike for card and stems, so they sway as one."""
+    origin, xa, ya, za = frame
+    ox, oy = FAN_ORIGINS[kind]
+
+    def pos(x, y):
+        bend = cup * x * x + wave * y * y * math.sin(2.6 * x + ph)
+        return origin + xa * (x * s) + za * (y * s) + ya * (bend * s)
+
+    def sway(p):
+        h = min(1.0, max(0.0, p.z / top_z))
+        return (0.55 * h ** 1.2, h)
+
+    nx, ny = 12, 8
+    xs = [-1.0 + 2.0 * i / nx for i in range(nx + 1)]
+    ys = [-0.02 + 1.06 * j / ny for j in range(ny + 1)]
+    verts = {}
+
+    def corner(i, j):
+        p = pos(xs[i], ys[j])
+        if (i, j) not in verts:
+            verts[(i, j)] = bm.verts.new(p)
+        sh = shade * (0.74 + 0.26 * min(1.0, max(0.0, ys[j])))
+        return (verts[(i, j)], (ox + xs[i] * FAN_SCALE, oy + ys[j] * FAN_SCALE), sway(p), (sh, sh * 0.98, sh * 0.96, 0.0))
+
+    for i in range(nx):
+        for j in range(ny):
+            if any(_fan_covers(kind, xs[i] + (xs[i + 1] - xs[i]) * a, ys[j] + (ys[j + 1] - ys[j]) * b)
+                   for a in (0.0, 0.5, 1.0) for b in (0.0, 0.5, 1.0)):
+                _face(bm, uv1, uv2, col, [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)])
+    if not stems:
+        return
+    for a, b, r0, r1, level in _fan_tree(kind):
+        if level > 1:
+            continue
+        pts = [pos(*a), pos((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5), pos(*b)]
+        c = shade * (0.82 + 0.08 * level)
+        add_stem(bm, uv1, uv2, col, pts, [r0 * s, (r0 + r1) * 0.5 * s, r1 * s * 0.6], 4 if level == 0 else 3,
+                 [(c, c * 0.97, c * 0.94, 0.0)] * 3, [sway(p)[0] for p in pts], [sway(p)[1] for p in pts], FAN_STEM)
+
+
 def build_sea_fan(variant):
+    """Pacifigorgia, the sea fans of the Galápagos walls and rocky reefs: a
+    short trunk on a small encrusting holdfast carrying two lace fans that
+    open at an angle, a large one and a smaller one leaning out (variant 0 a
+    broad main fan with a tall side fan, variant 1 the other way round)."""
     rng = np.random.default_rng(5000 + variant * 71)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"sea_fan_{variant}")
-    # encrusting holdfast + stout lower stem
-    add_tube_chain(
-        bm, uv1, uv2, col,
-        [Vector((0, 0, -0.08)), Vector((0, 0, 0.06)), Vector((0.02, 0.01, 0.22))],
-        [0.10, 0.055, 0.042], 7,
-        [(0.40, 0.36, 0.34, 0.0), (0.62, 0.58, 0.55, 0.0), (0.76, 0.72, 0.70, 0.0)],
-        [(0.0, 0.0), (0.05, 0.05), (0.12, 0.14)], u_scale=2.5
-    )
-
-    def branch(p0, ang, length, rad, depth, h_n):
-        # gentle 3D cup curve so the fan catches light from every angle
-        cup = 0.14 * math.sin(ang * 1.4)
-        d = Vector((math.sin(ang), cup, math.cos(ang))).normalized()
-        mid = p0 + d * (length * 0.5) + Vector((rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02), 0.0))
-        p1 = p0 + d * length
-        h1 = min(1.0, h_n + 0.18)
-        r1 = rad * 0.74
-        c0 = (0.68 + 0.30 * h_n, 0.64 + 0.32 * h_n, 0.62 + 0.32 * h_n, 0.0)
-        c1 = (0.72 + 0.28 * h1, 0.68 + 0.30 * h1, 0.66 + 0.30 * h1, 0.0)
-        cm = tuple((c0[i] + c1[i]) * 0.5 for i in range(4))
-        add_tube_chain(
-            bm, uv1, uv2, col,
-            [p0, mid, p1], [rad, (rad + r1) * 0.5, r1],
-            5 if depth >= 3 else 4,
-            [c0, cm, c1],
-            [(0.15 + 0.75 * h_n, h_n), (0.15 + 0.75 * ((h_n + h1) * 0.5), (h_n + h1) * 0.5), (0.15 + 0.75 * h1, h1)],
-            u_scale=3.0,
-            cap_tip=(depth == 0),
-        )
-        if depth <= 0:
-            return
-        # delicate cross-webbing / polyp lace twigs between forks (gives lush sea-fan silhouette)
-        if depth <= 2:
-            for side in (-1.0, 1.0):
-                tw_dir = Vector((math.sin(ang + side * 0.85), cup * 0.6, math.cos(ang + side * 0.85))).normalized()
-                tw_end = mid + tw_dir * (length * rng.uniform(0.32, 0.52))
-                add_tube_chain(
-                    bm, uv1, uv2, col,
-                    [mid, tw_end], [r1 * 0.78, r1 * 0.35], 3,
-                    [cm, c1],
-                    [(0.15 + 0.75 * h_n, h_n), (0.15 + 0.75 * h1, h1)],
-                    u_scale=4.0,
-                )
-        n_split = 2 if (depth < 4 and rng.random() < 0.72) else 3
-        for i in range(n_split):
-            spread = ((i / max(n_split - 1, 1)) - 0.5) * rng.uniform(0.75, 1.05)
-            na = max(-1.35, min(1.35, ang + spread + rng.uniform(-0.14, 0.14)))
-            branch(p1, na, length * rng.uniform(0.74, 0.88), r1, depth - 1, h1)
-
-    for i in range(3):
-        a0 = (i - 1) * 0.52 + rng.uniform(-0.15, 0.15)
-        branch(Vector((0.02, 0.01, 0.21)), a0, rng.uniform(0.28, 0.35), 0.036, 4, 0.12)
-
+    main, side = (0, 1) if variant == 0 else (1, 0)
+    s_main, s_side = (0.56, 0.34) if variant == 0 else (0.7, 0.4)
+    base_z = 0.03
+    top_z = base_z + s_main
+    k = s_main / 0.56
+    z_up = Vector((0.0, 0.0, 1.0))
+    root = Vector((0.0, 0.0, base_z))
+    stem_c = (0.7, 0.67, 0.64, 0.0)
+    add_stem(bm, uv1, uv2, col, [Vector((0.0, 0.0, -0.05)), Vector((0.0, 0.0, -0.01)), root, root + z_up * (FAN_TOP * s_main + 0.01)],
+             [0.04 * k, 0.026 * k, 0.019 * k, 0.016 * k], 6, [stem_c] * 4, [0.0] * 4, [0.0, 0.0, 0.02, 0.05], FAN_STEM)
+    yaw = rng.uniform(0.7, 1.0) * (1.0 if variant == 0 else -1.0)
+    for kind, s, ang, lean, cup, shade, stems in ((main, s_main, 0.0, 0.0, 0.1, 1.0, True),
+                                                  (side, s_side, yaw, 0.22, -0.08, 0.9, False)):
+        xa = Vector((math.cos(ang), math.sin(ang), 0.0))
+        n0 = Vector((-math.sin(ang), math.cos(ang), 0.0))
+        za = z_up * math.cos(lean) + n0 * math.sin(lean)
+        ya = n0 * math.cos(lean) - z_up * math.sin(lean)
+        add_sea_fan(bm, uv1, uv2, col, kind, (root, xa, ya, za), s, cup, rng.uniform(0.03, 0.06), rng.uniform(0.0, math.tau),
+                    shade, top_z, stems)
     finish_and_export(ob, me, bm, f"sea_fan_{variant}.glb")
 
 
@@ -1200,7 +1477,7 @@ def build_sea_grass(variant):
 
 
 # ------------------------------------------------------------------------------
-# 4. REEF ANEMONE & CUP CORAL ROSETTE (fleshy fluted body + glowing core + crown!)
+# 4. REEF ANEMONE (fleshy fluted column, softly glowing oral disc and tentacle crown)
 # ------------------------------------------------------------------------------
 def build_anemone(variant):
     rng = np.random.default_rng(8000 + variant * 47)
@@ -2102,8 +2379,8 @@ def add_ring_grid(bm, uv1, uv2, col, rings):
     return vr
 
 
-def _tri(bm, uv1, uv2, col, pts):
-    """A triangle of (vert, uv, uv2, rgba) corners."""
+def _face(bm, uv1, uv2, col, pts):
+    """A triangle or quad of (vert, uv, uv2, rgba) corners."""
     try:
         f = bm.faces.new([p[0] for p in pts])
     except ValueError:
@@ -2134,17 +2411,17 @@ def add_dome(bm, uv1, uv2, col, surf, theta_max, n_rings, n_equator, uv_per_rad)
         na, nb = len(a), len(b)
         if na == 1:
             for j in range(nb):
-                _tri(bm, uv1, uv2, col, [a[0][1:], b[j][1:], b[(j + 1) % nb][1:]])
+                _face(bm, uv1, uv2, col, [a[0][1:], b[j][1:], b[(j + 1) % nb][1:]])
             continue
         def ang(ring, i):
             return ring[i % len(ring)][0] + math.tau * (i // len(ring))
         i = j = 0
         while i < na or j < nb:
             if j >= nb or (i < na and ang(a, i + 1) <= ang(b, j + 1)):
-                _tri(bm, uv1, uv2, col, [a[i % na][1:], b[j % nb][1:], a[(i + 1) % na][1:]])
+                _face(bm, uv1, uv2, col, [a[i % na][1:], b[j % nb][1:], a[(i + 1) % na][1:]])
                 i += 1
             else:
-                _tri(bm, uv1, uv2, col, [a[i % na][1:], b[j % nb][1:], b[(j + 1) % nb][1:]])
+                _face(bm, uv1, uv2, col, [a[i % na][1:], b[j % nb][1:], b[(j + 1) % nb][1:]])
                 j += 1
 
 
@@ -2196,7 +2473,7 @@ def add_coral_tube(bm, uv1, uv2, col, pts, radii, sides, cols, grow, v0, v_per_m
         apex = (bm.verts.new(pts[-1] + tan * tip), (0.5, v + tip * v_per_m), (0.0, grow[-1]), cols[-1])
         last = rings[-1]
         for s in range(sides):
-            _tri(bm, uv1, uv2, col, [(vr[-1][s],) + last[s][1:], (vr[-1][(s + 1) % sides],) + last[s + 1][1:], apex])
+            _face(bm, uv1, uv2, col, [(vr[-1][s],) + last[s][1:], (vr[-1][(s + 1) % sides],) + last[s + 1][1:], apex])
     return v
 
 
@@ -2318,7 +2595,7 @@ def _pocillopora(bm, uv1, uv2, col, rng, prm):
     hv = add_ring_grid(bm, uv1, uv2, col, rings)
     top = (bm.verts.new(Vector((0.0, 0.0, 0.1))), (0.5, 0.42), (0.0, 0.0), (0.62, 0.6, 0.58, 0.0))
     for s in range(10):
-        _tri(bm, uv1, uv2, col, [(hv[-1][s],) + rings[-1][s][1:], (hv[-1][(s + 1) % 10],) + rings[-1][s + 1][1:], top])
+        _face(bm, uv1, uv2, col, [(hv[-1][s],) + rings[-1][s][1:], (hv[-1][(s + 1) % 10],) + rings[-1][s + 1][1:], top])
     n0 = prm["primaries"]
     a0 = rng.uniform(0.0, math.tau)
     s0, s1 = math.sin(prm["elev"][0]), math.sin(prm["elev"][1])
@@ -2462,6 +2739,202 @@ def build_pavona_plate(variant):
     finish_and_export(ob, me, bm, f"pavona_plate_{variant}.glb")
 
 
+# ------------------------------------------------------------------------------
+# 11. GALÁPAGOS SUN CORALS AND BLACK CORAL: Tubastraea and Antipathes
+# ------------------------------------------------------------------------------
+def build_tubastraea(variant):
+    """Tubastraea, the orange sun corals of the Galápagos walls, overhangs and
+    cave roofs (T. coccinea, and T. tagusensis, first described from Tagus
+    Cove): a clump of tubular corallites on a shared encrusting base, the
+    central ones tallest and upright, the outer ones leaning out; most polyps
+    open, a crown of stubby tentacles round the oral disc with pale tips
+    (vertex alpha: their faint glow), a few drawn back into their cups."""
+    rng = np.random.default_rng(19000 + variant * 61)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"tubastraea_{variant}")
+    R = 0.07 if variant == 0 else 0.098
+    n_c = 15 if variant == 0 else 21
+    h0 = 0.02
+    z_up = Vector((0.0, 0.0, 1.0))
+    ph = rng.uniform(0.0, math.tau)
+
+    def wob(phi):
+        return 1.0 + 0.08 * math.sin(3.0 * phi + ph) + 0.05 * math.sin(5.0 * phi - ph)
+
+    def base(th, phi):
+        rr = R * math.sin(th) * wob(phi)
+        sh = 0.6 + 0.22 * max(0.0, math.cos(th))
+        return (Vector((rr * math.cos(phi), rr * math.sin(phi), h0 * math.cos(th) - 0.008)), (0.0, 0.0),
+                (sh, sh * 0.9, sh * 0.85, 0.0))
+
+    def surf_z(x, y):
+        q = (x * x + y * y) / (R * wob(math.atan2(y, x))) ** 2
+        return h0 * math.sqrt(max(0.0, 1.0 - q)) - 0.008
+
+    add_dome(bm, uv1, uv2, col, base, 1.62, 4, 22 if variant == 0 else 28, 4.0)
+    spots = []
+    for _ in range(4000):
+        if len(spots) >= n_c:
+            break
+        a = rng.uniform(0.0, math.tau)
+        d = R * 0.92 * math.sqrt(rng.uniform())
+        rc = rng.uniform(0.009, 0.014)
+        p = (d * math.cos(a), d * math.sin(a))
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) > (rc + qr) * 1.05 for q, qr in spots):
+            spots.append((p, rc))
+    n_s = 5
+    for (px, py), rc in spots:
+        dn = math.hypot(px, py) / R
+        out = Vector((px, py, 0.0)).normalized() if dn > 1e-3 else Vector((1.0, 0.0, 0.0))
+        axis = (z_up + out * (0.9 * dn ** 1.3) + Vector((rng.uniform(-0.15, 0.15), rng.uniform(-0.15, 0.15), 0.0))).normalized()
+        hgt = rng.uniform(0.022, 0.045) * (1.25 - 0.6 * dn)
+        b0 = Vector((px, py, surf_z(px, py) - 0.004))
+        top = b0 + axis * hgt
+        fa = _frame(axis)
+        rot = rng.uniform(0.0, math.tau)
+        grow = min(1.0, top.z / 0.1)
+        open_ = rng.uniform() < 0.72
+
+        def ring(centre, r, v, rgba):
+            pts = [(centre + (fa[0] * math.cos(rot + math.tau * j / n_s) + fa[1] * math.sin(rot + math.tau * j / n_s)) * r,
+                    (j / n_s, v), (0.0, grow), rgba) for j in range(n_s)]
+            pts.append((None, (1.0, v), (0.0, grow), rgba))
+            return pts
+
+        v_top = hgt * 18.0
+        rings = [ring(b0, rc * 0.92, 0.0, (0.6, 0.38, 0.3, 0.0)), ring(top, rc * 1.06, v_top, (0.82, 0.56, 0.42, 0.0))]
+        if open_:
+            # the oral disc, domed a little round a sunken mouth
+            rings.append(ring(top + axis * (rc * 0.14), rc * 0.9, v_top + 0.12, (0.96, 0.76, 0.54, 0.3)))
+            rings.append(ring(top + axis * (rc * 0.22), rc * 0.42, v_top + 0.24, (1.0, 0.84, 0.6, 0.4)))
+            centre, c_col = top + axis * (rc * 0.12), (0.84, 0.56, 0.36, 0.2)
+        else:
+            # drawn back: the cup's lip and its shadowed hollow
+            rings.append(ring(top - axis * (rc * 0.06), rc * 0.78, v_top + 0.12, (0.8, 0.52, 0.38, 0.1)))
+            rings.append(ring(top - axis * (rc * 0.34), rc * 0.42, v_top + 0.24, (0.42, 0.26, 0.2, 0.0)))
+            centre, c_col = top - axis * (rc * 0.46), (0.3, 0.18, 0.14, 0.0)
+        vr = add_ring_grid(bm, uv1, uv2, col, rings)
+        mid = (bm.verts.new(centre), (0.5, v_top + 0.34), (0.0, grow), c_col)
+        last = rings[-1]
+        for j in range(n_s):
+            _face(bm, uv1, uv2, col, [(vr[-1][j],) + last[j][1:], (vr[-1][(j + 1) % n_s],) + last[j + 1][1:], mid])
+        if not open_:
+            continue
+        # a crown of stubby tentacles round the disc, leaning out, pale at the tips
+        for t in range(10):
+            a = rot + math.tau * (t + 0.5) / 10 + rng.uniform(-0.12, 0.12)
+            radial = fa[0] * math.cos(a) + fa[1] * math.sin(a)
+            bp = top + axis * (rc * 0.16) + radial * (rc * 0.78)
+            beta = rng.uniform(0.55, 1.0)
+            dt = (axis * math.cos(beta) + radial * math.sin(beta)).normalized()
+            tb = _frame(dt)
+            bv = [bm.verts.new(bp + (tb[0] * math.cos(math.tau * q / 3) + tb[1] * math.sin(math.tau * q / 3)) * (rc * 0.34))
+                  for q in range(3)]
+            av = bm.verts.new(bp + dt * (rc * rng.uniform(0.9, 1.3)))
+            cb, ct = (0.98, 0.82, 0.6, 0.3), (1.0, 0.97, 0.78, 0.85)
+            for q in range(3):
+                _face(bm, uv1, uv2, col, [(bv[q], (q / 3.0, 0.0), (0.0, grow), cb), (bv[(q + 1) % 3], ((q + 1) / 3.0, 0.0), (0.0, grow), cb),
+                                          (av, ((q + 0.5) / 3.0, 0.3), (0.0, grow), ct)])
+    finish_and_export(ob, me, bm, f"tubastraea_{variant}.glb")
+
+
+def build_black_coral(variant):
+    """Antipathes galapagensis, the black coral of the Galápagos, from about
+    20 m down on the walls and the bottom below them: a bushy tree on a small
+    holdfast, its dark horny trunk forking into wiry branches that end in
+    pinnate sprigs furred with pale olive-cream polyps (alive the colony is
+    pale; only the bared skeleton is black). Variant 1 taller and narrower,
+    forking once more."""
+    rng = np.random.default_rng(20000 + variant * 67)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"black_coral_{variant}")
+    H = 1.25 if variant == 0 else 1.6
+    k = H / 1.25
+    c = Vector((0.0, 0.0, 0.58 * H))
+    R, ez = (0.46 * H, 0.95) if variant == 0 else (0.38 * H, 1.2)
+    top_z = c.z + R * ez
+    z_up = Vector((0.0, 0.0, 1.0))
+    sprigs = []
+
+    def sway(p):
+        h = min(1.0, max(0.0, p.z / top_z))
+        return 0.45 * h ** 1.3, h
+
+    def stem(pts, radii):
+        r = radii[0]
+        sides = 6 if r > 0.022 else (5 if r > 0.014 else (4 if r > 0.008 else 3))
+        sh = [0.75 + 0.25 * sway(p)[1] for p in pts]
+        add_stem(bm, uv1, uv2, col, pts, radii, sides, [(s, s, s, 0.0) for s in sh], [sway(p)[0] for p in pts],
+                 [sway(p)[1] for p in pts], ANTIPATHES_DARK if r > 0.011 else ANTIPATHES_PALE)
+
+    def branch(p, d, depth, r):
+        room = _ellipsoid_exit(p, d, c, R, ez)
+        seg = max(0.07 * k, room / (depth + 1.15) * rng.uniform(0.85, 1.1))
+        q = p + d * seg
+        r1 = r * 0.7
+        if depth >= 2:
+            wob = Vector((rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0))) * (seg * 0.06)
+            stem([p, p.lerp(q, 0.5) + wob, q], [r, (r + r1) * 0.5, r1])
+        else:
+            stem([p, q], [r, r1])
+        radial = q - c
+        radial = Vector((radial.x, radial.y, radial.z / ez))
+        radial = radial.normalized() if radial.length > 1e-3 else d
+        if depth <= 1:
+            # pinnate sprigs along the twig's outer part, the last carrying on from its tip
+            n_s = (3 - variant if depth == 1 else (7 if variant == 0 else 4))
+            for j in range(n_s):
+                sprigs.append((p.lerp(q, 0.3 + 0.7 * (j + 1) / n_s), d, radial, depth == 0 and j == n_s - 1))
+            if depth == 0:
+                return
+        n_ch = 3 if rng.uniform() < 0.3 else 2
+        fr = _frame(d)
+        a0 = rng.uniform(0.0, math.tau)
+        for kk in range(n_ch):
+            a = a0 + math.tau * kk / n_ch
+            perp = fr[0] * math.cos(a) + fr[1] * math.sin(a)
+            sp = rng.uniform(0.35, 0.6)
+            branch(q, (d * math.cos(sp) + perp * math.sin(sp) + radial * 0.3 + z_up * 0.12).normalized(), depth - 1, r1 * 0.9)
+
+    # the trunk, leaning and wandering a little, flared at the holdfast
+    lean = Vector((rng.uniform(-0.06, 0.06), rng.uniform(-0.06, 0.06), 0.0))
+    t_top = 0.22 * H
+    trunk = [Vector((0.0, 0.0, -0.04)), Vector((0.0, 0.0, 0.03))]
+    for z in (0.15 * H, t_top):
+        trunk.append(Vector((0.0, 0.0, z)) + lean * (z / t_top) + Vector((rng.uniform(-0.02, 0.02), rng.uniform(-0.02, 0.02), 0.0)))
+    stem(trunk, [x * k for x in (0.055, 0.032, 0.027, 0.023)])
+    a0 = rng.uniform(0.0, math.tau)
+    for i in range(4):
+        az = a0 + i * math.tau / 4 + rng.uniform(-0.3, 0.3)
+        el = rng.uniform(0.85, 1.2)
+        d = Vector((math.cos(az) * math.cos(el), math.sin(az) * math.cos(el), math.sin(el)))
+        branch(trunk[-1], d, 2 if variant == 0 else 3, 0.02 * k)
+
+    # the sprigs, crosswise to the bush's surface so they show their pinnate face
+    n_stem_faces = len(bm.faces)
+    for p, d, radial, tip in sprigs:
+        if tip:
+            cd = d
+        else:
+            perp = radial - d * radial.dot(d)
+            perp = perp.normalized() if perp.length > 1e-3 else _frame(d)[0]
+            tw = rng.uniform(-1.2, 1.2)
+            perp = (perp * math.cos(tw) + d.cross(perp) * math.sin(tw)).normalized()
+            ang = math.radians(rng.uniform(30.0, 60.0))
+            cd = (d * math.cos(ang) + perp * math.sin(ang)).normalized()
+        sd = cd.cross(radial)
+        sd = sd.normalized() if sd.length > 1e-3 else _frame(cd)[0]
+        roll = rng.uniform(-0.7, 0.7)
+        sd = (sd * math.cos(roll) + cd.cross(sd) * math.sin(roll)).normalized()
+        ls = rng.uniform(0.22, 0.34) * k
+        cu0, cu1 = ANTIPATHES_CELLS[int(rng.choice([0, 0, 0, 1, 1, 2]))]
+        cpts = _path(p, cd, (cd + z_up * 0.25).normalized(), ls, 2)
+        b = rng.uniform(0.85, 1.05)
+        f0 = sway(p)[0]
+        add_card(bm, uv1, uv2, col, cpts, sd, ls * 0.5 * (cu1 - cu0 - 0.01) / 0.98, (cu0 + 0.005, 0.01, cu1 - 0.005, 0.99),
+                 ((0.72 * b, 0.7 * b, 0.64 * b, 0.0), (b, b, b, 0.0)), flex=(f0, min(1.0, f0 + 0.2)),
+                 grow=[sway(q)[1] for q in cpts])
+    finish_and_export(ob, me, bm, f"black_coral_{variant}.glb", normals=_bush_normals(c.z), normals_from=n_stem_faces)
+
+
 # ==============================================================================
 # MAIN
 # ==============================================================================
@@ -2470,8 +2943,8 @@ def build_pavona_plate(variant):
 BUILDERS = [
     ("porites", build_porites, 2), ("pavona_plate", build_pavona_plate, 2),
     ("pocillopora", build_pocillopora, 2), ("damicornis", build_damicornis, 2),
-    ("sponge", build_sponge_cluster, 2),
-    ("sea_fan", build_sea_fan, 2), ("sea_grass", build_sea_grass, 2),
+    ("tubastraea", build_tubastraea, 2), ("sea_fan", build_sea_fan, 2), ("black_coral", build_black_coral, 2),
+    ("sponge", build_sponge_cluster, 2), ("sea_grass", build_sea_grass, 2),
     ("eisenia", build_eisenia, 2), ("anemone", build_anemone, 2),
     ("honeycomb_coral", build_honeycomb_coral, 2), ("spondylus", build_spondylus, 2),
     ("reef_mound", build_reef_mound, 2), ("urchin_cluster", build_urchin_cluster, 2), ("caulerpa", build_caulerpa, 2),
@@ -2484,7 +2957,9 @@ OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "pearl_oyster": generat
                 "ulva": generate_ulva_texture, "rock_algae_turf": generate_turf_texture,
                 "caulerpa": generate_caulerpa_texture, "sargassum": generate_sargassum_texture,
                 "eisenia": generate_eisenia_texture, "porites": generate_porites_texture,
-                "pocillopora": generate_pocillopora_texture, "pavona_plate": generate_pavona_plate_texture}
+                "pocillopora": generate_pocillopora_texture, "pavona_plate": generate_pavona_plate_texture,
+                "sea_fan": generate_pacifigorgia_texture, "tubastraea": generate_tubastraea_texture,
+                "black_coral": generate_antipathes_texture}
 
 if __name__ == "__main__":
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

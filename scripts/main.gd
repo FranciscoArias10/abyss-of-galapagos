@@ -795,9 +795,9 @@ func _apply_test_args() -> void:
 ## with triangle counts.
 const _GALLERY_MAT := {
 	"eisenia": "eisenia", "rock_algae_turf_0": "algae_turf_green", "rock_algae_turf_1": "algae_turf_olive",
-	"ribbon_algae": "ribbon_glow", "caulerpa": "caulerpa", "sargassum": "sargassum", "pocillopora_0": "pocillopora_tan",
+	"black_coral": "black_coral", "caulerpa": "caulerpa", "sargassum": "sargassum", "pocillopora_0": "pocillopora_tan",
 	"pocillopora_1": "pocillopora_rose", "porites_0": "porites_tan", "porites_1": "porites_cream", "anemone": "anemone_sun",
-	"sea_fan": "fan_red", "cup_coral": "cup_sun", "pavona_plate_0": "pavona_plate_brown", "pavona_plate_1": "pavona_plate_olive",
+	"sea_fan": "fan_red", "tubastraea": "tubastraea_sun", "pavona_plate_0": "pavona_plate_brown", "pavona_plate_1": "pavona_plate_olive",
 	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "damicornis_0": "damicornis_cream",
 	"damicornis_1": "damicornis_pink", "sea_grass": "grass_emerald", "reef_mound_0": "pavona_ochre",
 	"reef_mound_1": "pavona_olive", "honeycomb_coral_0": "honeycomb_red",

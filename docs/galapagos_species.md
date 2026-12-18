@@ -178,11 +178,11 @@ Fuentes principales:
 | | Estrella de mar chocolate / panámica | *Nidorellia armata*, *Pentaceraster cumingi* | fondo rocoso |
 | | Estrella corona de espinas | *Acanthaster planci* | sobre coral |
 | | Babosas de mar / nudibranquios | *Tambja*, *Flabellina*, *Hypselodoris* spp. | colores vivos |
-| ✅ | Gorgonias / abanicos y arbustos de mar | *Pacifigorgia*, *Muricea*, *Leptogorgia*, *Paragorgia* spp. | abanicos 3D en paredes y rocas (`sea_fan`) |
-| | Corales negros | *Antipathes galapagensis* | ramas verdes/negras en paredes profundas |
+| ✅ | Gorgonias / abanicos y arbustos de mar | *Pacifigorgia*, *Muricea*, *Leptogorgia*, *Paragorgia* spp. | abanicos de encaje *Pacifigorgia* rojos, morados o amarillos, dos por colonia, en cimas, paredes (paralelos a la cara) y fondos profundos (`sea_fan`) |
+| ✅ | Corales negros | *Antipathes galapagensis* | arbustos tupidos desde unos 16-20 m: tronco negro-pardo y ramitas pinnadas cubiertas de pólipos crema u oliva (vivo es claro; solo el esqueleto es negro), al pie de las rocas y en el fondo profundo (`black_coral`) |
 | ✅ | Corales pétreos: *Porites*, *Pocillopora*, *Pavona* | *Porites lobata*, *Pocillopora elegans*, *P. damicornis*, *Pavona clavus*, *P. varians* | bloques lobulados de *Porites* (tostados, crema o malva, con mordiscos de pez loro y gusanos árbol de Navidad; `porites`), cabezas de ramas gruesas con verrugas y puntas aplanadas de *P. elegans* (`pocillopora`) y arbustos finos crema o rosa de *P. damicornis* (`damicornis`) en cimas y al pie de las rocas, repisas laminares de *Pavona* que salen en pisos de las paredes (`pavona_plate`) y montículos de *Pavona clavus* (`reef_mound`); corales panal con cráteres 3D (`honeycomb_coral`) |
-| ✅ | Coral copa naranja | *Tubastraea coccinea* | rosetas con centro cálido dorado en arrecifes someros (`anemone_sun`) |
-| ✅ | Anémonas (ficción: brillo bioluminiscente) | *Antiparactis*, *Bunodactis* spp. | |
+| ✅ | Coral sol / coral copa naranja | *Tubastraea coccinea*, *T. tagusensis* (descrito de Caleta Tagus) | cojines de corallitos tubulares naranjas con coronas de tentáculos amarillos, en paredes sombreadas, bajo cornisas y en techos de cuevas (`tubastraea`) |
+| ✅ | Anémonas (ficción: brillo suave en el disco y las puntas, cian en lo profundo) | *Antiparactis*, *Bunodactis* spp. | |
 | ✅ | Esponjas tubulares / barril | varias | racimos porosos grumosos en grietas de roca (`sponge`) |
 | ✅ | Ostra espinosa | *Spondylus limbatus* | cementada a paredes y bajo cornisas: valva inferior fija a la roca, la superior con costillas y espinas planas, labios del manto naranjas con filas de ojillos; roja o morada y cubierta de costras (`spondylus`) |
 | ✅ | Ostra perlera del Pacífico (recurso comestible) | *Pinctada mazatlanica* | concha plana y redonda con alas junto a la bisagra, oscura y escamosa por fuera, de nácar por dentro; se ve abierta (`pearl_oyster`) |
