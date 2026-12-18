@@ -1360,8 +1360,10 @@ def add_tube_chain(bm, uv1, uv2, col, pts, radii, sides, cols, uv2s, u_scale=1.0
 def build_sponge_cluster(variant):
     rng = np.random.default_rng(4000 + variant * 83)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"sponge_{variant}")
+    # 1,500 triangles at most: the holdfast and every tube kept to few rings
+    # and sides (the sponge texture's normal map carries the fine relief)
     # gnarled crimson-tinted encrusting holdfast pad uniting all tubes
-    n_hb = 20
+    n_hb = 16
     hb_rings = []
     for k, (rr, zz, sh) in enumerate([(0.52, -0.10, 0.28), (0.48, 0.04, 0.44), (0.36, 0.12, 0.54), (0.08, 0.14, 0.56)]):
         ring = []
@@ -1383,8 +1385,8 @@ def build_sponge_cluster(variant):
         r_base = rng.uniform(0.17, 0.24) if ti == 0 else (rng.uniform(0.13, 0.19) if ti < 3 else rng.uniform(0.09, 0.14))
         lean = Vector((math.cos(ang), math.sin(ang), 0.0)) * rng.uniform(0.06, 0.22)
         ph = rng.uniform(0, 10.0)
-        n_seg = 18
-        n_rings = 12
+        n_seg = 12
+        n_rings = 7 if ti < 3 else 5   # the short side tubes need fewer
         shade_t = rng.uniform(0.86, 1.0)
         rings = []
         for k in range(n_rings + 1):
@@ -1564,8 +1566,9 @@ def build_sea_grass(variant):
 def build_anemone(variant):
     rng = np.random.default_rng(8000 + variant * 47)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"anemone_{variant}")
+    # 1,500 triangles at most: four-sided tentacles (thin, smooth-shaded)
     # fluted fleshy basal column opening into a warm glowing oral disc
-    n_seg = 22
+    n_seg = 20
     ph = rng.uniform(0, 10.0)
     prof = [
         (0.36, -0.06, 0.34, 0.0),    # buried holdfast
@@ -1617,7 +1620,7 @@ def build_anemone(variant):
                 sh = 0.68 + 0.32 * t
                 cols.append((sh, sh * 0.96, sh * 0.95, tip_glow))
                 uv2s.append((0.15 + 0.85 * (t ** 1.3), t))
-            add_tube_chain(bm, uv1, uv2, col, pts, rads, 5, cols, uv2s, u_scale=2.0, cap_tip=True)
+            add_tube_chain(bm, uv1, uv2, col, pts, rads, 4, cols, uv2s, u_scale=2.0, cap_tip=True)
 
     finish_and_export(ob, me, bm, f"anemone_{variant}.glb")
 
@@ -1977,12 +1980,13 @@ def build_reef_mound(variant):
 
     for di, (center, rad, h_max) in enumerate(domes):
         ph = rng.uniform(0, 10.0)
-        n_lat = 16
-        n_lon = 28
+        # 1,500 triangles at most for four domes: few rings, bunched where the
+        # profile turns (the crown, the flared rim, the lip)
+        n_lon = 22
+        lats = [0.0, 0.16, 0.32, 0.47, 0.6, 0.7, 0.78, 0.89, 1.0]
         rings = []
         # Profile goes from crown down bumpy sloping sides, flaring into an undulating skirt lip + shaded underside!
-        for il in range(n_lat + 1):
-            t = il / float(n_lat)   # 0 = crown, 0.78 = wide flanged rim, 1.0 = tucked dark underside
+        for t in lats:   # 0 = crown, 0.78 = wide flanged rim, 1.0 = tucked dark underside
             ring = []
             for jl in range(n_lon):
                 phi = (jl / float(n_lon)) * math.tau
@@ -1990,7 +1994,6 @@ def build_reef_mound(variant):
                 knobs = (
                     0.10 * math.sin(phi * 5.0 + t * 9.0 + ph) * math.sin(t * math.pi)
                     + 0.07 * math.cos(phi * 8.0 - t * 6.0 + ph * 1.4)
-                    + 0.05 * math.sin(phi * 11.0 + ph)
                 )
                 lobe = 1.0 + 0.14 * math.sin(phi * 3.0 + ph) * min(1.0, t * 1.5)
                 if t <= 0.78:

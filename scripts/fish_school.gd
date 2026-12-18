@@ -2,6 +2,9 @@ class_name FishSchool
 extends MultiMeshInstance3D
 ## Ambient school of passive "lantern-scale" fish. Cheap: one MultiMesh,
 ## transforms updated each frame. The school scatters away from the player.
+## Out of sight (past 120 m) only its centre moves on, four times a second;
+## in sight its fish ask for the waves only near the surface, for the rock
+## footprints only with rock round the school, for the habitat only near it.
 
 var anchor := Vector3.ZERO
 var count := 25
@@ -13,13 +16,13 @@ var _scatter := 0.0
 var _center := Vector3.ZERO
 var _prev_center := Vector3.ZERO
 var _orbit := 1.0
-var last_min_floor_clear := 99.0
-var last_max_surf_margin := -99.0
 var _spread := Vector3(3, 1.2, 3)
 var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks and the seabed (layer 1)
 var _walls: Array[Plane] = []                     # the rock faces round the school (_sense)
 var _sense_t := 0.0
 var _by_landmark := false   # the orbit can reach a landmark (out_of_landmarks)
+var _reach := 0.0           # the farthest fish from the centre, at rest
+var _idle_t := 0.0          # time since an unseen school last moved
 static var _dirs: Array[Vector3] = []             # the axes and the edge diagonals of a cube
 
 
@@ -43,6 +46,7 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 	for i in n:
 		offsets.append(Vector3(rng.randf_range(-spread.x, spread.x), rng.randf_range(-spread.y, spread.y), rng.randf_range(-spread.z, spread.z)))
 		phases.append(rng.randf() * TAU)
+		_reach = maxf(_reach, offsets[i].length())
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -63,33 +67,23 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 
 func _process(delta: float) -> void:
 	_t += delta * 0.25
-	_prev_center = _center
-	var target_c := anchor + Vector3(sin(_t) * 18.0 * _orbit, sin(_t * 1.7) * 2.0, sin(_t * 0.8 + 1.0) * 14.0 * _orbit)
-	# Keep the school strictly over swimmable water (never orbit through sandbanks or islands!)
-	var cg := Terrain.height_at(target_c.x, target_c.z)
-	if cg > -2.5:
-		# Smoothly pull the orbit radius inward toward the safe deep-water anchor
-		var k := clampf((cg + 2.5) / 2.2, 0.25, 0.92)
-		target_c = target_c.lerp(anchor, k)
-		cg = Terrain.height_at(target_c.x, target_c.z)
-	var c_surf := Water.wave_height(target_c.x, target_c.z) - 1.0
-	target_c.y = clampf(target_c.y, cg + 1.25, maxf(cg + 1.25, c_surf))
-	target_c = WorldDecor.push_out_of_rocks(target_c, 1.2)
-	# round the formations and over them, never into their tunnels and crevices
-	if _by_landmark:
-		target_c = Seabed.out_of_landmarks(target_c, maxf(_spread.x, _spread.z) + 1.5)
-	_center = _center.lerp(target_c, 1.0 - exp(-4.0 * delta))
-	_center = WorldDecor.push_out_of_rocks(_center, 0.9)
 	var pl: Player = Game.instance.player if Game.instance else null
+	var d := pl.global_position.distance_to(_center) if pl else 0.0
+	if d > 120.0:
+		# out of sight: the centre keeps to its orbit, four times a second
+		visible = false
+		_idle_t += delta
+		if _idle_t >= 0.25:
+			_steer(_idle_t)
+			_idle_t = 0.0
+		return
+	_steer(delta + _idle_t)
+	_idle_t = 0.0
+	visible = true
 	var base: Base = Game.instance.base if Game.instance else null
 	var scatter_target := 0.0
 	var away := Vector3.ZERO
 	if pl:
-		var d := pl.global_position.distance_to(_center)
-		if d > 120.0:
-			visible = false
-			return
-		visible = true
 		_sense(delta, d < 70.0)
 		if d < 9.0:
 			scatter_target = 1.0
@@ -100,36 +94,67 @@ func _process(delta: float) -> void:
 	if _scatter > 0.1:
 		fwd = fwd.lerp(away, _scatter).normalized()
 	var basis := Basis.looking_at(fwd if absf(fwd.y) < 0.98 else Vector3.FORWARD, Vector3.UP)
-	last_min_floor_clear = 99.0
-	last_max_surf_margin = -99.0
+	# what this frame's fish can meet, round the centre as far as they reach
+	var reach := _reach * (1.0 + _scatter * 1.6) + 0.5 + _scatter * 3.5
+	var rocks := WorldDecor.near_obstacles(_center, reach + 1.0)
+	var at_base := base != null and base.nearest_module_distance(_center) < reach + 12.0
+	var low := Water.lowest_surface() - 0.7
 	for i in count:
 		var ph := phases[i]
 		var o := offsets[i] * (1.0 + _scatter * 1.6)
 		var wob := Vector3(sin(_t * 9.0 + ph) * 0.3, sin(_t * 7.0 + ph) * 0.2, cos(_t * 8.0 + ph) * 0.3)
 		var wp := _center + o + wob + away * _scatter * 3.5
 		# Hard per-fish solid rock, habitat, seafloor & water-surface containment!
-		wp = WorldDecor.push_out_of_rocks(wp, 0.65)
-		if base and base.is_point_inside(wp):
-			wp = wp.lerp(_center, 0.85)
-		var fg := Terrain.height_at(wp.x, wp.z)
-		var fsurf := Water.wave_height(wp.x, wp.z) - 0.65
-		if fg > fsurf - 0.85:
-			wp = wp.lerp(_center, 0.78)
+		if rocks:
 			wp = WorldDecor.push_out_of_rocks(wp, 0.65)
-			fg = Terrain.height_at(wp.x, wp.z)
-			fsurf = Water.wave_height(wp.x, wp.z) - 0.65
-		wp.y = clampf(wp.y, fg + 0.75, maxf(fg + 0.75, fsurf))
+		if at_base and base.is_point_inside(wp):
+			wp = wp.lerp(_center, 0.85)
+		var fg := Terrain.height_fast(wp.x, wp.z)
+		if maxf(wp.y, fg + 0.85) > low:
+			# near the surface, or over ground too shallow for the school: the waves
+			var fsurf := Water.wave_height(wp.x, wp.z) - 0.65
+			if fg > fsurf - 0.85:
+				wp = wp.lerp(_center, 0.78)
+				if rocks:
+					wp = WorldDecor.push_out_of_rocks(wp, 0.65)
+				fg = Terrain.height_fast(wp.x, wp.z)
+				fsurf = Water.wave_height(wp.x, wp.z) - 0.65
+			wp.y = clampf(wp.y, fg + 0.75, maxf(fg + 0.75, fsurf))
+		else:
+			wp.y = maxf(wp.y, fg + 0.75)
 		# never in the rock round the school: in front of every face _sense found
 		# (in a tunnel or a crevice the school closes up)
 		for w in _walls:
 			var dd := w.distance_to(wp)
 			if dd < 0.45:
 				wp += w.normal * (0.45 - dd)
-		last_min_floor_clear = minf(last_min_floor_clear, wp.y - fg)
-		last_max_surf_margin = maxf(last_max_surf_margin, wp.y - Water.wave_height(wp.x, wp.z))
 		var p := wp - global_position
 		var b := basis.rotated(Vector3.UP, sin(_t * 11.0 + ph) * 0.04)
 		multimesh.set_instance_transform(i, Transform3D(b, p))
+
+
+## The centre follows its orbit round the anchor over swimmable water, out of
+## the rock footprints and round the landmarks (dt: since it last moved).
+func _steer(dt: float) -> void:
+	_prev_center = _center
+	var target_c := anchor + Vector3(sin(_t) * 18.0 * _orbit, sin(_t * 1.7) * 2.0, sin(_t * 0.8 + 1.0) * 14.0 * _orbit)
+	# Keep the school strictly over swimmable water (never orbit through sandbanks or islands!)
+	var cg := Terrain.height_fast(target_c.x, target_c.z)
+	if cg > -2.5:
+		# Smoothly pull the orbit radius inward toward the safe deep-water anchor
+		var k := clampf((cg + 2.5) / 2.2, 0.25, 0.92)
+		target_c = target_c.lerp(anchor, k)
+		cg = Terrain.height_fast(target_c.x, target_c.z)
+	if maxf(target_c.y, cg + 1.25) > Water.lowest_surface() - 1.0:
+		target_c.y = clampf(target_c.y, cg + 1.25, maxf(cg + 1.25, Water.wave_height(target_c.x, target_c.z) - 1.0))
+	else:
+		target_c.y = maxf(target_c.y, cg + 1.25)
+	target_c = WorldDecor.push_out_of_rocks(target_c, 1.2)
+	# round the formations and over them, never into their tunnels and crevices
+	if _by_landmark:
+		target_c = Seabed.out_of_landmarks(target_c, maxf(_spread.x, _spread.z) + 1.5)
+	_center = _center.lerp(target_c, 1.0 - exp(-4.0 * dt))
+	_center = WorldDecor.push_out_of_rocks(_center, 0.9)
 
 
 ## Ray sensors against the real collision of the rocks: the centre never moves
@@ -161,5 +186,14 @@ func _sense(delta: float, near: bool) -> void:
 		_ray.from = _center
 		_ray.to = _center + dv * reach
 		var h := space.intersect_ray(_ray)
-		if not h.is_empty():
-			_walls.append(Plane(h["normal"], h["position"]))
+		if h.is_empty():
+			continue
+		var w := Plane(h["normal"], h["position"])
+		# two rays on one face give one plane: each fish tests every plane
+		var dup := false
+		for o in _walls:
+			if o.normal.dot(w.normal) > 0.96 and absf(o.d - w.d) < 0.3:
+				dup = true
+				break
+		if not dup:
+			_walls.append(w)

@@ -950,13 +950,15 @@ func _place_protos(spec: String) -> void:
 ## point) was a frame ago to where it is now, back faces included (the seabed's
 ## own collision is left out). --fauna_at=x,z first lets turtles, rays, sharks
 ## and fish schools loose round that point (the check point; else the diver).
-## Prints the totals two frames before --frames.
+## Also counts the fish in the sand (their centre within 0.3 m of the drawn
+## ground) and out of the water. Prints the totals two frames before --frames.
 var _fauna_ray: PhysicsRayQueryParameters3D
 var _fauna_nodes: Array = []
 var _fauna_last := {}
 var _fauna_at := Vector3.INF
 var _fauna_n := [0, 0, 0, 0]   # creature steps, their crossings, fish steps, theirs
 var _fauna_where := {}         # crossings per rock: a landmark's id, or "rock"
+var _fauna_bad := [0, 0]       # fish in the sand (centre within 0.3 m of the drawn ground), out of the water
 
 
 func _fauna_check() -> void:
@@ -1009,6 +1011,12 @@ func _fauna_check() -> void:
 				var rock: bool = not hit.is_empty() and (hit["collider"] as Node).get_parent() is StaticBody3D
 				var slot := 0 if n is SeaCreature or k == 0 else 2
 				_fauna_n[slot] += 1
+				if slot == 2:
+					var q: Vector3 = pts[k]
+					if q.y < Terrain.height_fast(q.x, q.z) + 0.3:
+						_fauna_bad[0] += 1
+					elif q.y > Water.wave_height(q.x, q.z) - 0.2:
+						_fauna_bad[1] += 1
 				if rock:
 					_fauna_n[slot + 1] += 1
 					var where := "rock"
@@ -1022,7 +1030,7 @@ func _fauna_check() -> void:
 								last[k], pts[k], hit["position"], hit["normal"]])
 		_fauna_last[n.get_instance_id()] = pts
 	if _frame == int(args.get("frames", "0")) - 2:
-		print("[Test] fauna: %d creature and school steps, %d crossing rock; %d fish steps, %d crossing rock" % _fauna_n)
+		print("[Test] fauna: %d creature and school steps, %d crossing rock; %d fish steps, %d crossing rock; %d fish in the sand, %d out of the water" % (_fauna_n + _fauna_bad))
 		print("[Test] fauna crossings by rock: ", _fauna_where)
 
 

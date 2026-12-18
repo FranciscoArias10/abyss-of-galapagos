@@ -26,6 +26,7 @@ var _turn := 0.0
 var _flippers: Array = []   # [node, side, front]
 var _cfg: Array
 var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks and the seabed (layer 1)
+var _idle_t := 0.0   # time since an unseen creature last moved
 
 
 func setup(k: String, home_pos: Vector3, seed_v: int, area := 60.0) -> void:
@@ -94,7 +95,12 @@ func _process(delta: float) -> void:
 	var far := pl != null and pl.global_position.distance_to(global_position) > 160.0
 	visible = not far
 	if far:
-		delta *= 1.0   # keep wandering (cheaply) so they are not frozen in place
+		# out of sight: keeps wandering, four times a second
+		_idle_t += delta
+		if _idle_t < 0.25:
+			return
+		delta = _idle_t
+	_idle_t = 0.0
 	_retarget -= delta
 	if _retarget <= 0.0 or global_position.distance_to(target) < 4.0:
 		_pick_target()
@@ -110,9 +116,9 @@ func _process(delta: float) -> void:
 	# Look-ahead terrain & solid rock avoidance: steer cleanly around islands, boulders, and habitat
 	var dir_n := desired.normalized() if desired.length_squared() > 0.001 else Vector3.FORWARD
 	var ahead := global_position + dir_n * 4.8
-	var g_ahead := Terrain.height_at(ahead.x, ahead.z)
+	var g_ahead := Terrain.height_fast(ahead.x, ahead.z)
 	if g_ahead > -3.8 or WorldDecor.is_blocked(ahead.x, ahead.z, 1.6):
-		var tn := Terrain.normal_at(ahead.x, ahead.z)
+		var tn := Terrain.normal_fast(ahead.x, ahead.z)
 		var away_slope := Vector3(tn.x, 0.0, tn.z)
 		if away_slope.length_squared() < 0.01 or g_ahead <= -3.8:
 			away_slope = dir_n.cross(Vector3.UP)
@@ -145,9 +151,9 @@ func _process(delta: float) -> void:
 		var away_b := Vector3(global_position.x - p.x, 0.25, global_position.z - p.z).normalized()
 		p = global_position + away_b * speed * delta
 		vel = away_b * speed
-	var g := Terrain.height_at(p.x, p.z)
+	var g := Terrain.height_fast(p.x, p.z)
 	if g > -3.2:   # hard water-only barrier: never beach or clip into sand slopes
-		var tn := Terrain.normal_at(p.x, p.z)
+		var tn := Terrain.normal_fast(p.x, p.z)
 		var push_dir := Vector3(tn.x, 0.0, tn.z)
 		if push_dir.length_squared() < 0.01:
 			push_dir = Vector3(home.x - p.x, 0.0, home.z - p.z)
@@ -155,13 +161,14 @@ func _process(delta: float) -> void:
 		p.x = global_position.x + push_dir.x * maxf(speed * delta, 0.2)
 		p.z = global_position.z + push_dir.z * maxf(speed * delta, 0.2)
 		vel = push_dir * speed
-		g = Terrain.height_at(p.x, p.z)
+		g = Terrain.height_fast(p.x, p.z)
 		_retarget = 0.0
 	var fwd_h := Vector3(vel.x, 0.0, vel.z)
 	fwd_h = fwd_h.normalized() if fwd_h.length_squared() > 0.001 else Vector3.FORWARD
-	var g_nose := Terrain.height_at(p.x + fwd_h.x * 2.0, p.z + fwd_h.z * 2.0)
+	var g_nose := Terrain.height_fast(p.x + fwd_h.x * 2.0, p.z + fwd_h.z * 2.0)
 	var min_y := maxf(g, g_nose) + maxf(1.2, alt.x)
-	var max_y := Water.wave_height(p.x, p.z) - 1.35
+	# the waves only matter within reach of the lowest the surface gets
+	var max_y := 999.0 if p.y < Water.lowest_surface() - 1.4 else Water.wave_height(p.x, p.z) - 1.35
 	if p.y < min_y:
 		p.y = min_y
 		vel.y = maxf(vel.y, 0.0)

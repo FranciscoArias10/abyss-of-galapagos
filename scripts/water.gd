@@ -14,6 +14,17 @@ const WAVES := [
 	[Vector2(0.20, 0.98), 3.7, 0.022],
 ]
 const WAVE_ORBIT := 2.2
+static var _lowest := 1.0
+
+
+## The lowest the surface ever gets, every wave in its trough: a swimmer
+## deeper than this (and its margin) needs no wave_height.
+static func lowest_surface() -> float:
+	if _lowest > 0.0:
+		_lowest = 0.0
+		for w in WAVES:
+			_lowest -= float(w[2])
+	return _lowest
 
 
 static func time() -> float:

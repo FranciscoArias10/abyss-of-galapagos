@@ -11,11 +11,19 @@ extends SceneTree
 ##    sponge or shell never shares its spot; algae and grass may crowd a little).
 ##    Prints the time per chunk and the failures per mesh family; exits with
 ##    code 1 when more than 0.5% of the plants fail.
+## 3. --map=out.png writes a top view of the checked chunks (0.5 m a pixel): the
+##    seabed shaded by depth (pale shallows, dark deep, brown dry land), the landmarks and rocks dark, every plant a dot
+##    coloured by its group (algae green, sea palms olive, corals orange,
+##    sponges purple, fans and black coral red, anemones pink, urchins black,
+##    crusts and shells white), to see where life gathers and the sand is bare.
 
 const FLOAT_TOL := 0.05     # m the base may sit above the surface
 
 var verbose := false
 var overlaps := {}         # "fam + fam" -> pairs of plants standing inside each other
+var map_on := false        # --map: collect what the top view draws
+var map_plants := []       # [position, radius, rigid, family] of every plant
+var map_rocks := []        # [position, radius] of every rock
 
 
 func _init() -> void:
@@ -27,6 +35,7 @@ func _init() -> void:
 	var cx := int(args.get("cx", "0"))
 	var cz := int(args.get("cz", "0"))
 	verbose = args.has("verbose")
+	map_on = args.has("map")
 	WorldDecor.keep_transforms = true
 	WorldDecor.count_rejects = true
 	var ok := _check_inside()
@@ -52,6 +61,8 @@ func _init() -> void:
 		if true:
 			print("  %-18s %5d placed  %3d floating  %3d buried  %3d inside rock  %3d side in rock  %3d crowded" % [fam, st[0], st[1], st[2], st[3], st[4], st[5]])
 	print("flora %d, bad %d (%.2f%%), worst chunk %.1f ms" % [total, fails, 100.0 * fails / maxi(total, 1), worst_ms])
+	if map_on:
+		_draw_map(args["map"], cx, cz, radius)
 	var rk := WorldDecor.rejects.keys()
 	rk.sort_custom(func(a, b): return WorldDecor.rejects[a] > WorldDecor.rejects[b])
 	print("turned down while placing: ", ", ".join(rk.slice(0, 16).map(func(k): return "%s %d" % [k, WorldDecor.rejects[k]])))
@@ -109,6 +120,11 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 		var mm := (c as MultiMeshInstance3D).multimesh
 		if c.name.begins_with("Rocks_"):
 			rocks += mm.instance_count
+			if map_on:
+				var ab := mm.mesh.get_aabb()
+				for i in mm.instance_count:
+					var xf := mm.get_instance_transform(i)
+					map_rocks.append([xf.origin, maxf(ab.size.x, ab.size.z) * 0.42 * xf.basis.x.length()])
 			continue
 		var fam := _family(mm.mesh)
 		if not per_fam.has(fam):
@@ -191,7 +207,71 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 		if not grid.has(c):
 			grid[c] = []
 		(grid[c] as Array).append(i)
+	if map_on:
+		map_plants.append_array(bodies)
 	return [n, bad, rocks]
+
+
+## The --map top view of the chunks within radius of (cx, cz).
+func _draw_map(path: String, cx: int, cz: int, radius: int) -> void:
+	const MPP := 0.5
+	var org := Vector2((cx - radius) * Terrain.CHUNK, (cz - radius) * Terrain.CHUNK)
+	var n := int((radius * 2 + 1) * Terrain.CHUNK / MPP)
+	var img := Image.create(n, n, false, Image.FORMAT_RGB8)
+	for py in n:
+		for px in n:
+			var h := Terrain.height_at(org.x + (px + 0.5) * MPP, org.y + (py + 0.5) * MPP)
+			if h > 0.0:   # dry land
+				img.set_pixel(px, py, Color(0.42, 0.38, 0.33))
+			else:         # the seabed, pale in the shallows, dark in the deep
+				img.set_pixel(px, py, Color(0.86, 0.88, 0.8).lerp(Color(0.1, 0.17, 0.32), clampf(-h / 60.0, 0.0, 1.0)))
+	# the landmarks' footprints (their bounding boxes)
+	for e: Dictionary in Seabed.landmarks():
+		var xf: Transform3D = e["xf"]
+		var box: AABB = Seabed.info(e["id"]).get("aabb", AABB())
+		var inv := xf.affine_inverse()
+		var r := box.size.length() * 0.5 * xf.basis.x.length()
+		var c := (xf * box.get_center())
+		for py in range(floori((c.z - r - org.y) / MPP), ceili((c.z + r - org.y) / MPP)):
+			for px in range(floori((c.x - r - org.x) / MPP), ceili((c.x + r - org.x) / MPP)):
+				if px < 0 or py < 0 or px >= n or py >= n:
+					continue
+				var q := inv * Vector3(org.x + (px + 0.5) * MPP, c.y, org.y + (py + 0.5) * MPP)
+				if q.x > box.position.x and q.x < box.end.x and q.z > box.position.z and q.z < box.end.z:
+					img.set_pixel(px, py, Color(0.2, 0.19, 0.2))
+	for rk: Array in map_rocks:
+		_map_disc(img, org, MPP, rk[0], rk[1], Color(0.3, 0.28, 0.29))
+	for b: Array in map_plants:
+		_map_disc(img, org, MPP, b[0], maxf(b[1], MPP * 0.75), _map_color(b[3]))
+	img.save_png(path)
+	print("map: %s (%d px, %.1f m a pixel, %d plants, %d rocks)" % [path, n, MPP, map_plants.size(), map_rocks.size()])
+
+
+func _map_disc(img: Image, org: Vector2, mpp: float, p: Vector3, r: float, col: Color) -> void:
+	var cx := (p.x - org.x) / mpp
+	var cy := (p.z - org.y) / mpp
+	var rp := r / mpp
+	for py in range(floori(cy - rp), ceili(cy + rp) + 1):
+		for px in range(floori(cx - rp), ceili(cx + rp) + 1):
+			if px >= 0 and py >= 0 and px < img.get_width() and py < img.get_height() and Vector2(px + 0.5 - cx, py + 0.5 - cy).length() <= maxf(rp, 0.75):
+				img.set_pixel(px, py, col)
+
+
+func _map_color(fam: String) -> Color:
+	for group: Array in [
+		[["sea_grass", "caulerpa", "sargassum", "rock_algae_turf", "ulva"], Color(0.3, 0.82, 0.2)],
+		[["eisenia"], Color(0.38, 0.42, 0.08)],
+		[["porites", "pocillopora", "damicornis", "pavona_plate", "reef_mound", "tubastraea", "branching"], Color(1.0, 0.55, 0.12)],
+		[["sponge", "encrusting_sponge"], Color(0.62, 0.3, 0.85)],
+		[["sea_fan", "black_coral"], Color(0.92, 0.1, 0.16)],
+		[["anemone"], Color(1.0, 0.5, 0.82)],
+		[["pencil_urchin", "urchin_cluster"], Color(0.04, 0.04, 0.05)],
+		[["barnacle", "coralline_crust", "spondylus"], Color(0.97, 0.95, 0.93)],
+	]:
+		for f: String in group[0]:
+			if fam.begins_with(f):
+				return group[1]
+	return Color(0.2, 0.9, 0.95)
 
 
 func _family(mesh: Mesh) -> String:

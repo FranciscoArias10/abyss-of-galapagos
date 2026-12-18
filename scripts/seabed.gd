@@ -21,14 +21,16 @@ const RUBBLE := ["rubble_0", "rubble_1", "rubble_2"]
 ## The canal's volcanic formations (make_volcanic_rocks.py): [id, site, yaw in
 ## degrees]. A lava tube and a fissure to swim through and a drop-off wall in
 ## the deep channel, pillow lava, and two rocky reefs on the shallower ground;
-## each site is level enough along the formation's length.
+## each site is level enough along the formation's length (the reefs, 28 m
+## long, run along the contour of their slope: at most about a metre of their
+## higher side sinks into the ground).
 const FORMATIONS := [
 	["lava_tube_0", Vector2(-15.0, -60.0), 75.0],
 	["lava_wall_0", Vector2(-34.0, -14.0), -165.0],
 	["lava_fissure_0", Vector2(-52.0, -62.0), 30.0],
 	["pillow_mound_0", Vector2(-62.0, -26.0), 0.0],
 	["lava_reef_0", Vector2(-30.0, 8.0), 95.0],
-	["lava_reef_0", Vector2(16.0, 30.0), 20.0],
+	["lava_reef_0", Vector2(16.0, 30.0), 130.0],
 ]
 
 static var _info := {}
@@ -153,6 +155,27 @@ static func reefiness(x: float, z: float) -> float:
 	return clampf(a + b + c, -1.0, 1.0)
 
 
+static var _eco: FastNoiseLite
+
+
+## Where life gathers on the open seabed, in [0, 1]: rocky patches of loose
+## boulders and rubble (layout), whole algae meadows, sea-palm forests, sea-fan
+## thickets and anemone beds (WorldDecor) where it is high, bare sand clearings
+## where it is 0 (44% of the seabed; it is 1 over 11%), soft edges between (a
+## smooth noise with patches some 40 m across). The big outcrops follow
+## reefiness instead, and every rock brings its own life wherever it lies. Its
+## square averages a quarter over the seabed, which is why WorldDecor tries four
+## times as many clumps as the old even spread.
+static func eco_field(x: float, z: float) -> float:
+	if _eco == null:
+		_eco = FastNoiseLite.new()
+		_eco.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		_eco.seed = 7331
+		_eco.frequency = 0.022
+		_eco.fractal_octaves = 2
+	return smoothstep(-0.05, 0.4, _eco.get_noise_2d(x, z))
+
+
 ## Rocks of a chunk (deterministic per key, cached): an Array of dictionaries
 ## {id, xf, s, foot, top, kind} where kind is "outcrop", "boulder", "slab",
 ## "rubble" or "landmark".
@@ -213,10 +236,13 @@ static func layout(key: Vector2i) -> Array:
 			if Terrain.height_at(q.x, q.y) < -1.5:
 				_place(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.7, 1.7), rng.randf() * TAU, 0.9, "rubble")
 
-	# 2. scattered boulders: alone, in pairs, or piled three to five together
-	for _i in rng.randi_range(3, 6) + (3 if canal else 0):
+	# 2. scattered boulders: alone, in pairs, or piled three to five together,
+	#    gathered with the life (eco_field): each stays with 0.15 + 0.85 * eco
+	#    (0.42 on average, hence 2.4 times the old count to try), so the sand
+	#    clearings keep a few and the dense zones get rocky
+	for _i in rng.randi_range(7, 14) + (7 if canal else 0):
 		var p: Vector2 = rp.call()
-		if p.length() < 11.0:
+		if p.length() < 11.0 or rng.randf() >= 0.15 + 0.85 * eco_field(p.x, p.y):
 			continue
 		var h := Terrain.height_at(p.x, p.y)
 		if h > -2.0 or _crowded(out, p, 2.5):
@@ -244,10 +270,10 @@ static func layout(key: Vector2i) -> Array:
 			continue
 		_place(out, SLABS[rng.randi() % SLABS.size()], p, rng.randf_range(0.8, 1.4), rng.randf() * TAU, 0.85, "slab")
 
-	# 4. loose rubble on the sand
-	for _i in rng.randi_range(10, 18):
+	# 4. loose rubble on the sand, gathered like the boulders
+	for _i in rng.randi_range(24, 43):
 		var p: Vector2 = rp.call()
-		if p.length() < 6.0 or Terrain.height_at(p.x, p.y) > -1.2:
+		if p.length() < 6.0 or rng.randf() >= 0.15 + 0.85 * eco_field(p.x, p.y) or Terrain.height_at(p.x, p.y) > -1.2:
 			continue
 		_place(out, RUBBLE[rng.randi() % RUBBLE.size()], p, rng.randf_range(0.6, 1.5), rng.randf() * TAU, 0.9, "rubble")
 	_layouts[key] = out

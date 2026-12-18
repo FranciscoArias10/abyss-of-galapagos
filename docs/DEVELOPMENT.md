@@ -76,9 +76,14 @@ nada.
 ### Mundo
 - `terrain.gd`: archipiélago real a escala 1:100 (4×4 km). La costa sale de
   `assets/data/world_*.bin` (generado por `tools/gen_world.py`). Chunks que
-  se cargan alrededor del jugador. `Terrain.height_at(x, z)`.
+  se cargan alrededor del jugador. `Terrain.height_at(x, z)`;
+  `height_fast`/`normal_fast` dan lo mismo leyendo las alturas ya muestreadas
+  del chunk cargado (casi gratis; fuera de los chunks cargados recurren a
+  `height_at`): las usan los peces y las criaturas en cada fotograma.
 - `water.gd`: modelo de agua compartido (olas Gerstner, corriente, oleaje,
-  plumas de las fumarolas). `Water.wave_height`, `Water.current_at`.
+  plumas de las fumarolas). `Water.wave_height`, `Water.current_at`;
+  `Water.lowest_surface()` es lo más bajo que llegan las olas (por debajo no
+  hace falta calcularlas).
 - `world_decor.gd`: rocas, flora, fumarolas, peces y fauna por chunk
   (determinista). Cada planta se ancla con `Seabed` (ver abajo): tabla
   `FOOT` por familia de malla (radio de la base, hundimiento, cuánto se
@@ -92,20 +97,35 @@ nada.
   comprueba que los lados de su cuerpo no entran en una roca (`body_hits`) y
   que no está metida en otra (`crowds`: un coral, esponja o concha nunca
   comparte sitio; las algas y la hierba pueden rozarse). Si no cabe, se prueba
-  otro punto (hasta dos por planta deseada).
+  otro punto (hasta dos por planta deseada). El fondo abierto se agrupa con
+  `Seabed.eco_field` (abajo): las praderas de algas, los bosques de palmas
+  marinas, los matorrales de abanicos y coral negro y los lechos de anémonas
+  prueban cuatro veces más candidatos que el antiguo reparto uniforme y cada
+  uno se queda con el cuadrado del campo. Hay los mismos en total, pero cuatro
+  veces más densos en el corazón de las zonas de vida y ninguno en los claros
+  de arena. `near_obstacles(p, r)` dice si hay alguna huella de roca cerca.
 - `seabed.gd`: dónde las cosas tocan el fondo. Altura **exacta** del terreno
   dibujado (`ground_y`, los mismos triángulos del chunk, no el ruido suave),
   el set de rocas volcánicas (`info(id)`: malla, `TriangleMesh`, colisión,
   muestras de superficie con su normal y si hay roca encima), la
   distribución determinista de rocas por chunk (`layout`: afloramientos con
-  bloques y cascajo alrededor, bloques sueltos, losas, cascajo, y los hitos
-  del Canal Bolívar: el arco, la cueva y las formaciones de `FORMATIONS`) y
+  bloques y cascajo alrededor donde `reefiness` es alto, bloques sueltos,
+  losas, cascajo, y los hitos del Canal Bolívar: el arco, la cueva y las
+  formaciones de `FORMATIONS`) y
   las pruebas de anclaje (`inside_rock`, `rock_below`, `first_hit`,
   `ground_anchor`). Cada formación se asienta a tamaño real con `_seat`:
   inclinada con el plano que mejor encaja con el suelo bajo toda su huella
   (8° como mucho) y con la base bajo el punto más bajo de ese suelo; ninguna
-  otra roca entra en su caja. `out_of_landmarks` saca un punto de la caja de
-  todos los hitos: por ahí no pasan los bancos de peces.
+  otra roca entra en su caja; los dos arrecifes de lava (28 m) corren a lo
+  largo de la curva de nivel de su ladera para que apenas se hundan por el
+  lado alto. `out_of_landmarks` saca un punto de la caja de
+  todos los hitos: por ahí no pasan los bancos de peces. `eco_field(x, z)`
+  es dónde se junta la vida en el fondo abierto, en [0, 1]: un ruido suave
+  con manchas de unos 40 m que vale 0 en el 44 % del fondo (claros de arena)
+  y 1 en el 11 %. Los bloques sueltos y el cascajo se agrupan con él (cada
+  uno se queda con 0,15 + 0,85 × campo y se prueban 2,4 veces más): pocos en
+  los claros y parches rocosos en las zonas densas, con la vida de cada roca
+  encima.
 - `asset_factory.gd`: **modelado procedural** de casi todo (rocas, basalto,
   flora, menas, equipo) a partir de primitivas + ruido; cachea mallas por id.
   Si existe `assets/custom/<id>.glb` (o `.obj`), lo usa en su lugar.
@@ -124,7 +144,12 @@ nada.
   así entran en túneles y cuevas sin atravesar techos ni salientes. Los
   bancos de peces rodean y sobrevuelan los hitos (`Seabed.out_of_landmarks`),
   su centro tampoco cruza caras, y cada 0,3 s 18 rayos guardan las caras de
-  roca de alrededor como planos que ningún pez pasa.
+  roca de alrededor como planos que ningún pez pasa. Para que cuesten poco,
+  los bancos a más de 120 m y las criaturas a más de 160 m se ocultan y se
+  mueven solo cada 0,25 s (con el tiempo acumulado). Cada pez comprueba las
+  rocas y la base solo si el banco tiene huellas o módulos cerca, y la ola
+  solo si está a menos de 0,7 m de `Water.lowest_surface()`. En el canal los
+  scripts bajaron de ~41 ms a ~6 ms por fotograma.
 - `resource_node.gd`: menas recolectables (E).
 
 ### Jugador y personaje (primera persona "real")
@@ -301,7 +326,7 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef_rocks.py`: las texturas repetibles de basalto (`rock_*.png`) y
   musgo (`moss_*.png`) → `assets/textures/seafloor/` (laderas del fondo y
   detalle cercano de las rocas).
-- `make_reef.py`: esculpe 44 modelos orgánicos de arrecife (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, praderas marinas, anémonas y las algas de Galápagos: palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario). `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias.
+- `make_reef.py`: esculpe 44 modelos orgánicos de arrecife (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, praderas marinas, anémonas y las algas de Galápagos: palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario). `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - `make_gear.py`: el equipo del buzo → `assets/gear/*.glb`. `dive_computer`
@@ -417,7 +442,7 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--flora=PÁGINA [--flora_yaw=GRADOS] [--flora_dist=M]` | galería de toda la flora del fondo y de los recursos, 5 modelos por página con su id, material y tamaño natural (girados y a la distancia que pidas); la página 0 imprime `[Flora] id triángulos tamaño` |
 | `--proto=id@x,z,yaw[,pitch[,escala]];...` | coloca formaciones de `assets/reef/rocks/` que aún no están en el mundo, con su colisión, apoyadas en el punto más bajo del suelo y quitando la flora y las rocas que tapan: probar bocetos en su sitio antes de añadirlos a `Seabed.FORMATIONS` |
 | `--hitch=MS` | imprime cada fotograma más lento que MS (tras el arranque) con la posición del buzo: con `--drift` localizar tirones al cargar chunks |
-| `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 |
+| `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 cruces. También cuenta los pasos de pez en la arena (a menos de 0,3 m de ella) o fuera del agua (a menos de 0,2 m de la ola): deben quedar en un puñado (~0,01 % de los pasos) |
 | `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
 Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
@@ -431,7 +456,14 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   no puede estar metida en otra planta (las mismas pruebas que usa
   `WorldDecor` al colocarlas). Imprime ms por chunk, las plantas por familia
   con sus fallos y por qué se descartaron sitios al colocar; falla con más
-  de un 0,5 % de plantas mal puestas.
+  de un 0,5 % de plantas mal puestas. Con `--map=salida.png` dibuja además
+  una vista cenital de esos chunks (0,5 m por píxel): el fondo sombreado por
+  la profundidad (claro en lo somero, oscuro en lo hondo, marrón la tierra
+  firme), los hitos y las rocas oscuros y cada planta como un punto del color
+  de su grupo (algas verde, palmas marinas oliva, corales naranja, esponjas
+  morado, abanicos y coral negro rojo, anémonas rosa, erizos negro, costras y
+  conchas blanco). Sirve para ver dónde se junta la vida y dónde queda la
+  arena desnuda.
 - `python tools/texture_imports.py`: importa comprimidos (VRAM) y con mipmaps
   los mapas horneados de rocas y flora, también las tarjetas de algas con alfa
   (normales en modo normal-map/RGTC) y borra la copia importada vieja; después
@@ -447,10 +479,10 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 - Los avisos "ObjectDB instances were leaked at exit" ya existían; no son
   errores nuevos. Busca `SCRIPT ERROR` / `Parse Error`.
 - Los argumentos con comas se citan en PowerShell: `'--pos=x,y,z'`.
-- Las ventanas de prueba marcan ~20–40 FPS y no es la GPU: en el Canal
-  Bolívar `--gputime` da ~15 ms de GPU y ~41 ms de scripts por fotograma
-  (`scripts=`), así que ahí limitan los scripts. Para medir rendimiento usa
-  `--gputime` (unos 12 ms de GPU en la GTX 1650 a 1080p fuera del canal).
+- En el Canal Bolívar `--gputime` da ~14 ms de GPU y ~6 ms de scripts por
+  fotograma (`scripts=`; eran ~41 ms antes de aligerar los bancos de peces),
+  y las ventanas de prueba marcan ~70–80 FPS. Para medir rendimiento usa
+  `--gputime` (unos 12–13 ms de GPU en la GTX 1650 a 1080p fuera del canal).
   El tiempo de GPU cambia hasta 5 ms
   de una ejecución a otra con la misma escena: compara A/B alternando y
   repitiendo. Para desglosarlo por pasada (prepase de profundidad, sombras,

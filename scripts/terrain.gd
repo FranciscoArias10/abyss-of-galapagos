@@ -29,6 +29,7 @@ static var _n2: FastNoiseLite
 static var _n3: FastNoiseLite
 
 var _chunks := {}          # Vector2i -> StaticBody3D
+static var _hs_cache := {}  # Vector2i -> the height samples of a loaded chunk (_build_chunk), for height_fast
 var _mat: ShaderMaterial
 var _far: MeshInstance3D
 var _center := Vector2i(999999, 999999)
@@ -158,6 +159,37 @@ static func height_at(x: float, z: float) -> float:
 	return h
 
 
+## The ground as it is drawn: the height on the triangles of the loaded chunk
+## under (x, z), from the samples _build_chunk keeps; several times cheaper
+## than height_at's noise, for the swimmers' every frame. height_at off the
+## loaded chunks.
+static func height_fast(x: float, z: float) -> float:
+	var k := Vector2i(floori(x / CHUNK), floori(z / CHUNK))
+	if not _hs_cache.has(k):
+		return height_at(x, z)
+	var hs: PackedFloat32Array = _hs_cache[k]
+	var n := int(CHUNK / STEP) + 1
+	var fx := (x - k.x * CHUNK) / STEP
+	var fz := (z - k.y * CHUNK) / STEP
+	var i := mini(floori(fx), n - 2)
+	var j := mini(floori(fz), n - 2)
+	var tx := fx - i
+	var tz := fz - j
+	var m := n + 2
+	var b := (j + 1) * m + i + 1
+	# the two triangles of the quad, split along its b-c diagonal (_grid_mesh)
+	if tx + tz <= 1.0:
+		return hs[b] + (hs[b + 1] - hs[b]) * tx + (hs[b + m] - hs[b]) * tz
+	var h11 := hs[b + m + 1]
+	return h11 + (hs[b + m] - h11) * (1.0 - tx) + (hs[b + 1] - h11) * (1.0 - tz)
+
+
+## normal_at on the ground as it is drawn (height_fast).
+static func normal_fast(x: float, z: float) -> Vector3:
+	var e := 1.5
+	return Vector3(height_fast(x - e, z) - height_fast(x + e, z), 2.0 * e, height_fast(x, z - e) - height_fast(x, z + e)).normalized()
+
+
 static func normal_at(x: float, z: float) -> Vector3:
 	var e := 1.5
 	var hl := height_at(x - e, z)
@@ -240,6 +272,7 @@ func update_around(p: Vector3, sync := false) -> void:
 		if absi(k.x - c.x) > RADIUS + 1 or absi(k.y - c.y) > RADIUS + 1:
 			_chunks[k].queue_free()
 			_chunks.erase(k)
+			_hs_cache.erase(k)
 
 
 func _process(_delta: float) -> void:
@@ -265,6 +298,7 @@ func _build_chunk(key: Vector2i) -> StaticBody3D:
 	for j in m:
 		for i in m:
 			hs[j * m + i] = height_at(ox + (i - 1) * STEP, oz + (j - 1) * STEP)
+	_hs_cache[key] = hs
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()

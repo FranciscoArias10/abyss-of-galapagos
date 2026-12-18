@@ -26,6 +26,16 @@ static func add_obstacle(x: float, z: float, r: float, top_y := 999.0) -> void:
 			_obstacles[k].append(Vector4(x, z, r, top_y))
 
 
+## Whether any footprint lies in the grid cells within r of p (a fish school
+## with none round it skips push_out_of_rocks for its fish).
+static func near_obstacles(p: Vector3, r: float) -> bool:
+	for cz in range(floori((p.z - r) / OB_CELL), floori((p.z + r) / OB_CELL) + 1):
+		for cx in range(floori((p.x - r) / OB_CELL), floori((p.x + r) / OB_CELL) + 1):
+			if _obstacles.has(Vector2i(cx, cz)):
+				return true
+	return false
+
+
 static func is_blocked(x: float, z: float, margin := 0.0) -> bool:
 	var k := Vector2i(floori(x / OB_CELL), floori(z / OB_CELL))
 	if _obstacles.has(k):
@@ -983,33 +993,34 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			return
 
 	# --- 2. sunlit algae meadows on sand and rubble (Caulerpa, turf, Sargassum beds, a
-	#     little seagrass) with coral gardens
-	var meadow_centers := _count(rng, 560)
-	var tries := 0
-	var placed := 0
-	while placed < meadow_centers and tries < meadow_centers * 4:
+	#     little seagrass): clumps that gather where Seabed.eco_field is high,
+	#     wider and fuller there, into whole meadows thinning out at their edges;
+	#     none in the sand clearings. Each candidate stays with the square of the
+	#     field (a quarter of them over the whole seabed), so the seabed holds about
+	#     as many clumps as before, four times denser in the heart of the meadows.
+	for _m in _count(rng, 2200):
 		if not await _slice(job):
 			return
-		tries += 1
 		var p: Vector2 = rp.call()
+		var eco := Seabed.eco_field(p.x, p.y)
+		if rng.randf() >= eco * eco:
+			continue
 		var h := Terrain.height_at(p.x, p.y)
-		if h > -1.5 or h < -30.0:
+		if h > -1.5 or h < -30.0 or Terrain.normal_at(p.x, p.y).y < 0.7:
 			continue
-		if _patch_field(p.x, p.y, 0.058, 1.7) < 0.05 or Terrain.normal_at(p.x, p.y).y < 0.7:
-			continue
-		placed += 1
 		var grass_mat := "grass_emerald" if _patch_field(p.x, p.y, 0.082, 4.3) > -0.18 else "grass_gold"
 		var sargassum_bed := _patch_field(p.x, p.y, 0.11, 9.1) > 0.25
-		var want := rng.randi_range(4, 7)
+		var spread := 2.2 + 2.0 * eco
+		var want := rng.randi_range(4, 6) + int(eco * 4.0)
 		var goal: int = job["placed"] + want
 		for _cl in want * 2:
 			if job["placed"] >= goal:
 				break
 			var a := rng.randf() * TAU
-			var d := rng.randf_range(0.0, 3.0)
+			var d := rng.randf_range(0.0, spread)
 			var gx := p.x + cos(a) * d
 			var gz := p.y + sin(a) * d
-			var s := rng.randf_range(1.0, 1.8) * (1.1 - d * 0.1)
+			var s := rng.randf_range(1.0, 1.8) * (1.1 - d / spread * 0.3)
 			var v := rng.randi() % 2
 			var r := rng.randf()
 			if sargassum_bed and r < 0.5:
@@ -1022,8 +1033,9 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 				_plant_ground(add, "sargassum_%d|sargassum" % v, "sargassum", gx, gz, rng.randf_range(0.8, 1.2), rng.randf() * TAU)
 			else:
 				_plant_ground(add, "sea_grass_%d|%s" % [v, grass_mat], "sea_grass", gx, gz, s, rng.randf() * TAU, s * rng.randf_range(0.8, 1.25))
-		# sun anemones and coral heads nestled in the meadow
-		want = rng.randi_range(1, 3)
+		# now and then a sun anemone or a coral head in the meadow (the corals
+		# keep mostly to the rocks)
+		want = rng.randi_range(0, 2)
 		goal = job["placed"] + want
 		for _an in want * 2:
 			if job["placed"] >= goal:
@@ -1043,21 +1055,19 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			else:
 				_plant_ground(add, _porites(rng, v), "porites", ax, az, rng.randf_range(0.6, 1.0), yaw)
 
-	# --- 3. sea-palm beds (Eisenia galapagensis): dense stands, Sargassum and Caulerpa between them
-	var palm_beds := _count(rng, 230)
-	tries = 0
-	placed = 0
-	while placed < palm_beds and tries < palm_beds * 6:
+	# --- 3. sea-palm forests (Eisenia galapagensis): dense stands, Sargassum and
+	#     Caulerpa between them, in the dense zones (Seabed.eco_field, kept like the
+	#     meadows) where a broad patch field makes forests of them
+	for _b in _count(rng, 1600):
 		if not await _slice(job):
 			return
-		tries += 1
 		var p: Vector2 = rp.call()
-		if p.length() < 9.0:
+		var eco := Seabed.eco_field(p.x, p.y)
+		if p.length() < 9.0 or rng.randf() >= eco * eco or _patch_field(p.x, p.y, 0.042, 7.2) < 0.0:
 			continue
 		var h := Terrain.height_at(p.x, p.y)
-		if h > -6.0 or h < -36.0 or _patch_field(p.x, p.y, 0.042, 7.2) < 0.14 or Terrain.normal_at(p.x, p.y).y < 0.76:
+		if h > -6.0 or h < -36.0 or Terrain.normal_at(p.x, p.y).y < 0.76:
 			continue
-		placed += 1
 		var want := rng.randi_range(7, 12)
 		var goal: int = job["placed"] + want
 		for _st in want * 2:
@@ -1078,28 +1088,41 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			else:
 				_plant_ground(add, "caulerpa_%d|caulerpa" % uv, "caulerpa", ux, uz, rng.randf_range(1.0, 1.5), rng.randf() * TAU)
 
-	# --- 4. deep sea fans and black coral, bioluminescent anemones, abyssal crystals
-	for _i in _count(rng, 240):
+	# --- 4. deep thickets of sea fans and black coral and beds of glowing anemones,
+	#     gathered like the meadows (Seabed.eco_field: as many as before, in groups of
+	#     three to five), and abyssal crystals
+	for _t in _count(rng, 240):
 		if not await _slice(job):
 			return
 		var p: Vector2 = rp.call()
+		var eco := Seabed.eco_field(p.x, p.y)
+		if rng.randf() >= eco * eco:
+			continue
 		var h := Terrain.height_at(p.x, p.y)
 		if h > -16.0 or h < -95.0:
 			continue
-		var v := rng.randi() % 2
-		if rng.randf() < 0.62:
-			_plant_ground(add, _sea_fan(rng, v), "sea_fan", p.x, p.y, rng.randf_range(0.9, 2.0), rng.randf() * TAU)
-		else:
-			_plant_ground(add, _black_coral(rng, v), "black_coral", p.x, p.y, rng.randf_range(0.7, 1.3), rng.randf() * TAU)
-
-	for _i in _count(rng, 320):
+		for _f in rng.randi_range(3, 5):
+			var a := rng.randf() * TAU
+			var d := rng.randf_range(0.0, 4.0)
+			var v := rng.randi() % 2
+			if rng.randf() < 0.62:
+				_plant_ground(add, _sea_fan(rng, v), "sea_fan", p.x + cos(a) * d, p.y + sin(a) * d, rng.randf_range(0.9, 2.0), rng.randf() * TAU)
+			else:
+				_plant_ground(add, _black_coral(rng, v), "black_coral", p.x + cos(a) * d, p.y + sin(a) * d, rng.randf_range(0.7, 1.3), rng.randf() * TAU)
+	for _ab in _count(rng, 320):
 		if not await _slice(job):
 			return
 		var p: Vector2 = rp.call()
 		var h := Terrain.height_at(p.x, p.y)
-		if not (h < -45.0 or (h < -5.0 and Terrain.vent_factor(p.x, p.y) > 0.35)):
+		var vent := h < -5.0 and Terrain.vent_factor(p.x, p.y) > 0.35
+		var eco := Seabed.eco_field(p.x, p.y)
+		# the vents keep their glow whatever the field says (as many as before there)
+		if not (h < -45.0 or vent) or rng.randf() >= maxf(eco * eco, 0.25 if vent else 0.0):
 			continue
-		_plant_ground(add, "anemone_%d|anemone_deep" % (rng.randi() % 2), "anemone", p.x, p.y, rng.randf_range(0.8, 1.75), rng.randf() * TAU)
+		for _an in rng.randi_range(3, 5):
+			var a := rng.randf() * TAU
+			var d := rng.randf_range(0.0, 3.0)
+			_plant_ground(add, "anemone_%d|anemone_deep" % (rng.randi() % 2), "anemone", p.x + cos(a) * d, p.y + sin(a) * d, rng.randf_range(0.8, 1.75), rng.randf() * TAU)
 
 	var crystals := []
 	for _i in _count(rng, 180):
