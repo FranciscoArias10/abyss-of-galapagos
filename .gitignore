@@ -12,6 +12,7 @@ Thumbs.db
 *~
 .vscode/
 .idea/
+__pycache__/
 
 # raw Mixamo downloads: their licence allows using them in the game, not
 # redistributing the files; the retargeted clips are in assets/characters/diver/anims.glb
