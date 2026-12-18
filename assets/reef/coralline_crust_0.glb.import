@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://e6jra4qktgm1"
-path="res://.godot/imported/honeycomb_coral_1.glb-80c65eb349afa616cea8a9c631571597.scn"
+uid="uid://bs8vf1bmkgrgy"
+path="res://.godot/imported/coralline_crust_0.glb-a4e6a172ac7219a653f3497a1c2d0dee.scn"
 
 [deps]
 
-source_file="res://assets/reef/honeycomb_coral_1.glb"
-dest_files=["res://.godot/imported/honeycomb_coral_1.glb-80c65eb349afa616cea8a9c631571597.scn"]
+source_file="res://assets/reef/coralline_crust_0.glb"
+dest_files=["res://.godot/imported/coralline_crust_0.glb-a4e6a172ac7219a653f3497a1c2d0dee.scn"]
 
 [params]
 
@@ -17,6 +17,7 @@ nodes/root_type=""
 nodes/root_name=""
 nodes/root_script=null
 mesh_library/use_node_names_as_mesh_names=false
+mesh_library/create_categories_from_hierarchy=false
 array_mesh/deduplicate_surfaces=true
 nodes/apply_root_scale=true
 nodes/root_scale=1.0

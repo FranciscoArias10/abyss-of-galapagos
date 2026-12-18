@@ -1,8 +1,9 @@
 # Generates realistic Galápagos / Subnautica-inspired reef flora: stony corals
 # (Porites lobata, Pocillopora elegans and damicornis, laminar Pavona), sun
 # corals (Tubastraea), Pacifigorgia sea fans, the black coral, sponges,
-# anemones, shells, seagrass and algae (rock turf, Caulerpa, Sargassum, the
-# Eisenia sea palm) with baked PBR textures.
+# anemones, shells, the rock grazers and crusts (pencil urchins, giant
+# barnacles, encrusting sponges, coralline algae), seagrass and algae (rock
+# turf, Caulerpa, Sargassum, the Eisenia sea palm) with baked PBR textures.
 #
 # Run headless with Blender 5.3:
 #   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/make_reef.py [-- spondylus pearl_oyster ...]
@@ -11,7 +12,7 @@
 # Outputs:
 #   assets/textures/reef/<kind>_{albedo,normal,rough_ao}.png   (512x512 PBR maps; RGBA atlases for the algae, sea fan
 #                                                               (1024x1024) and black coral cards)
-#   assets/reef/<asset>.glb                                    (38 sculpted organic meshes, Y-up, tangents, UV, UV2, vertex colors)
+#   assets/reef/<asset>.glb                                    (44 sculpted organic meshes, Y-up, tangents, UV, UV2, vertex colors)
 #
 # Vertex attribute conventions used by shaders/flora.gdshader:
 #   UV    = PBR texture coordinates
@@ -632,28 +633,7 @@ def generate_textures():
     rough_an = 0.36 + 0.22 * (1.0 - stripes)   # wet fleshy tissue
     save_pbr_set("anemone", alb_an, h_an, rough_an, ao_an, nrm_strength=4.5)
 
-    # 5. CORAL_HONEYCOMB (deep polygonal Favia/Montastraea star-coral craters + glossy fleshy septa)
-    f1h, edge_h = tile_worley(R, 14, seed=701)
-    nh1 = tile_fbm(R, 10, 4, seed=709)
-    nh2 = tile_fbm(R, 32, 3, seed=719)
-    # crater walls sit along cell edges (edge_h small -> raised wall!), cell interiors dip deep
-    wall = np.clip(1.0 - edge_h * 2.55, 0.0, 1.0)
-    wall = np.power(wall, 0.72)
-    pit_depth = np.clip((f1h - 0.16) / 0.45, 0.0, 1.0)
-    # fine radial calcareous teeth around each corallite rim
-    septa_h = np.sin((u * 42.0 + v * 38.0 + nh1 * 6.0) * math.tau) * 0.5 + 0.5
-    h_hc = np.clip(wall * 0.68 + pit_depth * 0.22 + septa_h * wall * 0.12 + nh2 * 0.08, 0.0, 1.0)
-    ao_hc = np.clip(0.10 + 0.58 * wall + 0.32 * pit_depth, 0.08, 1.0)
-    # dark velvet interior polyp sockets -> bright fleshy raised septa walls (tinted crimson/rust in Godot)
-    socket_col = np.array([0.16, 0.09, 0.09])
-    rim_col = np.array([0.98, 0.90, 0.86])
-    w_mix = np.clip(wall * 0.80 + pit_depth * 0.25, 0.0, 1.0)[..., None]
-    alb_hc = socket_col[None, None, :] * (1.0 - w_mix) + rim_col[None, None, :] * w_mix
-    alb_hc *= (0.86 + 0.24 * nh2[..., None]) * (0.90 + 0.16 * septa_h[..., None])
-    rough_hc = 0.28 + 0.52 * (1.0 - wall) - 0.08 * nh2   # glossy fleshy wet coral rims!
-    save_pbr_set("coral_honeycomb", alb_hc, h_hc, rough_hc, ao_hc, nrm_strength=13.5)
-
-    # 6. CORAL_PAVONA (Galápagos Pavona clavus / Porites lumpy ochre boulder coral crust)
+    # 5. CORAL_PAVONA (Galápagos Pavona clavus / Porites lumpy ochre boulder coral crust)
     f1pv, _ = tile_worley(R, 12, seed=901)
     f1pv2, _ = tile_worley(R, 44, seed=907)
     npv1 = tile_fbm(R, 6, 4, seed=911)
@@ -1122,6 +1102,108 @@ def generate_antipathes_texture():
             rough=0.6, nrm=3.0, seed=2203)
 
 
+# ------------------------------------------------------------------------------
+# Texture sets of the rock grazers and crusts: the pencil urchin, the giant
+# barnacles and the coralline algae (the encrusting sponges take the sponge set)
+# ------------------------------------------------------------------------------
+BARNACLE_PLAIN = (0.88, 0.98)   # texture rows of the cream band: opercular plates and cirri
+
+
+def generate_eucidaris_texture():
+    """Spine skin of the Galápagos pencil urchin (Eucidaris galapagensis):
+    rows of fine granules along a red-brown shaft, fouled in patches by a fuzz
+    of grey-green algal film and pink coralline crust, as its older spines
+    are. u runs round a spine, v along it; the test takes the same skin."""
+    R = TEX_RES
+    y, x = np.mgrid[0:R, 0:R]
+    u = x / float(R)
+    v = y / float(R)
+    n1 = tile_fbm(R, 4, 4, seed=2401)
+    n2 = tile_fbm(R, 64, 2, seed=2402)
+    n3 = tile_fbm(R, 10, 3, seed=2403)
+    rows = (0.5 + 0.5 * np.cos((u * 10.0 + (n3 - 0.5) * 0.3) * math.tau)) ** 2
+    # the granules of neighbouring rows are staggered by half a step
+    beads = 0.5 + 0.5 * np.cos((v * 44.0 + np.floor(u * 10.0 + 0.5) * 0.5) * math.tau)
+    gran = rows * (0.5 + 0.5 * beads)
+    foul = np.clip((n1 - 0.47) / 0.12, 0.0, 1.0)
+    pink = np.clip((n3 - 0.55) / 0.08, 0.0, 1.0) * np.clip((n1 - 0.42) / 0.1, 0.0, 1.0)
+    bare = np.array([0.45, 0.27, 0.21])
+    film = np.array([0.5, 0.52, 0.4])
+    crust = np.array([0.86, 0.64, 0.68])
+    alb = bare[None, None, :] * (0.72 + 0.4 * gran)[..., None]
+    alb = alb * (1.0 - foul[..., None]) + film[None, None, :] * (0.8 + 0.4 * n2)[..., None] * foul[..., None]
+    alb = alb * (1.0 - pink[..., None]) + crust[None, None, :] * (0.9 + 0.2 * n2)[..., None] * pink[..., None]
+    h = 0.45 * gran * (1.0 - foul) + foul * (0.3 + 0.45 * n2) + 0.15 * pink
+    rough = 0.42 + 0.42 * foul
+    ao = 0.72 + 0.28 * np.maximum(gran, foul)
+    save_pbr_set("urchin_pencil", np.clip(alb, 0.0, 1.0), h, rough, ao, nrm_strength=4.0)
+
+
+def generate_barnacle_texture():
+    """Wall plates of the giant barnacles (Megabalanus peninsularis): fine
+    longitudinal ribs and growth lines, dusty pink-mauve shading to purple in
+    uneven bands round the shell, narrow pale lines along the ribs, worn pale
+    grey in patches, the sutures between the six plates dark (u runs once
+    round a shell: the sutures fall at its odd twelfths); a plain cream band
+    (rows BARNACLE_PLAIN) for the opercular plates and the cirri."""
+    R = TEX_RES
+    y, x = np.mgrid[0:R, 0:R]
+    u = x / float(R)
+    v = y / float(R)
+    n1 = tile_fbm(R, 5, 4, seed=2501)
+    n2 = tile_fbm(R, 48, 2, seed=2502)
+    rib = (0.5 + 0.5 * np.cos((u * 36.0 + (n1 - 0.5) * 0.6) * math.tau)) ** 1.5
+    growth = 0.5 + 0.5 * np.cos((v * 70.0 + (n1 - 0.5) * 2.0) * math.tau)
+    sut = np.exp(-((np.mod(u * 6.0, 1.0) - 0.5) / 0.035) ** 2)
+    tone = np.clip(0.5 + 0.3 * np.cos((u * 5.0 + 0.21) * math.tau + 2.0 * (n1 - 0.5))
+                   + 0.2 * np.cos((u * 13.0 + 0.6) * math.tau), 0.0, 1.0)
+    line = (0.5 + 0.5 * np.cos((u * 18.0 + (n1 - 0.5) * 0.8) * math.tau)) ** 8
+    wear = np.clip((n1 - 0.55) / 0.1, 0.0, 1.0)
+    pink = np.array([0.86, 0.6, 0.68])
+    purple = np.array([0.6, 0.34, 0.5])
+    pale = np.array([0.96, 0.9, 0.9])
+    grey = np.array([0.72, 0.7, 0.66])
+    alb = pink[None, None, :] * (1.0 - tone[..., None]) + purple[None, None, :] * tone[..., None]
+    alb = alb * (1.0 - 0.6 * line[..., None]) + pale[None, None, :] * (0.6 * line[..., None])
+    alb = alb * (1.0 - 0.7 * wear[..., None]) + grey[None, None, :] * (0.7 * wear[..., None])
+    alb *= (0.84 + 0.16 * rib[..., None]) * (0.94 + 0.08 * growth[..., None]) * (0.92 + 0.12 * n2[..., None])
+    alb *= 1.0 - 0.55 * sut[..., None]
+    h = 0.5 * rib + 0.12 * growth + 0.12 * n2 - 0.4 * sut
+    rough = 0.42 + 0.3 * wear + 0.1 * (1.0 - rib)
+    ao = np.clip(0.78 + 0.22 * rib - 0.5 * sut, 0.2, 1.0)
+    plain = v >= BARNACLE_PLAIN[0] - 0.02
+    cream = np.array([0.95, 0.9, 0.82])[None, None, :] * (0.9 + 0.12 * n2[..., None])
+    alb = np.where(plain[..., None], cream, alb)
+    h = np.where(plain, 0.3 * n2, h)
+    rough = np.where(plain, 0.5, rough)
+    ao = np.where(plain, 0.95, ao)
+    save_pbr_set("barnacle", np.clip(alb, 0.0, 1.0), h, rough, ao, nrm_strength=5.0)
+
+
+def generate_coralline_texture():
+    """Crustose coralline algae (Lithophyllum, Hydrolithon): a chalky pink
+    crust bulging into rounded knobs, pitted with the tiny rimmed craters of
+    its conceptacles, paler on the knob tops; tileable, laid flat on the
+    crusts."""
+    R = TEX_RES
+    f1, _ = tile_worley(R, 9, seed=2601)
+    f2, _ = tile_worley(R, 40, seed=2602)
+    n1 = tile_fbm(R, 6, 4, seed=2603)
+    n2 = tile_fbm(R, 64, 2, seed=2604)
+    knob = np.clip(1.0 - f1 / 0.62, 0.0, 1.0) ** 1.4
+    pit = np.clip(1.0 - f2 / 0.16, 0.0, 1.0)
+    lip = np.clip(1.0 - np.abs(f2 - 0.2) / 0.06, 0.0, 1.0)
+    h = 0.55 * knob + 0.2 * n1 + 0.08 * n2 - 0.18 * pit + 0.06 * lip
+    pink = np.array([0.9, 0.8, 0.84])
+    pale = np.array([1.0, 0.97, 0.97])
+    t = np.clip(knob * 0.7 + (n1 - 0.5) * 0.6, 0.0, 1.0)[..., None]
+    alb = pink[None, None, :] * (1.0 - t) + pale[None, None, :] * t
+    alb *= (0.72 + 0.4 * n1[..., None]) * (0.9 + 0.14 * n2[..., None]) * (1.0 - 0.35 * pit[..., None])
+    rough = 0.78 + 0.16 * n2 - 0.1 * knob
+    ao = np.clip(0.6 + 0.4 * knob - 0.3 * pit, 0.3, 1.0)
+    save_pbr_set("coralline", np.clip(alb, 0.0, 1.0), h, rough, ao, nrm_strength=6.0)
+
+
 # ==============================================================================
 # PART 2: SCULPTED 3D REEF MESH BUILDERS (Blender bmesh -> GLB)
 # ==============================================================================
@@ -1541,70 +1623,7 @@ def build_anemone(variant):
 
 
 # ------------------------------------------------------------------------------
-# 5. HONEYCOMB / STAR CRATER CORAL DOME (inspired by lowpoly_coral_pack crimson dome!)
-# ------------------------------------------------------------------------------
-def build_honeycomb_coral(variant):
-    rng = np.random.default_rng(9000 + variant * 71)
-    ob, me, bm, uv1, uv2, col = make_mesh_object(f"honeycomb_coral_{variant}")
-
-    # Generate ~55 random corallite crater centers on the upper hemisphere so the
-    # mesh itself has real sculpted 3D polygonal pits & raised fleshy walls!
-    n_cells = 54 + variant * 10
-    cell_dirs = []
-    # Fibonacci hemisphere distribution + organic jitter for realistic biological packing
-    golden = math.pi * (3.0 - math.sqrt(5.0))
-    for i in range(n_cells):
-        z = 1.0 - (i + 0.5) / float(n_cells) * 0.88
-        r = math.sqrt(max(0.0, 1.0 - z * z))
-        th = golden * i + rng.uniform(-0.18, 0.18)
-        d = Vector((math.cos(th) * r, math.sin(th) * r, z)).normalized()
-        cell_dirs.append(d)
-
-    rad_x = 1.05 if variant == 0 else 1.20
-    rad_y = 0.92 if variant == 0 else 0.98
-    rad_z = 0.54 if variant == 0 else 0.64
-    ph = rng.uniform(0, 10.0)
-    n_lat = 22
-    n_lon = 36
-    rings = []
-    for il in range(n_lat + 1):
-        theta = (il / float(n_lat)) * (math.pi * 0.62)
-        sin_t = max(math.sin(theta), 0.012)
-        cos_t = math.cos(theta)
-        ring = []
-        for jl in range(n_lon):
-            phi = (jl / float(n_lon)) * math.tau
-            d = Vector((sin_t * math.cos(phi), sin_t * math.sin(phi), cos_t))
-            # Find nearest & second-nearest corallite crater (3D spherical Voronoi!)
-            d1 = 1e9
-            d2 = 1e9
-            for cd in cell_dirs:
-                dist = (d - cd).length
-                if dist < d1:
-                    d2 = d1
-                    d1 = dist
-                elif dist < d2:
-                    d2 = dist
-            edge = d2 - d1
-            # Raised polygonal septa wall where edge is small; deep indented crater at cell center!
-            wall = max(0.0, min(1.0, 1.0 - edge / 0.11))
-            crater = max(0.0, min(1.0, 1.0 - d1 / 0.15))
-            lobe = 1.0 + 0.11 * math.sin(phi * 3.0 + ph) * sin_t + 0.06 * math.cos(phi * 5.0 - ph)
-            relief = 1.0 + 0.065 * wall - 0.085 * (crater ** 1.4)
-            pos = Vector((d.x * rad_x * lobe * relief, d.y * rad_y * lobe * relief, d.z * rad_z * relief))
-            pos.z = max(pos.z - 0.08, -0.14)
-            h_fac = max(0.0, min(1.0, (pos.z + 0.10) / (rad_z + 0.12)))
-            # Deep dark polyp sockets + glowing fleshy raised walls
-            ao = (0.28 + 0.72 * (h_fac ** 0.65)) * (0.45 + 0.55 * (1.0 - crater * 0.75) + 0.18 * wall)
-            ao = max(0.16, min(1.0, ao))
-            ring.append((pos, (jl / float(n_lon) * 2.4, il / float(n_lat) * 1.8), (0.0, h_fac), (ao, ao * 0.94, ao * 0.90, 0.0)))
-        rings.append(ring)
-    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
-    finish_and_export(ob, me, bm, f"honeycomb_coral_{variant}.glb")
-
-
-# ------------------------------------------------------------------------------
-# 6. SHELLS AND SHEETS: thorny oyster (decor), pearl oyster and sea lettuce
+# 5. SHELLS AND SHEETS: thorny oyster (decor), pearl oyster and sea lettuce
 #     (the two food resources). Colours live in the vertex colours; the maps
 #     add growth lines, porcelain, mantle and nacre detail.
 # ------------------------------------------------------------------------------
@@ -1937,7 +1956,7 @@ def build_ulva(variant):
 
 
 # ------------------------------------------------------------------------------
-# 7. GALÁPAGOS PAVONA / PORITES LUMPY CORAL MOUND (exact silhouette of Photo 5!)
+# 6. GALÁPAGOS PAVONA / PORITES LUMPY CORAL MOUND (exact silhouette of Photo 5!)
 # ------------------------------------------------------------------------------
 def build_reef_mound(variant):
     """Broad, low-to-medium terraced lumpy boulder-coral colony (Pavona clavus).
@@ -1999,7 +2018,7 @@ def build_reef_mound(variant):
 
 
 # ------------------------------------------------------------------------------
-# 8. GALÁPAGOS BLACK LONG-SPINED SEA URCHIN CLUSTER (inspired by spined_sea_coral!)
+# 7. GALÁPAGOS BLACK LONG-SPINED SEA URCHIN CLUSTER (inspired by spined_sea_coral!)
 # ------------------------------------------------------------------------------
 def build_urchin_cluster(variant):
     """Authentic Galápagos black reef sea urchins (Diadema mexicanum) tucked in rock crevices."""
@@ -2045,7 +2064,7 @@ def build_urchin_cluster(variant):
 
 
 # ------------------------------------------------------------------------------
-# 9. GALÁPAGOS ALGAE: rock turf, Caulerpa, Sargassum and the Eisenia sea palm
+# 8. GALÁPAGOS ALGAE: rock turf, Caulerpa, Sargassum and the Eisenia sea palm
 # ------------------------------------------------------------------------------
 def _path(base, d0, d1, length, segs):
     """Points from base along a line that turns from direction d0 to d1."""
@@ -2355,7 +2374,7 @@ def build_eisenia(variant):
 
 
 # ------------------------------------------------------------------------------
-# 10. GALÁPAGOS STONY CORALS: Porites lobata, Pocillopora and laminar Pavona
+# 9. GALÁPAGOS STONY CORALS: Porites lobata, Pocillopora and laminar Pavona
 # ------------------------------------------------------------------------------
 def add_ring_grid(bm, uv1, uv2, col, rings):
     """Closed rings joined by quads. Each ring is a list of (pos, uv, uv2,
@@ -2740,7 +2759,7 @@ def build_pavona_plate(variant):
 
 
 # ------------------------------------------------------------------------------
-# 11. GALÁPAGOS SUN CORALS AND BLACK CORAL: Tubastraea and Antipathes
+# 10. GALÁPAGOS SUN CORALS AND BLACK CORAL: Tubastraea and Antipathes
 # ------------------------------------------------------------------------------
 def build_tubastraea(variant):
     """Tubastraea, the orange sun corals of the Galápagos walls, overhangs and
@@ -2935,6 +2954,282 @@ def build_black_coral(variant):
     finish_and_export(ob, me, bm, f"black_coral_{variant}.glb", normals=_bush_normals(c.z), normals_from=n_stem_faces)
 
 
+# ------------------------------------------------------------------------------
+# 11. GALÁPAGOS ROCK GRAZERS AND CRUSTS: the pencil urchin, giant barnacles,
+#     encrusting sponges and coralline algae
+# ------------------------------------------------------------------------------
+CRUST_BEND = 2.5   # crusts and barnacle patches drape like a cap on a rock this round (m)
+
+
+def _drape(x, y):
+    """How far below its root a crust's underside lies at (x, y) (model units,
+    at scale 1): it curves down like a cap on a rock CRUST_BEND round, so
+    WorldDecor can lay it on a rounded rock without sinking it."""
+    return (x * x + y * y) / (2.0 * CRUST_BEND)
+
+
+def build_pencil_urchin(variant):
+    """Eucidaris galapagensis, the Galápagos pencil urchin, the commonest
+    grazer of the islands' rocky reefs (it scrapes them down to pink coralline
+    crust): a dark red-brown test, narrow pale ambulacra between five pairs of
+    columns of thick, blunt primary spines, each on a smooth collar, the
+    shafts fouled with algal film and coralline crust. Variant 1 is an older
+    one: bigger, its spines longer and a few broken short."""
+    rng = np.random.default_rng(21000 + variant * 71)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"pencil_urchin_{variant}")
+    r_t = 0.042 if variant == 0 else 0.05
+    ez = 0.74
+    cz = r_t * 0.44 - 0.003
+    ph0 = rng.uniform(0.0, math.tau)
+
+    def ambulacrum(phi):
+        # 1 on an ambulacrum (between two column pairs), 0 on the interambulacra
+        d = abs(math.remainder(phi - ph0 - math.tau / 10.0, math.tau / 5.0))
+        return 1.0 - _smooth(0.07, 0.16, d)
+
+    def on_test(th, phi):
+        return Vector((math.sin(th) * math.cos(phi) * r_t, math.sin(th) * math.sin(phi) * r_t, cz + math.cos(th) * r_t * ez))
+
+    def test(th, phi):
+        sh = 0.42 + 0.14 * max(0.0, math.cos(th))
+        c = _mix((sh, sh * 0.62, sh * 0.58, 0.0), (0.7, 0.6, 0.52, 0.0), 0.8 * ambulacrum(phi))
+        return on_test(th, phi), (0.0, 0.0), c
+
+    # the test, down past its rim to the flattened underside on the rock
+    add_dome(bm, uv1, uv2, col, test, 2.2, 5, 16, 0.3)
+    thetas = (0.58, 1.08, 1.56)
+    lens = (0.72, 1.0, 1.04)
+    L0 = 0.068 if variant == 0 else 0.084
+    rs0 = 0.0078 if variant == 0 else 0.0088
+    broken = set(rng.choice(30, 3, replace=False).tolist()) if variant == 1 else set()
+    k = 0
+    for c in range(10):
+        phi_c = ph0 + (c // 2) * math.tau / 5.0 + (-0.2 if c % 2 == 0 else 0.2)
+        for row in range(3):
+            th = thetas[row] + rng.uniform(-0.06, 0.06)
+            phi = phi_c + rng.uniform(-0.05, 0.05) + (0.06 if row % 2 else -0.06)
+            b = on_test(th, phi)
+            nrm = Vector((b.x / r_t ** 2, b.y / r_t ** 2, (b.z - cz) / (r_t * ez) ** 2)).normalized()
+            d = (nrm + Vector((rng.uniform(-0.12, 0.12), rng.uniform(-0.12, 0.12), rng.uniform(-0.06, 0.1)))).normalized()
+            L = L0 * lens[row] * rng.uniform(0.88, 1.1)
+            if k in broken:
+                L *= rng.uniform(0.35, 0.5)
+            k += 1
+            # the lowest spines prop the urchin up: their tips rest on the rock, never in it
+            if b.z + d.z * L < 0.006:
+                dz = (0.006 - b.z) / L
+                hz = Vector((d.x, d.y, 0.0)).normalized() * math.sqrt(max(1e-6, 1.0 - dz * dz))
+                d = Vector((hz.x, hz.y, dz))
+            rs = rs0 * rng.uniform(0.88, 1.08)
+            t = rng.uniform(0.86, 1.08)
+            cols = [(0.4 * t, 0.3 * t, 0.28 * t, 0.0), (0.76 * t, 0.68 * t, 0.64 * t, 0.0), (0.84 * t, 0.78 * t, 0.74 * t, 0.0)]
+            add_coral_tube(bm, uv1, uv2, col, [b - d * (rs * 0.4), b + d * (L * 0.1), b + d * L],
+                           [rs * 0.55, rs * 1.02, rs * 0.86], 5, cols, [0.0, 0.0, 0.0],
+                           rng.uniform(0.0, 1.0), 7.0, cap="fan")
+    finish_and_export(ob, me, bm, f"pencil_urchin_{variant}.glb")
+
+
+def build_barnacle(variant):
+    """Giant barnacles (Megabalanus peninsularis) crowded on shallow Galápagos
+    rock: steep volcano-shaped shells of six ribbed wall plates whose tips
+    tooth the rim, pink-purple stripes on white; most shut by their pale
+    opercular plates, some feeding with a cupped fan of dark cirri, an empty
+    shell (where the barnacle blennies live). The bigger, older ones in the
+    middle, the outer ones leaning out. Draped like a cap (_drape)."""
+    rng = np.random.default_rng(22000 + variant * 73)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"barnacle_{variant}")
+    R = 0.075 if variant == 0 else 0.12
+    n_b = 8 if variant == 0 else 12
+    n_open = 2 if variant == 0 else 3
+    spots = []
+    for _ in range(4000):
+        if len(spots) >= n_b:
+            break
+        a = rng.uniform(0.0, math.tau)
+        d = R * math.sqrt(rng.uniform())
+        rb = rng.uniform(0.016, 0.026) * (1.25 - 0.45 * d / R)
+        p = (d * math.cos(a), d * math.sin(a))
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) > (rb + qr) * 0.92 for q, qr in spots):
+            spots.append((p, rb))
+    kinds = ["shut"] * len(spots)
+    order = rng.permutation(len(spots))
+    for i in order[:n_open]:
+        kinds[i] = "open"
+    kinds[order[n_open]] = "empty"
+    n_s = 12
+    z_up = Vector((0.0, 0.0, 1.0))
+    for i, ((px, py), rb) in enumerate(spots):
+        kind = kinds[i]
+        dn = math.hypot(px, py) / R
+        out = Vector((px, py, 0.0)).normalized() if dn > 1e-3 else Vector((1.0, 0.0, 0.0))
+        axis = (z_up + out * (0.45 * dn) + Vector((rng.uniform(-0.1, 0.1), rng.uniform(-0.1, 0.1), 0.0))).normalized()
+        h = rb * rng.uniform(1.5, 2.1)
+        b0 = Vector((px, py, -_drape(px, py) - 0.006))
+        fa = _frame(axis)
+        rot = rng.uniform(0.0, math.tau)
+        tint = (1.0, rng.uniform(0.9, 1.0), rng.uniform(0.92, 1.04))
+
+        def ring(t, r, rgba, teeth=0.0, row=None):
+            # plate middles at the even corners, sutures (grooves) at the odd ones;
+            # the base ring lies flat on the rock, the others round the axis
+            pts = []
+            tex_v = (0.04 + 0.62 * t) if row is None else row
+            c = (rgba[0] * tint[0], rgba[1] * tint[1], rgba[2] * tint[2], rgba[3])
+            for j in range(n_s):
+                ang = rot + math.tau * j / n_s
+                rd = fa[0] * math.cos(ang) + fa[1] * math.sin(ang)
+                rr = r * (1.0 if j % 2 == 0 else 0.9)
+                if t == 0.0:
+                    pos = b0 + Vector((rd.x, rd.y, 0.0)).normalized() * rr
+                else:
+                    pos = b0 + axis * (h * t + teeth * (1.0 if j % 2 == 0 else -0.35)) + rd * rr
+                pts.append((pos, _uv(j / n_s, tex_v), (0.0, 0.0), c))
+            pts.append((None, _uv(1.0, tex_v), (0.0, 0.0), c))
+            return pts
+
+        inner_t = {"shut": 0.93, "open": 0.9, "empty": 0.8}[kind]
+        add_ring_grid(bm, uv1, uv2, col, [
+            ring(0.0, rb * 1.08, (0.55, 0.5, 0.52, 0.0)), ring(0.42, rb * 0.86, (0.86, 0.82, 0.84, 0.0)),
+            ring(0.82, rb * 0.62, (1.0, 0.97, 0.97, 0.0)), ring(1.0, rb * 0.5, (1.0, 0.97, 0.97, 0.0), teeth=0.06 * h),
+            ring(inner_t, rb * 0.34, (0.7, 0.62, 0.6, 0.0))])
+        # the opercular plates shut in a low pale beak, or the shell's dark hollow
+        if kind == "shut":
+            lid = ring(inner_t, rb * 0.34, (0.9, 0.86, 0.8, 0.0), row=BARNACLE_PLAIN[0] + 0.01)
+            mid = (bm.verts.new(b0 + axis * (h * 0.99)), _uv(0.5, BARNACLE_PLAIN[1] - 0.01), (0.0, 0.0), (0.98, 0.95, 0.9, 0.0))
+        else:
+            lid = ring(inner_t, rb * 0.34, (0.42, 0.36, 0.34, 0.0))
+            mid = (bm.verts.new(b0 + axis * (h * (0.62 if kind == "open" else 0.2))), _uv(0.5, 0.5), (0.0, 0.0), (0.16, 0.12, 0.12, 0.0))
+        lv = [bm.verts.new(q[0]) for q in lid[:-1]]
+        for j in range(n_s):
+            _face(bm, uv1, uv2, col, [(lv[j],) + lid[j][1:], (lv[(j + 1) % n_s],) + lid[j + 1][1:], mid])
+        if kind != "open":
+            continue
+        # feeding: the cirri rise from the opening and curl over in a cupped fan
+        look = Vector((rng.normal(), rng.normal(), 0.0)).normalized()
+        side = axis.cross(look).normalized()
+        fwd = side.cross(axis).normalized()
+        root = b0 + axis * (h * 0.84)
+        for cc in range(5):
+            s_a = (cc / 4.0 - 0.5) * 1.4
+            d0 = (axis + side * (math.sin(s_a) * 0.7) - fwd * 0.2).normalized()
+            L = rb * rng.uniform(1.5, 2.0)
+            p1 = root + d0 * (L * 0.55)
+            p2 = p1 + (d0 * 0.35 + fwd * 0.8 + side * (math.sin(s_a) * 0.2)).normalized() * (L * 0.5)
+            add_coral_tube(bm, uv1, uv2, col, [root, p1, p2], [0.0024, 0.0017, 0.0006], 3,
+                           [(0.36, 0.26, 0.2, 0.0), (0.5, 0.38, 0.28, 0.0), (0.86, 0.76, 0.6, 0.0)],
+                           [0.0, 0.0, 0.0], 1.0 - BARNACLE_PLAIN[1] + 0.01, 0.4)
+    finish_and_export(ob, me, bm, f"barnacle_{variant}.glb")
+
+
+def _crust_sheet(bm, uv1, uv2, col, rng, R0, T, lobes, bumps, colour, rim_colour, n_rings, n_eq, uv_per_rad):
+    """The sheet of a crust: a low lens with a lobed margin that rounds off and
+    thins onto the rock, with low bumps, draped (_drape); its rings crowd
+    towards the margin. Its colour turns to rim_colour there. Returns rim(phi)
+    and height(x, y) of its top."""
+    lob = [(k, rng.uniform(0.3, 1.0) * lobes / k ** 0.6, rng.uniform(0.0, math.tau)) for k in (2, 3, 5, 8)]
+    seed = int(rng.integers(1, 1 << 20))
+
+    def rim(phi):
+        return R0 * (1.0 + sum(a * math.sin(k * phi + p) for k, a, p in lob))
+
+    def top(x, y, f):
+        bump = _vnoise3(Vector((x * 16.0, y * 16.0, 0.37)), seed) - 0.5
+        return T * max(0.0, 1.0 - f ** 2.4) ** 0.5 * (1.0 + bumps * bump) - _drape(x, y) - 0.004 * f ** 6
+
+    def surf(th, phi):
+        f = math.sin(th)
+        rr = rim(phi) * f
+        x, y = rr * math.cos(phi), rr * math.sin(phi)
+        return Vector((x, y, top(x, y, f))), (0.0, 0.0), _mix(colour, rim_colour, _smooth(0.72, 1.0, f))
+
+    add_dome(bm, uv1, uv2, col, surf, math.pi / 2, n_rings, n_eq, uv_per_rad)
+
+    def height(x, y):
+        return top(x, y, min(1.0, math.hypot(x, y) / rim(math.atan2(y, x))))
+    return rim, height
+
+
+def build_encrusting_sponge(variant):
+    """An encrusting sponge spread over the rock, as orange, red and yellow
+    ones paint the shaded Galápagos walls: a thin sheet with a lobed margin
+    that thins out onto the rock, low rounded bumps, and a few oscula (its
+    exhalant vents: little volcanoes with a dark mouth) on the thicker parts.
+    Draped like a cap (_drape)."""
+    rng = np.random.default_rng(23000 + variant * 79)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"encrusting_sponge_{variant}")
+    R0 = 0.2 if variant == 0 else 0.27
+    T = 0.026 if variant == 0 else 0.032
+    rim, height = _crust_sheet(bm, uv1, uv2, col, rng, R0, T, 0.16 if variant == 0 else 0.22, 0.8,
+                               (0.78, 0.74, 0.72, 0.0), (1.0, 0.95, 0.9, 0.0), 8, 36, 0.62)
+    n_os = 3 if variant == 0 else 5
+    spots = []
+    for _ in range(600):
+        if len(spots) >= n_os:
+            break
+        a = rng.uniform(0.0, math.tau)
+        f = rng.uniform(0.0, 0.6) ** 0.8
+        p = (rim(a) * f * math.cos(a), rim(a) * f * math.sin(a))
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) > 0.075 for q in spots):
+            spots.append(p)
+    n_s = 8
+    for px, py in spots:
+        ro = rng.uniform(0.011, 0.016) * (1.0 if variant == 0 else 1.15)
+        hc = rng.uniform(0.008, 0.016)
+        c0 = Vector((px, py, height(px, py)))
+        rot = rng.uniform(0.0, math.tau)
+
+        def ring(z, r, v, rgba):
+            pts = [(c0 + Vector((math.cos(rot + math.tau * j / n_s) * r, math.sin(rot + math.tau * j / n_s) * r, z)),
+                    (j / n_s, v), (0.0, 0.0), rgba) for j in range(n_s)]
+            pts.append((None, (1.0, v), (0.0, 0.0), rgba))
+            return pts
+
+        rings = [ring(-0.004, ro * 1.4, 0.0, (0.78, 0.74, 0.72, 0.0)), ring(hc, ro * 0.8, 0.08, (1.0, 0.96, 0.92, 0.0)),
+                 ring(hc - 0.003, ro * 0.52, 0.11, (0.6, 0.52, 0.5, 0.0)), ring(hc * 0.25, ro * 0.36, 0.16, (0.22, 0.17, 0.16, 0.0))]
+        vr = add_ring_grid(bm, uv1, uv2, col, rings)
+        mid = (bm.verts.new(c0 + Vector((0.0, 0.0, -0.002))), (0.5, 0.2), (0.0, 0.0), (0.1, 0.08, 0.08, 0.0))
+        last = rings[-1]
+        for j in range(n_s):
+            _face(bm, uv1, uv2, col, [(vr[-1][j],) + last[j][1:], (vr[-1][(j + 1) % n_s],) + last[j + 1][1:], mid])
+    finish_and_export(ob, me, bm, f"encrusting_sponge_{variant}.glb")
+
+
+def build_coralline_crust(variant):
+    """Crustose coralline algae painting the grazed Galápagos rock pink: a thin
+    chalky crust with a wavy, paler growing margin, bulging into rounded knobs,
+    a few low ones on variant 0, many on the knobbly variant 1. Draped like a
+    cap (_drape)."""
+    rng = np.random.default_rng(24000 + variant * 83)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"coralline_crust_{variant}")
+    R0 = 0.22 if variant == 0 else 0.26
+    T = 0.012 if variant == 0 else 0.015
+    rim, height = _crust_sheet(bm, uv1, uv2, col, rng, R0, T, 0.2, 0.6,
+                               (0.72, 0.66, 0.7, 0.0), (1.0, 0.97, 0.97, 0.0), 7, 34, 0.55)
+    n_k = 6 if variant == 0 else 16
+    knobs = []
+    for _ in range(2000):
+        if len(knobs) >= n_k:
+            break
+        a = rng.uniform(0.0, math.tau)
+        f = math.sqrt(rng.uniform()) * 0.6
+        rk = rng.uniform(0.014, 0.022) if variant == 0 else rng.uniform(0.014, 0.028)
+        p = (rim(a) * f * math.cos(a), rim(a) * f * math.sin(a))
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) > (rk + qr) * 1.1 for q, qr in knobs):
+            knobs.append((p, rk))
+    for (px, py), rk in knobs:
+        hk = rk * rng.uniform(0.35, 0.6) * (0.7 if variant == 0 else 1.0)
+        z0 = height(px, py) - 0.004
+        wob = rng.uniform(0.0, math.tau)
+
+        def knob(th, phi, px=px, py=py, rk=rk, hk=hk, z0=z0, wob=wob):
+            rr = rk * math.sin(th) * (1.0 + 0.1 * math.sin(3.0 * phi + wob))
+            c = _mix((0.72, 0.66, 0.7, 0.0), (0.94, 0.9, 0.9, 0.0), math.cos(th))
+            return Vector((px + rr * math.cos(phi), py + rr * math.sin(phi), z0 + hk * math.cos(th))), (0.0, 0.0), c
+
+        add_dome(bm, uv1, uv2, col, knob, math.pi / 2, 3, 10, 0.08)
+    finish_and_export(ob, me, bm, f"coralline_crust_{variant}.glb")
+
+
 # ==============================================================================
 # MAIN
 # ==============================================================================
@@ -2946,9 +3241,11 @@ BUILDERS = [
     ("tubastraea", build_tubastraea, 2), ("sea_fan", build_sea_fan, 2), ("black_coral", build_black_coral, 2),
     ("sponge", build_sponge_cluster, 2), ("sea_grass", build_sea_grass, 2),
     ("eisenia", build_eisenia, 2), ("anemone", build_anemone, 2),
-    ("honeycomb_coral", build_honeycomb_coral, 2), ("spondylus", build_spondylus, 2),
+    ("spondylus", build_spondylus, 2),
     ("reef_mound", build_reef_mound, 2), ("urchin_cluster", build_urchin_cluster, 2), ("caulerpa", build_caulerpa, 2),
     ("rock_algae_turf", build_rock_algae_turf, 2), ("sargassum", build_sargassum, 2),
+    ("pencil_urchin", build_pencil_urchin, 2), ("barnacle", build_barnacle, 2),
+    ("encrusting_sponge", build_encrusting_sponge, 2), ("coralline_crust", build_coralline_crust, 2),
     ("pearl_oyster", build_pearl_oyster, 1), ("ulva", build_ulva, 1),
 ]
 # texture sets of their own (the shared coral, sponge and seagrass sets come
@@ -2959,7 +3256,8 @@ OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "pearl_oyster": generat
                 "eisenia": generate_eisenia_texture, "porites": generate_porites_texture,
                 "pocillopora": generate_pocillopora_texture, "pavona_plate": generate_pavona_plate_texture,
                 "sea_fan": generate_pacifigorgia_texture, "tubastraea": generate_tubastraea_texture,
-                "black_coral": generate_antipathes_texture}
+                "black_coral": generate_antipathes_texture, "pencil_urchin": generate_eucidaris_texture,
+                "barnacle": generate_barnacle_texture, "coralline_crust": generate_coralline_texture}
 
 if __name__ == "__main__":
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

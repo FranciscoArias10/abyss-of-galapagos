@@ -125,14 +125,16 @@ static func _static_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, basis: Basis,
 const FOOT := {
 	"rock_algae_turf": [0.8, 0.06, 0.92, 0.25], "caulerpa": [0.45, 0.02, 0.85, 0.25],
 	"sargassum": [0.12, 0.03, 0.3, 1.0], "eisenia": [0.18, 0.05, 0.2, 1.2],
-	"porites": [0.8, 0.06, 0.8, 0.7], "honeycomb_coral": [1.05, 0.1, 0.8, 0.6],
+	"porites": [0.8, 0.06, 0.8, 0.7],
 	"pocillopora": [0.3, 0.05, 0.6, 0.55], "damicornis": [0.25, 0.04, 0.55, 0.45],
 	"pavona_plate": [0.12, 0.04, 0.0, 0.6],
 	"sponge": [0.5, 0.08, 0.5, 1.0], "sea_fan": [0.1, 0.05, 0.35, 0.8], "black_coral": [0.12, 0.04, 0.25, 1.7],
 	"anemone": [0.34, 0.04, 0.85, 0.4],
 	"spondylus": [0.12, 0.02, 1.0, 0.16], "urchin_cluster": [0.45, 0.02, 0.85, 0.3],
 	"reef_mound": [1.1, 0.16, 0.75, 0.7], "sea_grass": [0.85, 0.05, 0.7, 0.8],
-	"tubastraea": [0.15, 0.012, 1.0, 0.12],
+	"tubastraea": [0.15, 0.012, 1.0, 0.12], "pencil_urchin": [0.1, 0.01, 0.9, 0.12],
+	"barnacle": [0.12, 0.006, 1.0, 0.07], "encrusting_sponge": [0.22, 0.008, 1.0, 0.05],
+	"coralline_crust": [0.24, 0.006, 1.0, 0.04],
 }
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
 ## Mesh families whose bodies bend and interleave (algae, grass, sea palms): they
@@ -142,6 +144,10 @@ const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "sea_grass
 ## their model -Z. Their footing is measured along that outward axis: FOOT
 ## sink is how deep the root is set into the face, height how far they reach.
 const SHELF := ["pavona_plate"]
+## Crusts (coralline algae, encrusting sponges, barnacle patches) curve down
+## like a cap on a rock this round (m; make_reef.py _drape), so _plant_crust
+## lays them right on the rock along its normal, not sunk.
+const CRUST_BEND := 2.5
 const SPOT_CELL := 4.0
 static var _geo := {}   # flora mesh id -> [AABB, rim radius at scale 1, rigid]
 ## Diagnostics (tools/check_seabed.gd): when on, why plants were turned down,
@@ -379,8 +385,9 @@ static func _chunk_meshes() -> Dictionary:
 	# Sculpted PBR reef coral, sponge, thorny oyster, urchin & swaying algae assets (tools/blender/make_reef.py)
 	for base_id in [
 		"porites", "pavona_plate", "pocillopora", "damicornis", "tubastraea", "sea_fan",
-		"black_coral", "sponge", "sea_grass", "eisenia", "anemone", "honeycomb_coral",
-		"spondylus", "reef_mound", "urchin_cluster",
+		"black_coral", "sponge", "sea_grass", "eisenia", "anemone",
+		"spondylus", "reef_mound", "urchin_cluster", "pencil_urchin", "barnacle",
+		"encrusting_sponge", "coralline_crust",
 		"caulerpa", "sargassum", "rock_algae_turf"
 	]:
 		for v in 2:
@@ -397,9 +404,6 @@ static func _chunk_meshes() -> Dictionary:
 		# Galápagos Pavona / Porites broad lumpy boulder coral mounds (Photo 5!)
 		"pavona_ochre": AssetFactory.reef_material("coral_pavona", Color(0.84, 0.56, 0.28), Color(0.72, 0.58, 0.32), 0.0, 0.0, 0.68, 0.05, 1.20, 1.3),
 		"pavona_olive": AssetFactory.reef_material("coral_pavona", Color(0.66, 0.56, 0.34), Color(0.54, 0.52, 0.30), 0.0, 0.0, 0.72, 0.05, 1.20, 1.3),
-		# Crimson / terracotta cratered honeycomb star coral dome (lowpoly_coral_pack inspiration!)
-		"honeycomb_red": AssetFactory.reef_material("coral_honeycomb", Color(0.88, 0.24, 0.20), Color(0.80, 0.36, 0.22), 0.0, 0.0, 0.36, 0.12, 1.35, 1.2, Color(0, 0, 0), 0.0, false, 0.40),
-		"honeycomb_plum": AssetFactory.reef_material("coral_honeycomb", Color(0.68, 0.26, 0.44), Color(0.82, 0.40, 0.26), 0.0, 0.0, 0.38, 0.12, 1.35, 1.2, Color(0, 0, 0), 0.0, false, 0.40),
 		# Thorny oysters (Spondylus) on the rock: hue in the vertex colours, a faint glint on
 		# the rows of tiny eyes along the mantle lips
 		"spondylus": AssetFactory.reef_material("spondylus", Color(0.82, 0.82, 0.82), Color(0.76, 0.78, 0.82), 0.0, 0.0, 0.62, 0.10, 1.1, 1.0, Color(0.70, 0.95, 1.0), 0.8, false, 0.3, true),
@@ -425,6 +429,18 @@ static func _chunk_meshes() -> Dictionary:
 		"fan_yellow": AssetFactory.reef_material("pacifigorgia", Color(0.96, 0.74, 0.24), Color(0.96, 0.60, 0.20), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4),
 		# Galápagos black long-spined sea urchins (Diadema mexicanum)
 		"urchin_black": AssetFactory.reef_material("gorgonian", Color(0.10, 0.09, 0.13), Color(0.16, 0.11, 0.18), 0.04, 0.06, 0.48, 0.0, 0.7, 2.0, Color(0, 0, 0), 0.0, false, 0.35),
+		# Galápagos pencil urchins (Eucidaris galapagensis): red-brown test and thick blunt
+		# spines fouled with algal film and pink coralline crust (all in the texture)
+		"urchin_pencil": AssetFactory.reef_material("urchin_pencil", Color(1.0, 0.96, 0.94), Color(0.96, 0.90, 0.88), 0.0, 0.0, 0.55, 0.05, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
+		# Giant barnacles (Megabalanus peninsularis): pink-purple striped shells, pale lids
+		"barnacle": AssetFactory.reef_material("barnacle", Color(1.0, 0.96, 0.98), Color(0.96, 0.90, 0.96), 0.0, 0.0, 0.5, 0.06, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
+		# Encrusting sponges on the shaded walls and ceilings: orange, red or yellow
+		"sponge_crust_orange": AssetFactory.reef_material("sponge", Color(1.0, 0.50, 0.20), Color(0.98, 0.42, 0.16), 0.0, 0.0, 0.72, 0.2, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
+		"sponge_crust_red": AssetFactory.reef_material("sponge", Color(0.90, 0.24, 0.16), Color(0.94, 0.32, 0.20), 0.0, 0.0, 0.72, 0.2, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
+		"sponge_crust_yellow": AssetFactory.reef_material("sponge", Color(1.0, 0.82, 0.30), Color(0.94, 0.72, 0.22), 0.0, 0.0, 0.72, 0.2, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
+		# Crustose coralline algae: chalky pink or lilac crusts with pale growing margins
+		"coralline_pink": AssetFactory.reef_material("coralline", Color(0.92, 0.62, 0.70), Color(0.86, 0.58, 0.68), 0.0, 0.0, 0.85, 0.05, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
+		"coralline_lilac": AssetFactory.reef_material("coralline", Color(0.78, 0.62, 0.80), Color(0.72, 0.58, 0.76), 0.0, 0.0, 0.85, 0.05, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
 		# Galápagos algae coloured by their own textures (tools/blender/make_reef.py):
 		# mixed rock turf (red and olive-brown filaments, green threads, Dictyota) and
 		# Caulerpa and golden-brown Sargassum, each shading as one soft mass
@@ -640,6 +656,35 @@ static func _plant_shelf(add: Callable, bkey: String, fam: String, p: Vector3, n
 	return add.call(bkey, Transform3D(Seabed.basis_up(Vector3.UP, atan2(-out.x, -out.z), s), pos), false)
 
 
+## A crust (see CRUST_BEND) on the rock at p, whose normal there is nrm: laid along
+## the normal right on the surface, sunk only by its family's FOOT sink. Turned
+## down where the rock falls away under its rim faster than the crust drapes
+## (an edge or a corner) or rises well into it.
+static func _plant_crust(add: Callable, bkey: String, fam: String, p: Vector3, nrm: Vector3, s: float, yaw: float) -> bool:
+	if not add.call(bkey, Transform3D(Basis.from_scale(Vector3.ONE * s), p), true):
+		return false
+	var f: Array = FOOT[fam]
+	var r := _rim(bkey, fam) * s * 0.9
+	var t1 := nrm.cross(Vector3.RIGHT if absf(nrm.x) < 0.9 else Vector3.FORWARD).normalized()
+	var t2 := nrm.cross(t1)
+	var drape := r * r / (2.0 * CRUST_BEND * s)
+	var lift := 0.06 + r * 0.3
+	var reach := lift + drape + 0.05
+	for k in 6:
+		var ang := yaw + (k + 0.5) * TAU / 6.0
+		var q := p + (t1 * cos(ang) + t2 * sin(ang)) * r
+		var t := Seabed.first_hit(q + nrm * lift, q + nrm * (lift - reach))
+		if t < 0.0:
+			return false   # the rock falls away under the rim: an edge
+		var drop := t * reach - lift
+		if drop > drape + 0.012 or drop < -0.05:
+			return false
+	var pos := p - nrm * float(f[1]) * s
+	if not (_rooted(pos, nrm) and _clear(p, nrm, float(f[3]) * s)):
+		return false
+	return add.call(bkey, Transform3D(Seabed.basis_up(nrm, yaw, s), pos), false)
+
+
 ## The base holds: it sits in rock or sand, or touches a surface just under it
 ## (a thin lip can leave it in open water).
 static func _rooted(pos: Vector3, up: Vector3) -> bool:
@@ -699,6 +744,17 @@ static func _black_coral(rng: RandomNumberGenerator, v: int) -> String:
 	return "black_coral_%d|%s" % [v, "black_coral" if rng.randf() < 0.6 else "black_coral_gold"]
 
 
+## Bucket key of an encrusting sponge: orange, red or yellow.
+static func _sponge_crust(rng: RandomNumberGenerator, v: int) -> String:
+	var r := rng.randf()
+	return "encrusting_sponge_%d|%s" % [v, "sponge_crust_orange" if r < 0.45 else ("sponge_crust_red" if r < 0.75 else "sponge_crust_yellow")]
+
+
+## Bucket key of a crust of coralline algae, pink or lilac.
+static func _coralline(rng: RandomNumberGenerator, v: int) -> String:
+	return "coralline_crust_%d|%s" % [v, "coralline_pink" if rng.randf() < 0.6 else "coralline_lilac"]
+
+
 ## Bucket key of a Porites lobata boulder in one of its colours.
 static func _porites(rng: RandomNumberGenerator, v: int) -> String:
 	return "porites_%d|%s" % [v, ["porites_tan", "porites_cream", "porites_mauve"][rng.randi() % 3]]
@@ -744,24 +800,32 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 		var roll := rng.randf()
 		var v := rng.randi() % 2
 		if nrm.y > 0.55:
-			# lit tops: algal turf, Sargassum, Caulerpa, corals; sea palms (Eisenia) on broad tops
+			# lit tops: algal turf, Sargassum, Caulerpa, giant barnacles in the shallows, pink
+			# coralline crusts and the pencil urchins that graze the rock down to them, corals;
+			# sea palms (Eisenia) on broad tops
 			if depth > 6.0 and depth < 32.0 and nrm.y > 0.82 and roll < 0.12:
 				var sy := rng.randf_range(0.9, 1.2)
 				if Seabed.rock_below(p.x, p.z, p.y + 1.5 * sy, p.y + 0.3).is_empty():
 					_plant(add, "eisenia_%d|eisenia" % v, "eisenia", p, nrm, rng.randf_range(0.9, 1.25), yaw, sy)
-			elif depth < 30.0 and roll < 0.34:
+			elif depth < 30.0 and roll < 0.3:
 				var s2 := rng.randf_range(0.7, 1.15)
 				_plant(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", p, nrm, s2, yaw, s2 * rng.randf_range(0.9, 1.3))
-			elif depth < 22.0 and roll < 0.5:
+			elif depth < 14.0 and roll < 0.37:
+				_plant_crust(add, "barnacle_%d|barnacle" % v, "barnacle", p, nrm, rng.randf_range(0.8, 1.3), yaw)
+			elif depth < 22.0 and roll < 0.46:
 				_plant(add, "sargassum_%d|sargassum" % v, "sargassum", p, nrm, rng.randf_range(0.8, 1.2), yaw)
-			elif roll < 0.62:
+			elif roll < 0.54:
 				_plant(add, "caulerpa_%d|caulerpa" % v, "caulerpa", p, nrm, rng.randf_range(0.9, 1.4), yaw)
-			elif roll < 0.74:
+			elif depth > 4.0 and roll < 0.62:
+				_plant_crust(add, _coralline(rng, v), "coralline_crust", p, nrm, rng.randf_range(0.7, 1.2), yaw)
+			elif depth > 3.0 and roll < 0.69:
+				_plant(add, "pencil_urchin_%d|urchin_pencil" % v, "pencil_urchin", p, nrm, rng.randf_range(0.85, 1.25), yaw)
+			elif roll < 0.78:
 				var bc := _branching_coral(rng, v)
 				_plant(add, bc[0], bc[1], p, nrm, bc[2], yaw)
-			elif roll < 0.82:
+			elif roll < 0.85:
 				_plant(add, _porites(rng, v), "porites", p, nrm, rng.randf_range(0.6, 1.1), yaw)
-			elif roll < 0.9:
+			elif roll < 0.92:
 				if depth > 26.0:
 					_plant(add, "anemone_%d|anemone_deep" % v, "anemone", p, nrm, rng.randf_range(0.7, 1.3), yaw)
 				else:
@@ -769,30 +833,46 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 			elif depth > 6.0:
 				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), yaw)
 		elif nrm.y > -0.3:
-			# flanks: plate corals jutting out, fans, sponges, Caulerpa, sun corals in the shade
-			if shade or (depth > 12.0 and roll < 0.3):
+			# flanks: plate corals jutting out, fans, sponges, coralline crusts, barnacles in the
+			# shallows, Caulerpa, pencil urchins; sun corals and encrusting sponges in the shade
+			if shade:
+				if roll < 0.68:
+					_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.8, 1.4), yaw)
+				else:
+					_plant_crust(add, _sponge_crust(rng, v), "encrusting_sponge", p, nrm, rng.randf_range(0.7, 1.15), yaw)
+			elif depth > 12.0 and roll < 0.3:
 				_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.8, 1.4), yaw)
 			elif roll < 0.25:
 				_plant_shelf(add, "pavona_plate_%d|%s" % [v, "pavona_plate_brown" if rng.randf() < 0.6 else "pavona_plate_olive"], "pavona_plate", p, nrm, rng.randf_range(0.8, 1.3))
-			elif roll < 0.45 and depth > 4.0:
+			elif roll < 0.4 and depth > 4.0:
 				# spread along the face, leaning out of it
 				var wall_yaw := atan2(-nrm.x, -nrm.z) + rng.randf_range(-0.4, 0.4)
 				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.6), wall_yaw)
-			elif roll < 0.6:
+			elif roll < 0.5:
 				_plant(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", p, nrm, rng.randf_range(0.55, 1.0), yaw)
+			elif roll < 0.58:
+				_plant_crust(add, _sponge_crust(rng, v), "encrusting_sponge", p, nrm, rng.randf_range(0.7, 1.15), yaw)
+			elif roll < 0.66 and depth > 3.0:
+				_plant_crust(add, _coralline(rng, v), "coralline_crust", p, nrm, rng.randf_range(0.7, 1.2), yaw)
+			elif roll < 0.73 and depth < 14.0:
+				_plant_crust(add, "barnacle_%d|barnacle" % v, "barnacle", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 			elif roll < 0.8 and depth < 30.0:
 				_plant(add, "caulerpa_%d|caulerpa" % v, "caulerpa", p, nrm, rng.randf_range(0.8, 1.3), yaw)
-			elif roll < 0.88 and depth < 35.0:
+			elif roll < 0.86 and depth < 35.0:
 				_plant(add, "damicornis_%d|%s" % [v, "damicornis_cream" if rng.randf() < 0.55 else "damicornis_pink"], "damicornis", p, nrm, rng.randf_range(0.8, 1.2), yaw)
+			elif roll < 0.9:
+				_plant(add, "pencil_urchin_%d|urchin_pencil" % v, "pencil_urchin", p, nrm, rng.randf_range(0.85, 1.25), yaw)
 			elif roll < 0.95 and depth < 45.0:
 				_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 			else:
 				_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 		elif shade or nrm.y < -0.55:
-			# under lips and overhangs: sun corals and fans hanging from the ceiling
-			if roll < 0.64:
+			# under lips and overhangs: sun corals, encrusting sponges and fans hanging from the ceiling
+			if roll < 0.52:
 				_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.9, 1.5), yaw)
-			elif roll < 0.8 and depth < 45.0:
+			elif roll < 0.68:
+				_plant_crust(add, _sponge_crust(rng, v), "encrusting_sponge", p, nrm, rng.randf_range(0.7, 1.15), yaw)
+			elif roll < 0.82 and depth < 45.0:
 				_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.25), yaw)
 			elif depth > 5.0:
 				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
@@ -828,16 +908,21 @@ static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerat
 		var v := rng.randi() % 2
 		var roll := rng.randf()
 		if depth < 28.0:
-			if roll < 0.15:
+			if roll < 0.06:
 				var s := rng.randf_range(1.0, 1.7)
 				_plant_ground(add, "sea_grass_%d|%s" % [v, "grass_emerald" if rng.randf() < 0.6 else "grass_gold"], "sea_grass", x, z, s, yaw, s * rng.randf_range(0.8, 1.25))
+			elif roll < 0.15:
+				_plant_ground(add, "caulerpa_%d|caulerpa" % v, "caulerpa", x, z, rng.randf_range(0.9, 1.4), yaw)
 			elif roll < 0.27:
 				var s := rng.randf_range(0.7, 1.3)
 				_plant_ground(add, "reef_mound_%d|%s" % [v, "pavona_ochre" if v == 0 else "pavona_olive"], "reef_mound", x, z, s, yaw, s * rng.randf_range(0.85, 1.2))
 			elif roll < 0.38:
 				_plant_ground(add, _porites(rng, v), "porites", x, z, rng.randf_range(0.7, 1.3), yaw)
 			elif roll < 0.47:
-				_plant_ground(add, "honeycomb_coral_%d|%s" % [v, "honeycomb_red" if v == 0 else "honeycomb_plum"], "honeycomb_coral", x, z, rng.randf_range(0.7, 1.3), yaw)
+				# pencil urchins wander off the rock onto the sand at its foot
+				var ux := c.x + cos(a) * foot * rng.randf_range(0.92, 1.1)
+				var uz := c.z + sin(a) * foot * rng.randf_range(0.92, 1.1)
+				_plant_ground(add, "pencil_urchin_%d|urchin_pencil" % v, "pencil_urchin", ux, uz, rng.randf_range(0.85, 1.25), yaw)
 			elif roll < 0.57:
 				var bc := _branching_coral(rng, v)
 				_plant_ground(add, bc[0], bc[1], x, z, bc[2], yaw)
@@ -928,11 +1013,11 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			var r := rng.randf()
 			if sargassum_bed and r < 0.5:
 				_plant_ground(add, "sargassum_%d|sargassum" % v, "sargassum", gx, gz, rng.randf_range(0.85, 1.3), rng.randf() * TAU)
-			elif r < 0.38:
+			elif r < 0.42:
 				_plant_ground(add, "caulerpa_%d|caulerpa" % v, "caulerpa", gx, gz, s * 0.9, rng.randf() * TAU)
-			elif r < 0.62:
+			elif r < 0.7:
 				_plant_ground(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", gx, gz, s * 0.8, rng.randf() * TAU, s * 0.8 * rng.randf_range(0.8, 1.2))
-			elif r < 0.75:
+			elif r < 0.84:
 				_plant_ground(add, "sargassum_%d|sargassum" % v, "sargassum", gx, gz, rng.randf_range(0.8, 1.2), rng.randf() * TAU)
 			else:
 				_plant_ground(add, "sea_grass_%d|%s" % [v, grass_mat], "sea_grass", gx, gz, s, rng.randf() * TAU, s * rng.randf_range(0.8, 1.25))
@@ -955,7 +1040,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 				var bc := _branching_coral(rng, v)
 				_plant_ground(add, bc[0], bc[1], ax, az, bc[2], yaw)
 			else:
-				_plant_ground(add, "honeycomb_coral_%d|%s" % [v, "honeycomb_red" if v == 0 else "honeycomb_plum"], "honeycomb_coral", ax, az, rng.randf_range(0.7, 1.2), yaw)
+				_plant_ground(add, _porites(rng, v), "porites", ax, az, rng.randf_range(0.6, 1.0), yaw)
 
 	# --- 3. sea-palm beds (Eisenia galapagensis): dense stands, Sargassum and Caulerpa between them
 	var palm_beds := _count(rng, 230)
@@ -1036,10 +1121,10 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		var parts := bkey.split("|")
 		var mesh_id := parts[0]
 		var mat_id := parts[1]
-		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
+		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
 		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa")
 		var is_grass := mesh_id.begins_with("sea_grass") or is_algae_cutout
-		var is_low_coral := mesh_id.begins_with("honeycomb_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
+		var is_low_coral := mesh_id.begins_with("coralline_") or mesh_id.begins_with("encrusting_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
 		var is_palm := mesh_id.begins_with("eisenia")
 		var vis := 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (70.0 if is_palm else (46.0 if mesh_id.begins_with("sargassum") else 60.0)))))
 		_emit_multimesh(chunk, m.get(mesh_id), mats.get(mat_id), buckets[bkey], vis, is_palm)

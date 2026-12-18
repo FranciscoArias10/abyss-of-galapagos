@@ -800,8 +800,9 @@ const _GALLERY_MAT := {
 	"sea_fan": "fan_red", "tubastraea": "tubastraea_sun", "pavona_plate_0": "pavona_plate_brown", "pavona_plate_1": "pavona_plate_olive",
 	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "damicornis_0": "damicornis_cream",
 	"damicornis_1": "damicornis_pink", "sea_grass": "grass_emerald", "reef_mound_0": "pavona_ochre",
-	"reef_mound_1": "pavona_olive", "honeycomb_coral_0": "honeycomb_red",
-	"honeycomb_coral_1": "honeycomb_plum", "urchin_cluster": "urchin_black", "spondylus": "spondylus",
+	"reef_mound_1": "pavona_olive", "urchin_cluster": "urchin_black", "spondylus": "spondylus",
+	"pencil_urchin": "urchin_pencil", "barnacle": "barnacle", "encrusting_sponge_0": "sponge_crust_orange",
+	"encrusting_sponge_1": "sponge_crust_red", "coralline_crust_0": "coralline_pink", "coralline_crust_1": "coralline_lilac",
 }
 
 
@@ -861,7 +862,9 @@ func _flora_gallery(page: int) -> void:
 		mm.mesh = mesh
 		mm.instance_count = 1
 		var turn := deg_to_rad(float(args.get("flora_yaw", "0")))   # --flora_yaw=DEG shows another side
-		mm.set_instance_transform(0, Transform3D(Basis(Vector3.UP, player.rotation.y + turn).scaled(Vector3.ONE * s), Vector3(pos.x, gy - 0.03 * s, pos.z)))
+		# its base a little into the sand: 3 cm, less for flat ones (crusts, barnacles)
+		var sink := minf(0.03, box.size.y * 0.12) * s
+		mm.set_instance_transform(0, Transform3D(Basis(Vector3.UP, player.rotation.y + turn).scaled(Vector3.ONE * s), Vector3(pos.x, gy - sink, pos.z)))
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		if mat:

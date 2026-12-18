@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d1hip5u01stnh"
-path.s3tc="res://.godot/imported/coral_honeycomb_rough_ao.png-44868bc87e6313db56cdc7d41f410dc2.s3tc.ctex"
+uid="uid://s8iim3yglbrs"
+path.s3tc="res://.godot/imported/urchin_pencil_normal.png-ff27d3c69138b20988ccc21a211025b1.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/reef/coral_honeycomb_rough_ao.png"
-dest_files=["res://.godot/imported/coral_honeycomb_rough_ao.png-44868bc87e6313db56cdc7d41f410dc2.s3tc.ctex"]
+source_file="res://assets/textures/reef/urchin_pencil_normal.png"
+dest_files=["res://.godot/imported/urchin_pencil_normal.png-ff27d3c69138b20988ccc21a211025b1.s3tc.ctex"]
 
 [params]
 
@@ -22,7 +22,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=2
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

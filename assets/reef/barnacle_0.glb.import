@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://ca1olieilcge5"
-path="res://.godot/imported/honeycomb_coral_0.glb-92daa65c5fda2ea0166385d47c6ab71f.scn"
+uid="uid://yve6sqxcq4ae"
+path="res://.godot/imported/barnacle_0.glb-3a87f438b300af2efcce247e273a074f.scn"
 
 [deps]
 
-source_file="res://assets/reef/honeycomb_coral_0.glb"
-dest_files=["res://.godot/imported/honeycomb_coral_0.glb-92daa65c5fda2ea0166385d47c6ab71f.scn"]
+source_file="res://assets/reef/barnacle_0.glb"
+dest_files=["res://.godot/imported/barnacle_0.glb-3a87f438b300af2efcce247e273a074f.scn"]
 
 [params]
 

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b0ol0b583n0op"
-path.s3tc="res://.godot/imported/coral_honeycomb_normal.png-61634530da77b16e09f5c471c216602e.s3tc.ctex"
+uid="uid://bh28ysquu4wra"
+path.s3tc="res://.godot/imported/barnacle_albedo.png-8a418832b91fa53e6d59c0d874606ffc.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,21 +11,24 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/reef/coral_honeycomb_normal.png"
-dest_files=["res://.godot/imported/coral_honeycomb_normal.png-61634530da77b16e09f5c471c216602e.s3tc.ctex"]
+source_file="res://assets/textures/reef/barnacle_albedo.png"
+dest_files=["res://.godot/imported/barnacle_albedo.png-8a418832b91fa53e6d59c0d874606ffc.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
 compress/high_quality=false
+compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=1
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0
