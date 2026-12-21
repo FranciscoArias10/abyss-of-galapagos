@@ -19,9 +19,9 @@ const WATCH_AT := 0.8          # watch position along the forearm (0 elbow, 1 wr
 const LOOK_WATCH := Vector3(-0.18, -0.17, -0.30)
 const LOOK_DIR := Vector3(0.95, 0.14, -0.30)   # forearm lifted cleanly in the lower-left view, projecting upward
 # swimming flat underwater the breaststroke pulls under the chest, out of sight:
-# the arms turn up and in at the shoulder by these angles so it plays in front of you
-const SWIM_LIFT := 0.5
+# the arms turn up (DiverBody.swim_turn) and in at the shoulder so it plays in front of you
 const SWIM_IN := 0.42
+const SWIM_CLEAR := 0.3        # the palms never pass closer than this to the eyes
 # front crawl at the surface, RIGHT arm, relative to actual shoulder in body-horizon
 # space (units = fraction of full arm reach up + fore, so the elbow never hyper-locks).
 # 8 evenly spaced cyclic waypoints sampled with periodic Catmull-Rom (C1 smooth velocity):
@@ -975,11 +975,20 @@ func _apply(delta: float) -> void:
 		var use_horizon := false
 		var sv := body.swim_view
 		if sv > 0.001:
-			var rc := Basis(Vector3.RIGHT, SWIM_LIFT * sv) * Basis(Vector3.UP, SWIM_IN * sv * side)
+			var rc := Basis(Vector3.RIGHT, body.swim_turn * sv) * Basis(Vector3.UP, SWIM_IN * sv * side)
 			var tb := T.basis.orthonormalized()
 			var rs := tb * rc * tb.inverse()
 			var gu := skel.get_bone_global_pose(iu)
 			skel.set_bone_global_pose(iu, Transform3D(rs * gu.basis, gu.origin))
+			# never closer than this to the eyes: the arm swings out at the shoulder
+			var sh := Ti * skel.get_bone_global_pose(iu).origin
+			var palm := Ti * (skel.get_bone_global_pose(ih) * (arm["rest_hand"] as Transform3D).affine_inverse() * Vector3(0, 0, -0.09))
+			var push := palm.normalized() * maxf(SWIM_CLEAR - palm.length(), 0.0) * sv
+			var ax := (palm - sh).cross(push)
+			if ax.length() > 0.0001:
+				gu = skel.get_bone_global_pose(iu)
+				rs = tb * Basis(ax.normalized(), ax.length() / (palm - sh).length_squared()) * tb.inverse()
+				skel.set_bone_global_pose(iu, Transform3D(rs * gu.basis, gu.origin))
 		var S := Ti * skel.get_bone_global_pose(iu).origin
 		var E: Vector3
 		var H: Vector3

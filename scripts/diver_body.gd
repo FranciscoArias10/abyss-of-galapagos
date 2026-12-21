@@ -13,12 +13,17 @@ extends Node3D
 ## the model is a little taller than the player's eye height (Player.EYE_Y +
 ## 0.8 above the feet): scaled so its eyes are at the camera
 const SCALE := 0.9
-## the point between the eyes, in the model's rest pose (skeleton space)
+## the point between the eyes, in the model's rest pose (skeleton space), and
+## the two joints of the neck that carry it: the base of the neck and the skull's
 const EYE_REST := Vector3(0.0, 1.687, -0.073)
-## swimming flat underwater: where the shoulders sit relative to the camera
+const NECK_REST := Vector3(0.0, 1.503, 0.042)
+const SKULL_REST := Vector3(0.0, 1.575, -0.032)
+## swimming flat underwater, looking ahead: where the shoulders sit relative to
+## the camera (what the neck gives with the head tipped back, a touch closer)
 const SWIM_SHOULDERS := Vector3(0.0, -0.1, 0.16)
 ## head-up crawl at the water surface: shoulders sit right at the waterline
 const SURFACE_SHOULDERS := Vector3(0.0, -0.20, 0.10)
+const WATER_FILL := 2.2        # how much the glow of the water lights the suit in the shade
 
 @export_group("Body Posture & Blending")
 @export var pitch_smoothing := 6.0         # body pitch follow rate (1/s)
@@ -31,7 +36,8 @@ var player: Player
 var character: DiverCharacter
 var third_person := false: set = set_third_person
 var current_pose := "stand"    # stand / air / float / surface_crawl / surface_back / swim
-var swim_view := 0.0           # 0 .. 1 underwater breaststroke (DiverArms raises the stroke into view)
+var swim_view := 0.0           # 0 .. 1 underwater breaststroke (DiverArms turns the stroke into view)
+var swim_turn := 0.0           # how far (rad, + up), from how the neck is bent
 var cam_follow := 0.0          # 0 camera at the player's head .. 1 camera at the body's eyes (falling, getting up)
 var _oneshot := ""             # a clip that plays to its end before the state machine resumes
 var _oneshot_end := 0.0
@@ -41,6 +47,10 @@ var _was_dead := false
 var _chest := -1
 var _shoulders := []
 var _eye_in_chest := Vector3.ZERO
+var _chest_rest_inv := Transform3D.IDENTITY
+var _wet := 0.0                # 0 the feet on the floor place the body .. 1 the neck does (in the water, in the air)
+var _flat := 0.0               # 0 .. 1 swimming flat (SWIM_SHOULDERS / SURFACE_SHOULDERS)
+var _fill := Vector3(-1, 0, 0)
 
 
 func setup(p: Player) -> void:
@@ -52,7 +62,8 @@ func setup(p: Player) -> void:
 	var sk := character.skeleton
 	_chest = sk.find_bone("chest")
 	_shoulders = [sk.find_bone("upper_arm.L"), sk.find_bone("upper_arm.R")]
-	_eye_in_chest = sk.get_bone_global_rest(_chest).affine_inverse() * EYE_REST
+	_chest_rest_inv = sk.get_bone_global_rest(_chest).affine_inverse()
+	_eye_in_chest = _chest_rest_inv * EYE_REST
 	# own render layer: the head-mounted flashlight does not blow out your own
 	# arms and legs right in front of it
 	for mi in character.find_children("*", "MeshInstance3D", true, false):
@@ -79,6 +90,15 @@ func one_shot(clip: String, from := 0.0, to := 0.0, speed := 1.0, blend := 0.25)
 func eye_local() -> Vector3:
 	var sk := character.skeleton
 	return character.transform * (sk.get_bone_global_pose(_chest) * _eye_in_chest)
+
+
+## The eyes with the head turned `flex` radians from the chest's own forward (up
+## is +, chin to chest is -), in the model's rest pose: half the turn is made at
+## the base of the neck and the rest at the skull, so with the chin down the eyes
+## come forward over the chest instead of sinking into the collar.
+static func eye_at(flex: float) -> Vector3:
+	return NECK_REST + Basis(Vector3.RIGHT, flex * 0.5) * (SKULL_REST - NECK_REST) \
+			+ Basis(Vector3.RIGHT, flex) * (EYE_REST - SKULL_REST)
 
 
 func _process(delta: float) -> void:
@@ -181,12 +201,11 @@ func _process(delta: float) -> void:
 				var spd := v.length()
 				if spd > 0.4:
 					var horiz := maxf(Vector2(v.x, v.z).length(), 0.25)
-					var travel_w := smoothstep(0.4, 1.4, spd)
-					if local_v.z <= 0.25:
-						pitch = clampf(atan2(v.y, horiz), -1.15, 1.15) * travel_w
-					else:
-						# swimming backward underwater: gentle tilt without atan2 quadrant flip
-						pitch = clampf(-atan2(v.y, horiz) * 0.4, -0.45, 0.45) * travel_w
+					var climb := atan2(v.y, horiz)
+					# swimming backward underwater: a gentle tilt instead. Only when most of
+					# the way is backward: a current drifting a rising diver is not
+					var back := smoothstep(0.35, 0.7, local_v.z / spd)
+					pitch = lerpf(clampf(climb, -1.15, 1.42), clampf(-climb * 0.4, -0.45, 0.45), back) * smoothstep(0.4, 1.4, spd)
 			"surface_crawl":
 				# head up at the waterline, hips and flutter-kicking legs submerged
 				pitch = surface_crawl_pitch
@@ -196,20 +215,20 @@ func _process(delta: float) -> void:
 			"air":
 				# subtle athletic lean: open when rising/breaching, leaning slightly forward while falling
 				pitch = clampf(player.velocity.y * 0.022, -0.18, 0.14)
-	if not third_person:
-		character.set_fp_trunk_hidden((pose == "swim" or pose == "surface_crawl") and not player.dead)
-	# SWIM_LIFT / SWIM_IN is only for underwater breaststroke (never interferes with surface crawl or air)
+	# the stroke is only turned into view underwater (never in the surface crawl or the air)
 	swim_view = move_toward(swim_view, 1.0 if pose == "swim" and not player.dead and not third_person else 0.0, delta * 3.5)
 	var k := 1.0 - exp(-pitch_smoothing * delta)
 	_pitch = lerpf(_pitch, pitch, k)
 	transform = Transform3D(Basis(Vector3.RIGHT, _pitch), Vector3.ZERO)
 	# --- placement: the body's eyes at the camera. On land the feet stay on
 	# the floor (only the horizontal follows), so looking down you see your
-	# chest, your legs and your feet stride under you. Swimming flat, the
-	# shoulders sit just below and behind the camera so strokes sweep through
-	# the view cleanly. Airborne / treading, the body stays upright with eyes at
-	# the camera. Falling down, getting up or picking something up, the camera
-	# follows the eyes instead (cam_follow).
+	# chest, your legs and your feet stride under you. In the water and in the
+	# air the body hangs from the head: the neck bends as far as the view is
+	# turned from the chest, so rising with the chin down shows chest, belly and
+	# kicking legs. Swimming flat and looking ahead, the shoulders sit just below
+	# and behind the camera so strokes sweep through the view cleanly. Falling
+	# down, getting up or picking something up, the camera follows the eyes
+	# instead (cam_follow).
 	var follow := player.dead or _oneshot == "stand_up_alt" or _oneshot == "pick_up"
 	cam_follow = move_toward(cam_follow, 1.0 if follow else 0.0, delta * (3.0 if follow else 1.5))
 	var target := transform.basis.inverse() * player.head.position
@@ -218,20 +237,40 @@ func _process(delta: float) -> void:
 	if want == "struggle":
 		target += Vector3(0, -0.05, 0.2)   # the flailing arms stay off the camera
 	var off := target - eye_now
-	if pose == "swim" or pose == "surface_crawl":
-		var sh := (sk.get_bone_global_pose(_shoulders[0]).origin + sk.get_bone_global_pose(_shoulders[1]).origin) * 0.5
-		var sh_off := SURFACE_SHOULDERS if pose == "surface_crawl" else SWIM_SHOULDERS
-		off = target + sh_off - character.transform.basis * sh
-	elif pose == "stand":
+	if pose == "stand":
 		# Lower body smoothly with crouch_t while keeping feet planted on the ground
 		off.y = -0.8 - 0.34 * player.crouch_t
 		# Shift the upright body slightly rearward relative to the eyes so looking
 		# down shows the solid front of the wetsuit chest & legs instead of the neck cut
 		if not third_person:
 			off.z += 0.11 + 0.05 * player.crouch_t
-	elif not third_person:
-		off.z += 0.09
-	if follow:
-		off = _off   # the body does its own move; the camera goes with it
-	_off = _off.lerp(off, 1.0 - exp(-offset_smoothing * delta))
-	character.position = _off
+	if follow:   # the body does its own move; the camera goes with it
+		_off = character.position
+		_wet = 0.0
+		return
+	# hanging from the head: exact every frame, the clip already moves smoothly
+	var chest := character.transform.basis * (sk.get_bone_global_pose(_chest) * _chest_rest_inv).basis
+	var gaze := transform.basis.inverse() * (player.head.transform.basis * Vector3.FORWARD)
+	var flex := atan2(gaze.dot(chest.y), -gaze.dot(chest.z))
+	flex = clampf(flex + TAU if flex < -2.2 else flex, -1.4, 1.9)   # what a neck can do
+	# the captured stroke reaches along the body, a little low: turned so it passes
+	# before the eyes wherever they look, and left alone with the chin on the chest
+	swim_turn = maxf(flex - 1.07, -0.75) * smoothstep(-0.9, -0.2, flex)
+	var hung := target - character.transform.basis * (sk.get_bone_global_pose(_chest) * (_chest_rest_inv * eye_at(flex)))
+	_flat = move_toward(_flat, 1.0 if pose == "swim" or pose == "surface_crawl" else 0.0, delta * 4.0)
+	if _flat > 0.0:
+		var sh := (sk.get_bone_global_pose(_shoulders[0]).origin + sk.get_bone_global_pose(_shoulders[1]).origin) * 0.5
+		var sh_off := SURFACE_SHOULDERS if player.env_state == Player.EnvState.SURFACE else SWIM_SHOULDERS
+		hung = hung.lerp(target + sh_off - character.transform.basis * sh, _flat * smoothstep(0.35, 1.15, flex))
+	_wet = move_toward(_wet, 0.0 if pose == "stand" else 1.0, delta * 4.0)
+	_off = hung if _wet >= 1.0 else _off.lerp(off, 1.0 - exp(-offset_smoothing * delta))
+	character.position = _off.lerp(hung, _wet * _wet * (3.0 - 2.0 * _wet))
+	# light off the bright sand and water all around, on the suit's shaded side
+	var fill := Vector3.ZERO
+	if in_water and Game.instance and Game.instance.env:
+		var c := Game.instance.env.fog_light_color
+		c = c.lerp(Color(c.v, c.v, c.v), 0.55)
+		fill = Vector3(c.r, c.g, c.b) * WATER_FILL * player.submersion
+	if fill.distance_squared_to(_fill) > 0.00002:
+		_fill = fill
+		character.set_fill(fill)

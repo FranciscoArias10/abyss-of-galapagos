@@ -36,7 +36,6 @@ signal outfit_changed
 var skeleton: Skeleton3D
 var worn := {}                 # slot -> item id
 var first_person := false: set = set_first_person
-var _fp_trunk := false          # first person, swimming flat: only the arms are drawn
 var _parts := {}               # mesh node name -> MeshInstance3D
 var anim: AnimationPlayer      # plays the clips of anims.glb on this skeleton
 static var _lib: AnimationLibrary
@@ -138,12 +137,11 @@ func set_first_person(on: bool) -> void:
 	_refresh()
 
 
-## First person, swimming flat: the trunk and legs are behind the camera and
-## not drawn, only the arms.
-func set_fp_trunk_hidden(on: bool) -> void:
-	if on != _fp_trunk:
-		_fp_trunk = on
-		_refresh()
+## Light added to the shaded side of the suit (the glow of the water).
+func set_fill(light: Vector3) -> void:
+	for mi: MeshInstance3D in _parts.values():
+		if mi.material_override is ShaderMaterial:
+			(mi.material_override as ShaderMaterial).set_shader_parameter("fill", light)
 
 
 func part(mesh_name: String) -> MeshInstance3D:
@@ -159,8 +157,6 @@ func _mask(regions: Array) -> int:
 
 func _refresh() -> void:
 	var fp := _mask(FIRST_PERSON_HIDDEN) if first_person else 0
-	if first_person and _fp_trunk:
-		fp |= _mask([Region.TORSO, Region.THIGH, Region.SHIN, Region.FOOT])
 	var covered := 0
 	for slot in worn:
 		covered |= _mask(ITEMS[worn[slot]]["covers"])

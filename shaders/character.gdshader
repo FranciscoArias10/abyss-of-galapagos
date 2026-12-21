@@ -19,6 +19,9 @@ uniform float brightness = 1.0;
 uniform float rim_amount = 0.15;
 uniform float specular_amount = 0.45;
 uniform float subsurface = 0.0;
+// the glow of the water and the bright sand around the diver: keeps the shaded
+// side of a dark suit readable
+uniform vec3 fill = vec3(0.0);
 
 varying flat int region;
 varying float rel_eye_y;
@@ -44,4 +47,7 @@ void fragment() {
 	RIM = rim_amount;
 	RIM_TINT = 0.3;
 	SSS_STRENGTH = subsurface;
+	// strongest from the sand below, weakest on what faces the surface: it models the shapes
+	float down = 0.5 - 0.5 * (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y;
+	EMISSION = ALBEDO * fill * (0.2 + 0.8 * down * down);
 }
