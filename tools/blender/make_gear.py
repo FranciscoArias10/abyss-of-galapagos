@@ -14,6 +14,8 @@ Writes assets/gear/<name>.glb:
   dive_mask_0..2     inventory items (x4 scale), lens facing +Y (Godot -Z)
   dive_light_0..2    inventory items (x4 scale), beam toward +Y (Godot -Z)
   dive_suit          suit repair item (real scale), front toward +Y
+  mask_held_0..2     the mask in the diver's hands (real scale, open inside),
+  mask_held_strap    and its strap, hinged at the buckles
 show=True keeps everything in a "Gear" collection for screenshots.
 Material names avoid those AssetFactory.resolve_material swaps (glass, hull...).
 """
@@ -62,6 +64,9 @@ def materials():
         "neoprene": mat("gear_neoprene", (0.018, 0.03, 0.04), 0.0, 0.78),
         "armor": mat("gear_armor", (0.05, 0.36, 0.4), 0.55, 0.34),
         "copper": mat("gear_copper", (0.72, 0.36, 0.18), 1.0, 0.35),
+        # the held mask: DiverArms gives the lens a see-through material in the game
+        "glass": mat("gear_mask_pane", (0.45, 0.75, 0.82), 0.0, 0.05),
+        "bevel": mat("gear_mask_bevel", (0.10, 0.19, 0.22), 0.0, 0.5),
     }
 
 
@@ -336,6 +341,120 @@ def build_dive_mask(M, tier, x0=0.0):
     return ob
 
 
+# ---------------------------------------------- dive mask held in the hands ---
+#
+# The mask DiverArms takes off the face and puts back on, at real scale and seen
+# mostly from the inside: glass, silicone skirt with its folded seal, nose pocket.
+# Origin at the centre of the glass, lens facing +Y (Godot -Z), +Z up. The glass
+# opening has the outline of the HUD's mask frame (HUD.MASK_SHADER), so close to
+# the eyes (DiverArms._worn_dist) both coincide and the 3D mask can take over from
+# it. After changing the shape, fit the hands again: fit_mask_grip.py.
+
+GLASS_A, GLASS_H, GLASS_N = 0.0689, 0.0410, 4.2   # half width (DiverArms.MASK_GLASS), half height, corner shape
+
+
+# (t, y, nose y, nose z, outward offset) of the skirt's loops
+SKIRT_OUT = ((0.30, -0.009, -0.014, -0.040, 0.0022), (0.50, -0.0155, 0.000, -0.0495, 0.0022),
+             (0.72, -0.0225, 0.0125, -0.0580, 0.0022), (0.90, -0.030, 0.0080, -0.0690, 0.0022),
+             (1.00, -0.0375, -0.0085, -0.0745, 0.0020), (1.02, -0.043, -0.0245, -0.0755, 0.0010))
+SKIRT_IN = ((1.00, -0.0465, -0.0335, -0.0745, 0.0), (0.93, -0.0478, -0.0375, -0.0715, 0.0),
+            (0.84, -0.0457, -0.037, -0.0680, 0.0), (0.78, -0.0420, -0.035, -0.0660, 0.0),
+            (0.80, -0.0395, -0.0325, -0.0670, 0.0), (0.88, -0.038, -0.028, -0.0695, 0.0),
+            (0.92, -0.0345, -0.020, -0.0715, 0.0), (0.86, -0.0285, -0.0065, -0.0705, 0.0),
+            (0.70, -0.021, 0.0070, -0.0645, 0.0), (0.46, -0.0140, 0.0092, -0.0565, 0.0),
+            (0.22, -0.0085, -0.001, -0.0465, 0.0), (0.06, -0.0055, -0.0110, -0.0370, 0.0),
+            (0.0, -0.0040, -0.0045, -0.0290, 0.0))
+
+
+def _skirt_loop(k, t, y, nose_y, nose_z, off=0.0):
+    """One loop of the silicone skirt: t 0 at the glass .. 1 at the seal on the
+    face. The seal wraps round the face (deeper at the temples); the points
+    under the nose follow (nose_y, nose_z) instead, which makes the pocket."""
+    inner = outline(GLASS_A, GLASS_H, GLASS_N, k, 0.30 * GLASS_H, 0.26)
+    seal = outline(GLASS_A * 1.27, GLASS_H * 1.36, 3.0, k, 0.0)
+    pts = []
+    for (ax, az), (bx, bz) in zip(inner, seal):
+        x, z = ax + (bx - ax) * t, az + (bz - az) * t
+        r = math.hypot(x / GLASS_A, z / GLASS_H) or 1.0
+        x, z = x * (1.0 + off / (GLASS_A * r)), z * (1.0 + off / (GLASS_H * r))
+        yy = y - 2.3 * t * x * x
+        if az < 0.0:
+            w = math.exp(-(abs(x) / 0.0205) ** 3)
+            yy += (nose_y - yy) * w
+            z += (nose_z - z) * w
+        pts.append((x, yy, z))
+    return pts
+
+
+def build_held_mask(M, tier):
+    b = Builder("mask_held_%d" % tier)
+    k = 96
+    frame_m = [M["polymer"], M["polymer_blue"], M["ti_dark"]][tier]
+    a, h, n = GLASS_A, GLASS_H, GLASS_N
+    bridge = 0.30 * h
+    ring = lambda s, y: at_depth(outline(a + 0.069 * (s - 1.0), h + 0.05 * (s - 1.0), n, k, bridge, 0.26), y)
+    # frame: a solid ring round the glass, lined with silicone on the diver's side
+    front = ((0.995, 0.0), (1.0, 0.002), (1.06, 0.0055), (1.12, 0.0075), (1.17, 0.0065), (1.205, 0.002), (1.215, -0.003))
+    back = ((1.215, -0.003), (1.20, -0.010), (1.13, -0.0125), (1.04, -0.0105), (1.0, -0.0045), (0.995, 0.0))
+    b.loft([ring(s, y) for s, y in front], frame_m)
+    b.loft([ring(s, y) for s, y in back], M["silicone"])
+    # the glass, its polished bevel catching the light
+    b.loft([ring(0.984, -0.0016), ring(1.002, -0.0030)], M["bevel"])
+    b.loft([ring(1.0, 0.0018), ring(0.96, 0.0018)], M["glass"], cap_end=True)
+    # skirt: outer wall back to the face, the seal folded inwards, inner wall
+    # forward to the glass (t, y, nose y, nose z, outward offset)
+    b.loft([_skirt_loop(k, *r) for r in SKIRT_OUT + SKIRT_IN], M["silicone"])
+    # buckles at the temples with their release tabs, where the strap is hinged
+    tab_m = [M["orange"], M["orange"], M["lume"]][tier]
+    for sx in (-1.0, 1.0):
+        bx = lambda y, z, x0, x1: [(sx * x0, y, -z), (sx * x1, y, -z), (sx * x1, y, z), (sx * x0, y, z)]
+        b.loft([bx(0.001, 0.0095, 0.081, 0.0885), bx(-0.004, 0.0125, 0.081, 0.0925), bx(-0.020, 0.0125, 0.083, 0.0945),
+                bx(-0.027, 0.010, 0.087, 0.0935)], frame_m, cap_start=True, cap_end=True)
+        b.loft([bx(-0.006, 0.0062, 0.0915, 0.0953), bx(-0.018, 0.0062, 0.0925, 0.0968)], tab_m, cap_start=True, cap_end=True)
+    if tier >= 1:
+        # high-flow side valves
+        for sx in (-1.0, 1.0):
+            prof = [(0.0, 0.0), (0.0105, 0.0), (0.0105, 0.010 * sx), (0.008, 0.014 * sx), (0.0, 0.014 * sx)]
+            b.lathe(prof, M["orange"] if tier == 1 else M["lume"], axis="X", seg=20, origin=(sx * 0.082, 0.0, 0.026))
+    if tier >= 2:
+        # rebreather: hoses from the cheeks to the twin canisters
+        for sx in (-1.0, 1.0):
+            prof = [(0.0, 0.0), (0.010, 0.0), (0.0135, 0.005), (0.0135, 0.052), (0.010, 0.058), (0.004, 0.060), (0.0, 0.060)]
+            b.lathe(prof, M["ti"], axis="Z", seg=20, origin=(sx * 0.050, 0.004, -0.125))
+            b.lathe([(0.0141, 0.016), (0.0141, 0.021)], M["lume"], axis="Z", seg=20,
+                    origin=(sx * 0.050, 0.004, -0.125), cap_start=False, cap_end=False)
+            hose = []
+            for i in range(9):
+                t = i / 8.0
+                p = (sx * (0.050 + 0.004 * math.sin(math.pi * t)), 0.004 - 0.006 * t, -0.066 + 0.026 * t)
+                hose.append([(p[0] + math.cos(TAU * j / 10) * 0.005, p[1] + math.sin(TAU * j / 10) * 0.005, p[2]) for j in range(10)])
+            b.loft(hose, M["rubber"])
+    return b.finish(sharp_deg=40.0)
+
+
+def build_held_strap(M):
+    """Head strap as a loop hinged at the buckles (origin = the hinge axis),
+    pointing back (-Y): DiverArms lets it swing down once off the head."""
+    b = Builder("mask_held_strap")
+    n = 36
+    for sz in (-1.0, 1.0):
+        loops = []
+        for i in range(n + 1):
+            th = math.pi * i / n
+            back = math.sin(th)
+            # one band at the buckles, split in two round the back of the head
+            split = 0.0055 + 0.0085 * max(0.0, back - 0.35) ** 1.2 / 0.65 ** 1.2
+            hw = 0.0053
+            x, y = 0.0895 * math.copysign(abs(math.cos(th)) ** 0.75, math.cos(th)), -0.125 * back ** 0.8
+            nx, ny = math.cos(th), -math.sin(th)
+            zc = sz * split
+            loops.append([(x - nx * 0.0012, y - ny * 0.0012, zc - hw), (x + nx * 0.0012, y + ny * 0.0012, zc - hw),
+                          (x + nx * 0.0016, y + ny * 0.0016, zc), (x + nx * 0.0012, y + ny * 0.0012, zc + hw),
+                          (x - nx * 0.0012, y - ny * 0.0012, zc + hw)])
+        b.loft(loops, M["rubber"], cap_start=True, cap_end=True)
+    return b.finish(sharp_deg=40.0)
+
+
 # ---------------------------------------------------------------- dive light ---
 
 def build_dive_light(M, tier, x0=0.0):
@@ -491,6 +610,8 @@ def build_all(show=False):
     for t in range(3):
         obs.append(build_dive_mask(M, t, 0.25 + t * 0.85))
         obs.append(build_dive_light(M, t, 0.25 + t * 0.85 + 0.45))
+        obs.append(build_held_mask(M, t))
+    obs.append(build_held_strap(M))
     report = [export(o) for o in obs]
     if show:
         for o in bpy.context.view_layer.objects:

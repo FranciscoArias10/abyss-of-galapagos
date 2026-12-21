@@ -25,31 +25,27 @@ void fragment() {
 }
 """
 
-# the dive mask: dark rubber frame in the corners, a bright rim where the
-# glass meets it, darkening near the rim and a faint reflection on the glass
+# the dive mask as you see it from inside: dark rubber frame in the corners, a
+# bright rim where the glass meets it, darkening near the rim and a faint
+# reflection on the glass. While the hands move the mask, shift and zoom follow
+# the 3D one (DiverArms.mask_frame)
 const MASK_SHADER := """
 shader_type canvas_item;
 uniform float strength = 1.0;
-uniform float aspect = 1.7778;
-uniform float lift = 0.0;    // 0 = on the eyes, 1 = lifted clear of the view
-uniform float press = 0.0;   // seating push at the end of putting it on
+uniform vec2 shift = vec2(0.0);
+uniform float zoom = 1.0;
 void fragment() {
-	// lifting: the mask rises, tips forward (its lower rim leads) and moves away
-	// from the eyes, so the opening looks smaller on the way
-	float away = sin(3.14159 * clamp(lift, 0.0, 1.0));
-	vec2 uv = UV - 0.5;
-	uv.y += lift * 1.32;
-	uv /= vec2(1.0 - 0.10 * away + 0.012 * press, 1.0 - 0.16 * away + 0.012 * press);
-	uv.y *= 1.0 + 0.22 * away * step(0.0, uv.y);
-	vec2 q = abs(uv) * 2.0;
+	vec2 uv = (UV - 0.5 - shift) / zoom + 0.5;
+	vec2 q = abs(uv - 0.5) * 2.0;
 	float n = 4.2;
 	float r = pow(pow(q.x / 1.04, n) + pow(q.y / 1.1, n), 1.0 / n);
+	float glass = 1.0 - smoothstep(0.985, 1.0, r);
 	// silicone skirt from the glass edge to the outer edge of the mask body
-	float frame = smoothstep(0.985, 1.0, r) * (1.0 - smoothstep(1.42, 1.48, r));
+	float frame = smoothstep(0.985, 1.0, r) * (1.0 - smoothstep(1.26, 1.30, r));
 	float rim = exp(-pow((r - 0.975) / 0.008, 2.0));
-	float shade = smoothstep(0.78, 0.985, r) * 0.35;
+	float shade = smoothstep(0.78, 0.985, r) * 0.35 * glass;
 	// reflection streak across the upper-left glass
-	float streak = exp(-pow((UV.x * 0.8 + UV.y - 0.42) / 0.035, 2.0)) * smoothstep(0.55, 0.1, UV.y) * 0.06;
+	float streak = exp(-pow((uv.x * 0.8 + uv.y - 0.42) / 0.035, 2.0)) * smoothstep(0.55, 0.1, uv.y) * 0.06 * glass;
 	vec3 rubber = vec3(0.012, 0.02, 0.026) + vec3(0.03, 0.06, 0.07) * smoothstep(1.06, 1.0, r);
 	vec3 col = mix(vec3(0.0, 0.02, 0.03), rubber, frame);
 	col = mix(col, vec3(0.55, 0.85, 0.95), rim * 0.35 * (1.0 - frame));
@@ -172,6 +168,7 @@ var wet := 0.0                 # water on the mask glass (0 dry .. 1 just surfac
 var wipe_clear := 0.0          # the glass above this screen height (0..1) has been wiped
 var _messages: Array = []
 var _flash := 0.0
+var _bare_eyes := 0.0
 var _t := 0.0
 var _frame_vis := 1.0
 var show_fps := false
@@ -534,25 +531,26 @@ func _process(delta: float) -> void:
 	var cam_wave := Water.wave_height(pl.camera.global_position.x, pl.camera.global_position.z)
 	var underwater := pl.camera.global_position.y < cam_wave - 0.04 and not pl.in_base
 	var deep_submerged := pl.camera.global_position.y < cam_wave - 0.12 and not pl.in_base
-	var no_mask_under := underwater and not pl.mask_worn and not pl.fly_mode
-	# the mask frame moves with the hands that lift it off or bring it down
+	# the mask's frame goes with the 3D mask the hands take off or bring back
 	var lift := pl.mask_lift()
+	# bare eyes under water: the view reddens once the mask is out of the way
+	_bare_eyes = move_toward(_bare_eyes, 1.0 if underwater and lift > 0.7 and not pl.fly_mode else 0.0, delta * 2.0)
 	mask_mat.set_shader_parameter("strength", lerpf(0.55, 0.88, lift) if underwater else 0.15)
 	_frame_vis = move_toward(_frame_vis, 0.0 if pl.dead else 1.0, delta * 3.8)
-	frame_mat.set_shader_parameter("strength", _frame_vis if lift < 0.999 else 0.0)
-	frame_mat.set_shader_parameter("lift", lift)
-	frame_mat.set_shader_parameter("press", pl.mask_press())
+	var frame := pl.arms.mask_frame()
+	frame_mat.set_shader_parameter("shift", frame[0])
+	frame_mat.set_shader_parameter("zoom", frame[1])
+	frame_mat.set_shader_parameter("strength", _frame_vis * float(frame[2]))
 	var vs := get_viewport().get_visible_rect().size
-	frame_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	# Snappy natural clearing (~2.2 s un-wiped, ~1.2 s once wiped); clears immediately if mask removed
 	var wiped := clampf(wipe_clear, 0.0, 1.0)
 	wet = maxf(0.0, wet - delta * lerpf(0.32, 0.95, wiped * wiped))
-	if deep_submerged or not pl.mask_worn:
+	if deep_submerged or lift > 0.2:
 		wet = 0.0
 		wipe_clear = 0.0
 	wet_rect.visible = wet > 0.005
 	if wet_rect.visible:
-		wet_mat.set_shader_parameter("wet", wet)
+		wet_mat.set_shader_parameter("wet", wet * (1.0 - lift / 0.2))
 		wet_mat.set_shader_parameter("clear_y", wipe_clear)
 		wet_mat.set_shader_parameter("t", _t)
 		wet_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
@@ -561,7 +559,7 @@ func _process(delta: float) -> void:
 	var low := clampf((40.0 - pl.health) / 40.0, 0.0, 1.0) * (0.6 + 0.3 * sin(_t * 4.0))
 	var o2 := clampf((pl.max_oxygen() * 0.20 - pl.oxygen) / maxf(pl.max_oxygen() * 0.20, 1.0), 0.0, 1.0) * 0.5
 	var dread_pulse := dread * (0.35 + 0.25 * absf(sin(_t * 5.2)))
-	danger_mat.set_shader_parameter("strength", clampf(_flash + low + o2 + dread_pulse + (0.28 if no_mask_under else 0.0), 0.0, 1.5))
+	danger_mat.set_shader_parameter("strength", clampf(_flash + low + o2 + dread_pulse + 0.28 * _bare_eyes, 0.0, 1.5))
 	title_label.modulate.a = clampf(6.0 - _t, 0.0, 1.0)
 	if _t > 20.0 and _t < 20.5 and help_panel.visible:
 		help_panel.visible = false

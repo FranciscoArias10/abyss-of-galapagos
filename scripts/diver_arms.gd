@@ -5,9 +5,11 @@ extends Node3D
 ## dive computer while the rest of the body keeps swimming or walking, the
 ## right hand wipes the water off the mask when you surface (the drops clear
 ## where the palm passes, HUD.wipe_mask) and reaches out to take what you
-## harvest; swimming at the surface the arms stroke over the water (front
-## crawl, reversed when you swim backward). Each gesture is a two-bone IK pose worked out in camera space and
-## blended over the animated arm by a SkeletonModifier3D, so it always lands
+## harvest; both hands take the mask off the face and put it back on (a 3D mask
+## they hold by the sides, which takes over from the HUD's frame); swimming at
+## the surface the arms stroke over the water (front crawl, reversed when you
+## swim backward). Each gesture is a two-bone IK pose worked out in camera space
+## and blended over the animated arm by a SkeletonModifier3D, so it always lands
 ## after the clip. The dive computer sits on the left forearm; Tab / I raises
 ## it and it shows the inventory. (Child of the camera.)
 
@@ -45,6 +47,25 @@ const BACK_SCULL_KEYS := [
 	[Vector3( 0.14, -0.32, -0.26),  0.08, 0.08,  0.00],   # 0.833 glide inward
 ]
 
+# --- taking the mask off / putting it on (Player.mask_move) ---
+# The right hand's grip on the held mask, fitted by contact in Blender
+# (tools/blender/fit_mask_grip.py): the wrist, the hand's direction and the back
+# of the hand in the mask's space (m; x right, y up, z towards the diver). The
+# left hand mirrors it. Finger joints in radians: [spread, curl 1, 2, 3], and
+# [opposition, spread, curl 1, 2, 3] for the thumb.
+const GRIP_WRIST := Vector3(0.134, -0.070, 0.040)
+const GRIP_FWD := Vector3(-0.255, 0.868, -0.425)
+const GRIP_UP := Vector3(0.921, 0.137, -0.364)
+const GRIP_FINGERS := [[-0.29, 0.26, 0.44, 0.31], [-0.33, 0.33, 0.83, 0.34], [-0.29, 0.58, 0.97, 0.28],
+		[0.01, 0.74, 0.65, 0.36], [0.07, 0.17, -0.55, 0.70, 0.56]]
+const OPEN_FINGERS := [[-0.10, 0.10, 0.22, 0.12], [-0.02, 0.10, 0.25, 0.14], [0.05, 0.14, 0.28, 0.16],
+		[0.12, 0.18, 0.30, 0.18], [-0.10, -0.25, -0.10, 0.10, 0.10]]
+const GRIP_ELBOW := Vector3(0.7, -0.75, 0.2)       # where the elbow points (body space)
+const REACH_VIA := Vector3(0.225, -0.20, -0.20)    # the hands come up in front of the chest, then in to the temples
+const MASK_GLASS := 0.0689                         # half width of the held mask's glass (GLASS_A in make_gear.py)
+const MASK_HELD := Vector3(0.004, -0.036, -0.232)  # held in front of the eyes (camera space)
+const MASK_LOW := Vector3(0.055, -0.35, -0.21)     # on its way to the belt, out of sight
+
 @export_group("Surface & Airborne Animation")
 @export var crawl_torso_roll := 0.36           # total spine + chest roll amplitude in front crawl (rad)
 @export var crawl_clavicle_reach := 0.16       # clavicle forward protraction amplitude (rad)
@@ -74,8 +95,15 @@ var _eat := 99.0               # seconds since eating ocean food
 var _w := 0.0                  # gesture weights this frame
 var _wipe := 0.0
 var _wipe_y := 0.0
-var _mask_w := 0.0             # two-hand mask put-on / take-off animation weight
-var _mask_prog := 0.0          # 0..1 progress along mask toggle gesture
+var _mask_u := 0.0             # point of the mask gesture the hands are at (Player.mask_move)
+var _mask_hands := 1.0         # fades the hands out when the gesture is cut short
+var _held: Node3D              # the 3D mask while it is in the hands
+var _held_mesh: MeshInstance3D
+var _held_tier := -1
+var _focus: CameraAttributesPractical   # blurs what is right in front of the eyes during the gesture
+var _strap: Node3D             # its strap, hinged at the buckles
+var _strap_a := 0.0            # strap angle (0 round the head, PI/2 hanging) and its speed
+var _strap_v := 0.0
 var _eat_w := 0.0              # right hand bringing ocean food to mouth
 var _crouch := 0.0             # smoothed procedural crouch leg/spine blend (out of water only)
 var _gw := 0.0
@@ -128,6 +156,25 @@ static func _m(id: String) -> Material:
 		rubber.roughness = 0.6
 		rubber.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mats["rubber"] = rubber
+		var pane := StandardMaterial3D.new()   # tempered glass of the held mask
+		pane.albedo_color = Color(0.55, 0.82, 0.88, 0.14)
+		pane.roughness = 0.06
+		pane.metallic_specular = 0.7
+		pane.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		pane.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mats["pane"] = pane
+		var silicone := StandardMaterial3D.new()   # black skirt and strap, like the HUD's frame
+		silicone.albedo_color = Color(0.022, 0.026, 0.031)
+		silicone.roughness = 0.6
+		silicone.metallic_specular = 0.34
+		_mats["silicone"] = silicone
+		var lume := StandardMaterial3D.new()   # the Mk3's lights, dim enough to look at up close
+		lume.albedo_color = Color(0.12, 0.5, 0.55)
+		lume.roughness = 0.4
+		lume.emission_enabled = true
+		lume.emission = Color(0.3, 0.95, 1.0)
+		lume.emission_energy_multiplier = 0.55
+		_mats["lume"] = lume
 		var button := StandardMaterial3D.new()
 		button.albedo_color = Color(0.9, 0.35, 0.05)
 		button.roughness = 0.35
@@ -195,6 +242,7 @@ func setup(p: Player) -> void:
 		var leg := {"side": side, "sfx": sfx}
 		_rig_leg(leg, skel)
 		_legs.append(leg)
+	_build_held_mask()
 	# own render layer so the head-mounted flashlight does not blow it out
 	for mi in find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).layers = 2
@@ -238,7 +286,9 @@ func _rig_arm(arm: Dictionary, skel: Skeleton3D) -> void:
 			var nxt := skel.find_bone("%s_%d%s" % [f, k + 2, sfx])
 			var d := (skel.get_bone_global_rest(nxt).origin - g.origin) if nxt >= 0 else g.basis.y
 			var axis := g.basis.inverse() * d.normalized().cross(toward).normalized()
-			joints.append([i, skel.get_bone_rest(i).basis.get_rotation_quaternion(), axis.normalized(), f == "thumb", k, fi])
+			joints.append([i, skel.get_bone_rest(i).basis.get_rotation_quaternion(), axis.normalized(), f == "thumb", k, fi,
+					(g.basis.inverse() * Vector3.RIGHT).normalized(),                      # spread axis
+					(g.basis.inverse() * ((kn - wr).normalized() * side)).normalized()])   # thumb opposition axis
 	arm["joints"] = joints
 
 
@@ -464,16 +514,7 @@ func _process(delta: float) -> void:
 	var st := player.surfacing_t
 	_wipe = _env(st, 0.14, 0.30, 0.72, 0.98) if (not player.dead and player.mask_worn and not airborne and not watch_open) else 0.0
 	_wipe_y = lerpf(0.08, -0.14, smoothstep(0.28, 0.76, st))
-	# two-hand put-on / take-off: the hands hold the frame while it moves
-	# (Player.mask_lift drives both the HUD frame and these hands)
-	var mt := player.mask_anim_t
-	if player.mask_worn:
-		_mask_w = _env(mt, 0.0, 0.24, 0.92, Player.MASK_ON_TIME)
-	else:
-		_mask_w = _env(mt, 0.0, 0.26, 0.86, Player.MASK_OFF_TIME)
-	if player.dead or watch_open:
-		_mask_w = 0.0
-	_mask_prog = player.mask_lift()
+	_update_mask(delta)
 	_eat_w = _env(_eat, 0.0, 0.18, 0.52, 0.75) if (not player.dead and not watch_open) else 0.0
 	_gw = _env(_grab, 0.0, 0.16, 0.28, 0.6) if not player.dead else 0.0
 	var no_air := player.oxygen <= 0.0 and player.env_state == Player.EnvState.UNDERWATER and not player.dead
@@ -483,6 +524,192 @@ func _process(delta: float) -> void:
 	_back_swim = move_toward(_back_swim, 1.0 if pose == "surface_back" and not player.dead else 0.0, delta * crawl_blend_speed)
 	_air = move_toward(_air, 1.0 if pose == "air" and not player.dead else 0.0, delta * (air_blend_speed if pose == "air" else 4.0))
 	_crouch = player.crouch_t if (pose == "stand" and not player.dead) else 0.0
+
+
+## The mask the hands hold: the equipped tier's model and its strap.
+func _build_held_mask() -> void:
+	_held = Node3D.new()
+	_held.name = "HeldMask"
+	_held.visible = false
+	add_child(_held)
+	_held_mesh = MeshInstance3D.new()
+	_held.add_child(_held_mesh)
+	_strap = Node3D.new()
+	_strap.position = Vector3(0, 0, 0.016)
+	_held.add_child(_strap)
+	var mi := MeshInstance3D.new()
+	mi.mesh = AssetFactory.gear_mesh("mask_held_strap")
+	mi.material_override = _m("silicone")
+	_strap.add_child(mi)
+
+
+func _show_mask_tier(tier: int) -> void:
+	if tier == _held_tier:
+		return
+	_held_tier = tier
+	var mesh := AssetFactory.gear_mesh("mask_held_%d" % tier)
+	_held_mesh.mesh = mesh
+	if mesh == null:
+		return
+	for i in mesh.get_surface_count():
+		var own: String = {"gear_mask_pane": "pane", "gear_silicone": "silicone", "gear_lume": "lume"}.get(mesh.surface_get_material(i).resource_name, "")
+		_held_mesh.set_surface_override_material(i, _m(own) if own != "" else null)
+
+
+## Half the view's width and height at one metre.
+func _view_half() -> Vector2:
+	var vs := get_viewport().get_visible_rect().size
+	var t := tan(deg_to_rad((get_parent() as Camera3D).fov) * 0.5)
+	return Vector2(t * vs.x / maxf(vs.y, 1.0), t)
+
+
+## Glass to eyes with the mask on: where the 3D mask's opening matches the HUD's
+## frame (MASK_SHADER: 1.04 times the view's width), whatever the field of view.
+func _worn_dist() -> float:
+	return clampf(MASK_GLASS / (1.04 * _view_half().x), 0.03, 0.07)
+
+
+## The point the picture is taken from, in camera space: the view sways and bobs
+## through the camera's offsets, and the mask on the face has to go with it.
+func _view_origin() -> Vector3:
+	var cam := get_parent() as Camera3D
+	return Vector3(cam.h_offset, cam.v_offset, 0.0)
+
+
+## The mask in camera space at point `u` of the gesture (1 on the face, 2 held in
+## front, 3 out of sight).
+func _mask_pose(u: float) -> Transform3D:
+	var pull := clampf(u - 1.0, 0.0, 1.0)
+	var low := clampf(u - 2.0, 0.0, 1.0)
+	var p := Vector3(0, 0, -_worn_dist() + 0.003 * player.mask_press())
+	# straight off the face, the lower edge first, then down to look at it
+	p = Vector3(MASK_HELD.x * pull, MASK_HELD.y * pull * pull, lerpf(p.z, MASK_HELD.z, pull))
+	var pitch := 0.13 * sin(PI * clampf(pull / 0.75, 0.0, 1.0)) - 0.16 * smoothstep(0.35, 1.0, pull)
+	var roll := -0.03 * pull
+	# and away to the belt, turning the glass down
+	p = p.lerp(MASK_LOW, low) + Vector3(0, 0, -0.03) * sin(PI * low)
+	pitch -= 0.95 * low
+	roll -= 0.22 * low
+	# hands are never perfectly still
+	var alive := pull * (1.0 - low)
+	p += Vector3(sin(_time * 2.1), sin(_time * 2.9 + 1.0), 0.0) * 0.0015 * alive
+	roll += 0.012 * sin(_time * 1.7) * alive
+	p += _view_origin() * lerpf(1.0, 0.75, pull)
+	return Transform3D(Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch), p)
+
+
+## Follows the mask gesture: the 3D mask in the hands, its strap and the near plane.
+func _update_mask(delta: float) -> void:
+	var u := player.mask_move()
+	if (player.dead or watch_open) and u > 0.0 and u < 4.0:
+		# the hands are needed elsewhere: the mask is on or off at once
+		_mask_u = u
+		_mask_hands = 0.999
+		player.mask_anim_t = 99.0
+		u = player.mask_move()
+	if _mask_hands < 1.0:
+		_mask_hands = move_toward(_mask_hands, 0.0, delta * 6.0)
+		if _mask_hands <= 0.0:
+			_mask_hands = 1.0
+			_mask_u = u
+	else:
+		_mask_u = u
+	var moving := u > 0.0 and u < 4.0
+	var cam := get_parent() as Camera3D
+	if cam:
+		# the mask and the fingers come closer than an eye can focus
+		cam.near = 0.02 if moving else 0.05
+		if _focus == null:
+			_focus = CameraAttributesPractical.new()
+			_focus.dof_blur_near_distance = 0.125
+			_focus.dof_blur_near_transition = 0.085
+			cam.attributes = _focus
+		# the head gives a little: back when the seal lets go, into the mask to put it on
+		var nod := (-0.02 if player.mask_worn else 0.024) * sin(PI * clampf(u - 1.0, 0.0, 1.0)) - 0.01 * sin(PI * clampf(u, 0.0, 1.0))
+		cam.rotation.x = lerpf(cam.rotation.x, nod, 1.0 - exp(-14.0 * delta))
+		_focus.dof_blur_near_enabled = moving
+		_focus.dof_blur_amount = 0.16 * clampf(minf(u, 4.0 - u) * 2.0, 0.0, 1.0)
+	_held.visible = u > 1.0 and u < 3.0
+	if not _held.visible:
+		_strap_a = 0.0 if u <= 1.0 else 1.2
+		_strap_v = 0.0
+		return
+	_show_mask_tier(clampi(player.mask_tier, 0, 2))
+	_held.transform = _mask_pose(u)
+	_m("pane").albedo_color.a = 0.14 * smoothstep(0.0, 0.3, u - 1.0)
+	# the strap: tight round the head, then it swings down and hangs (under water
+	# it only sinks a little, slowly)
+	var g := _held.global_transform.basis.inverse() * Vector3.DOWN
+	var wet := player.env_state == Player.EnvState.UNDERWATER
+	var want := clampf(atan2(-g.y, g.z), 0.2, 2.0) * (0.8 if wet else 1.0) * smoothstep(0.12, 0.5, u - 1.0)
+	var w := 10.0 if wet else 15.0
+	var dt := minf(delta, 0.05) * 0.5
+	for i in 2:
+		_strap_v += ((want - _strap_a) * w * w - 2.0 * (0.8 if wet else 0.3) * w * _strap_v) * dt
+		_strap_a += _strap_v * dt
+	_strap.rotation.x = _strap_a
+
+
+## How the HUD draws the mask's frame: [centre offset in screen units, size,
+## opacity]. As the mask leaves the face the frame follows it and fades into the
+## 3D mask, which is in the same place.
+func mask_frame() -> Array:
+	var u := player.mask_move()
+	if u <= 1.0:
+		return [Vector2.ZERO, 1.0 + 0.014 * player.mask_press(), 1.0]
+	var fade := 1.0 - smoothstep(0.0, 0.07, u - 1.0)
+	var p := _mask_pose(u).origin - _view_origin()
+	var half := _view_half()
+	return [Vector2(-p.x / half.x, p.y / half.y) * 0.5 / p.z, _worn_dist() / -p.z, fade]
+
+
+## One arm of the mask gesture, laid over whatever pose the arm is in. What is
+## blended is the hand's target, so the arm keeps its length all the way.
+func _mask_arm(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3D, up_c: float, fo_c: float) -> void:
+	var at_face := _mask_u < 2.0
+	var r := clampf(_mask_u if at_face else 4.0 - _mask_u, 0.0, 1.0) * _mask_hands
+	if r <= 0.001:
+		return
+	var side: float = arm["side"]
+	var mir := Vector3(side, 1.0, 1.0)
+	var Ti := T.affine_inverse()
+	var S := Ti * skel.get_bone_global_pose(arm["bone_upper"]).origin
+	var elbow := Ti * skel.get_bone_global_pose(arm["bone_fore"]).origin
+	var hand := Ti * skel.get_bone_global_pose(arm["bone_hand"]) * (arm["rest_hand"] as Transform3D).affine_inverse()
+	var m := _mask_pose(clampf(_mask_u, 1.0, 3.0))
+	var grip := m * (GRIP_WRIST * mir)
+	var H := hand.origin.lerp(grip, r)
+	if at_face:
+		var via := REACH_VIA * mir
+		H = hand.origin.lerp(via, r).lerp(via.lerp(grip, r), r)
+	var turn := Basis.looking_at(m.basis * (GRIP_FWD * mir), m.basis * (GRIP_UP * mir)).get_rotation_quaternion()
+	var hb := Basis(hand.basis.orthonormalized().get_rotation_quaternion().slerp(turn, r))
+	# the shoulder comes forward when a stride or a stroke has it too far back
+	var far := H.distance_to(S) - (up_c + fo_c) * 0.96
+	if far > 0.0:
+		S += (H - S).normalized() * far
+		elbow += (H - S).normalized() * far
+	# the elbows hang from the body, wherever the diver looks
+	var pole := Ti.basis.orthonormalized() * TH.basis.orthonormalized() * (GRIP_ELBOW * mir)
+	var res := _elbow(S, H, side, up_c, fo_c, (elbow - S).normalized().lerp(pole, r))
+	var E: Vector3 = res[0]
+	H = E + (H - E).normalized() * fo_c
+	_set_arm(skel, arm, T, S, E, H, res[1], -hb.z, hb.y, Vector3.ZERO, smoothstep(0.0, 0.3, r))
+	# fingers open on the way and close on the sides of the mask
+	var close := smoothstep(0.72, 1.0, r) if at_face else 1.0
+	var fw := smoothstep(0.0, 0.4, r)
+	for j: Array in arm["joints"]:
+		var o: Array = OPEN_FINGERS[j[5]]
+		var c: Array = GRIP_FINGERS[j[5]]
+		var k: int = j[4]
+		var first := 2 if j[3] else 1
+		var q: Quaternion = j[1]
+		if k == 0:
+			if j[3]:
+				q *= Quaternion(j[7], lerpf(o[0], c[0], close))
+			q *= Quaternion(j[6], lerpf(o[first - 1], c[first - 1], close))
+		q *= Quaternion(j[2], lerpf(o[first + k], c[first + k], close))
+		skel.set_bone_pose_rotation(j[0], skel.get_bone_pose_rotation(j[0]).slerp(q, fw))
 
 
 ## Rotates a bone's global pose by an incremental rotation expressed in `ref_basis` space.
@@ -542,8 +769,9 @@ func _apply(delta: float) -> void:
 		_rotate_bone_in(skel, _torso["chest"], tb_h, Vector3.RIGHT, -0.14 * cw_c)
 		_rotate_bone_in(skel, _torso["neck"], tb_h, Vector3.RIGHT, 0.24 * cw_c)
 
-	# --- 2. Arms: camera-space gestures (watch, mask toggle, wipe, eat, grab, drown) and
-	# body-horizon biomechanical locomotion (front crawl, back scull, airborne brace)
+	# --- 2. Arms: camera-space gestures (watch, wipe, eat, grab, drown) and body-horizon
+	# biomechanical locomotion (front crawl, back scull, airborne brace); the hands on
+	# the mask go over all of them
 	for a in 2:
 		var arm: Dictionary = _arms[a]
 		var side: float = arm["side"]
@@ -588,36 +816,6 @@ func _apply(delta: float) -> void:
 			hand_up = hand_up.rotated(hand_fwd, sin(_time * 0.57 + 1.0) * 0.06)
 			fore_up = (face - d * face.dot(d)).normalized()
 			curl = 0.45 + 0.04 * sin(_time * 1.3)
-		elif _mask_w > 0.001:
-			# Two-hand diving mask take-off / put-on animation:
-			# Both hands reach up to the sides of the mask frame and lift it off the brow (or pull it cleanly onto the eyes)
-			wt = _mask_w
-			# the fingers hold the lower corners of the mask, just under the rim of
-			# the HUD frame (same lift curve and offsets as HUD.MASK_SHADER), so the
-			# hands are seen pushing it up off the face or bringing it down onto it
-			var lf := _mask_prog
-			var arc := sin(PI * lf)
-			var press := player.mask_press()
-			# inverse of the frame transform in HUD.MASK_SHADER: where the grip point
-			# of the rubber rim (just under the glass, at the lower corners) is on screen
-			var sx := 1.0 - 0.10 * arc + 0.012 * press
-			var sy := 1.0 - 0.16 * arc + 0.012 * press
-			var grip := Vector2(0.5 + 0.30 * side * sx, 0.5 - 1.32 * lf + 0.62 * sy / (1.0 + 0.22 * arc))
-			var vs := get_viewport().get_visible_rect().size
-			var cam_m := get_parent() as Camera3D
-			var tgt := Vector3((0.1 + 0.01 * arc) * side, lerpf(-0.06, 0.2, lf), -0.125)
-			if cam_m:
-				var px := Vector2(grip.x * vs.x, clampf(grip.y, -0.4, 1.3) * vs.y)
-				var ray := cam_m.project_local_ray_normal(px)
-				tgt = ray * ((0.125 + 0.03 * arc - 0.01 * press) / maxf(-ray.z, 0.25))
-			var res := _solve_elbow(S, tgt, side, up_c, fo_c, 0.35)
-			E = res[0]
-			hinge = res[1]
-			H = E + (tgt - E).normalized() * fo_c
-			hand_fwd = Vector3(-side * 0.45, 0.65, -0.55).normalized()
-			hand_up = Vector3(-side * 0.85, 0.15, 0.35).normalized()
-			curl = 0.72
-			tuck = 0.55
 		elif side > 0.0 and maxf(_eat_w, maxf(_wipe, _gw)) > 0.001:
 			var tgt: Vector3
 			if _eat_w >= maxf(_wipe, _gw):
@@ -750,35 +948,13 @@ func _apply(delta: float) -> void:
 			finger_u = u
 
 		if wt > 0.001:
-			var T_use := TH if use_horizon else T
-			var fdir := (H - E).normalized()
-			hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd))
-			if hand_up.length() < 0.001:
-				hand_up = Vector3.RIGHT * side
-			hand_up = hand_up.normalized()
-			if fore_up == Vector3.ZERO:
-				# the forearm takes half the wrist's twist (pronation), the hand the rest
-				var h_perp := (hinge - fdir * hinge.dot(fdir)).normalized()
-				var u_perp := (hand_up - fdir * hand_up.dot(fdir)).normalized()
-				fore_up = h_perp.slerp(u_perp, 0.5) if h_perp.dot(u_perp) > -0.95 else h_perp
-			var b := T_use.basis
-			var Ss := T_use * S
-			var Es := T_use * E
-			var Hs := T_use * H
-			var ik_u := _frame(Ss, Es, (b * hinge).normalized()) * (arm["rest_upper"] as Transform3D)
-			var ik_f := _frame(Es, Hs, (b * fore_up).normalized()) * (arm["rest_fore"] as Transform3D)
-			var ik_h := Transform3D(Basis.looking_at((b * hand_fwd).normalized(), (b * hand_up).normalized()), Hs) * (arm["rest_hand"] as Transform3D)
-			var an_u := skel.get_bone_global_pose(iu)
-			var an_f := skel.get_bone_global_pose(i_f)
-			var an_h := skel.get_bone_global_pose(ih)
-			skel.set_bone_global_pose(iu, an_u.interpolate_with(ik_u, wt))
-			skel.set_bone_global_pose(i_f, an_f.interpolate_with(ik_f, wt))
-			skel.set_bone_global_pose(ih, an_h.interpolate_with(ik_h, wt))
+			_set_arm(skel, arm, TH if use_horizon else T, S, E, H, hinge, hand_fwd, hand_up, fore_up, wt)
 		# fingers
 		_curl[a] = lerpf(float(_curl[a]), curl, 1.0 - exp(-12.0 * delta))
 		_thumb_tuck[a] = lerpf(float(_thumb_tuck[a]), tuck, 1.0 - exp(-12.0 * delta))
 		if wt > 0.001:
 			_pose_fingers(arm, float(_curl[a]), float(_thumb_tuck[a]), wt, side, finger_mode, finger_u)
+		_mask_arm(skel, arm, T, TH, up_c, fo_c)
 		# the watch rides on the forearm, whatever pose it ended in
 		if side < 0.0:
 			var fg := skel.get_bone_global_pose(i_f) * (arm["rest_fore"] as Transform3D).affine_inverse()
@@ -806,6 +982,37 @@ func _apply(delta: float) -> void:
 		var want := (cu - n * cu.dot(n)).normalized()
 		var ang := g.basis.y.normalized().signed_angle_to(want, n)
 		_screen.transform = _screen_base * Transform3D(Basis(Vector3(0, 0, 1), ang * _w), Vector3.ZERO)
+
+
+## Lays an arm (shoulder S, elbow E, wrist H and the hand's directions, in the
+## space `T_use` takes to the skeleton) over its current pose with weight `wt`.
+func _set_arm(skel: Skeleton3D, arm: Dictionary, T_use: Transform3D, S: Vector3, E: Vector3, H: Vector3,
+		hinge: Vector3, hand_fwd: Vector3, hand_up: Vector3, fore_up: Vector3, wt: float) -> void:
+	var fdir := (H - E).normalized()
+	hand_up = (hand_up - hand_fwd * hand_up.dot(hand_fwd))
+	if hand_up.length() < 0.001:
+		hand_up = Vector3.RIGHT * float(arm["side"])
+	hand_up = hand_up.normalized()
+	if fore_up == Vector3.ZERO:
+		# the forearm takes half the wrist's twist (pronation), the hand the rest
+		var h_perp := (hinge - fdir * hinge.dot(fdir)).normalized()
+		var u_perp := (hand_up - fdir * hand_up.dot(fdir)).normalized()
+		fore_up = h_perp.slerp(u_perp, 0.5) if h_perp.dot(u_perp) > -0.95 else h_perp
+	var b := T_use.basis
+	var Ss := T_use * S
+	var Es := T_use * E
+	var Hs := T_use * H
+	var ik := {
+		"upper": _frame(Ss, Es, (b * hinge).normalized()),
+		"fore": _frame(Es, Hs, (b * fore_up).normalized()),
+		"hand": Transform3D(Basis.looking_at((b * hand_fwd).normalized(), (b * hand_up).normalized()), Hs),
+	}
+	var now := {}
+	for key: String in ik:
+		now[key] = skel.get_bone_global_pose(arm["bone_" + key])
+	for key: String in ik:   # parents first
+		skel.set_bone_global_pose(arm["bone_" + key], (now[key] as Transform3D).interpolate_with(
+				(ik[key] as Transform3D) * (arm["rest_" + key] as Transform3D), wt))
 
 
 ## Poses the legs in body-horizon space for surface front-crawl flutter kick or
@@ -934,13 +1141,16 @@ func _pose_fingers(arm: Dictionary, curl: float, tuck: float, wt: float, side: f
 ## Elbow position for a shoulder S and wrist target H (camera space), plus the
 ## elbow's hinge axis (the elbow points down / out, the forearm folds forward).
 func _solve_elbow(S: Vector3, H: Vector3, side: float, up: float, fo: float, high := 0.0) -> Array:
+	# elbow out and down; out and UP for the crawl's recovery over the water
+	return _elbow(S, H, side, up, fo, Vector3(side, -0.6, 0.15).lerp(Vector3(side * 0.7, 0.8, 0.25), high))
+
+
+func _elbow(S: Vector3, H: Vector3, side: float, up: float, fo: float, pole: Vector3) -> Array:
 	var to := H - S
 	var d := clampf(to.length(), 0.05, up + fo - 0.002)
 	var dir := to.normalized()
 	var x := (up * up - fo * fo + d * d) / (2.0 * d)
 	var h := sqrt(maxf(up * up - x * x, 0.0))
-	# elbow out and down; out and UP for the crawl's recovery over the water
-	var pole := Vector3(side, -0.6, 0.15).lerp(Vector3(side * 0.7, 0.8, 0.25), high)
 	pole = (pole - dir * pole.dot(dir)).normalized()
 	return [S + dir * x + pole * h, pole.cross(dir).normalized() * side]
 
@@ -993,7 +1203,7 @@ class _WatchFace extends Control:
 			draw_arc(c, 58.0, 0.0, TAU, 36, Color(0.38, 0.96, 1.0, 0.45), 2.5, true)
 		elif not p.hazards.is_empty():
 			icon_id = "warning"
-		elif not p.mask_worn:
+		elif not p.mask_on_face():
 			icon_id = "mask"
 		elif p.on_land or p.in_base:
 			icon_id = "suit"

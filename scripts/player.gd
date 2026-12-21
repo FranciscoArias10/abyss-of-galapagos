@@ -117,12 +117,12 @@ var stamina := 100.0
 var inventory := {"titanium": 0, "copper": 0, "quartz": 0, "sea_lettuce": 0, "edible_clam": 0}
 var flashlight_tier := 0
 var mask_tier := 0
-var mask_worn := true
-var mask_anim_t := 99.0
-var mask_anim_putting_on := false
-const MASK_OFF_TIME := 1.15      # take-off gesture length (s)
-const MASK_ON_TIME := 1.25       # put-on gesture length (s)
-const MASK_TOGGLE_LOCK := 0.95   # G is ignored until the gesture is this far along
+var mask_worn := true            # what the diver wants: on the face or off (G)
+var mask_anim_t := 99.0          # seconds into the gesture of taking it off / putting it on
+const MASK_OFF_TIME := 1.80      # take-off gesture length (s)
+const MASK_ON_TIME := 1.72       # put-on gesture length (s)
+const MASK_DIVE_TIME := 2.0      # swimming this long (s) counts as a dive...
+const MASK_DRY_TIME := 0.9       # ...and this long dry on land as having left the water
 var is_crouching := false
 var crouch_t := 0.0           # 0 standing .. 1 fully crouched (out of water only)
 var fly_mode := false         # toggled by triple-tapping 'ñ' (or from DevMenu)
@@ -153,7 +153,10 @@ var water_vel := Vector3.ZERO
 var _roll := 0.0
 var _was_above := true
 var _mask_needs_clear := false  # true ONLY after the mask glass was genuinely submerged underwater
-var _dry_land_t := 0.0          # continuous seconds standing completely dry on land (auto-remove mask trigger)
+var _dry_land_t := 0.0          # continuous seconds standing completely dry on land
+var _mask_swim_t := 0.0         # continuous seconds swimming with the mask on
+var _mask_dived := false        # dived with the mask on: it comes off once, on the way out of the water
+var _mask_lift_was := 0.0
 var _prev_vy := 0.0             # vertical velocity before move_and_slide (catches fast water entry)
 var _fast_entry_lock := 0.0     # prevents walking underwater after plunging at high speed
 var _col_shape: CollisionShape3D
@@ -357,39 +360,71 @@ func eat_food(kind := "") -> bool:
 	return true
 
 
-## Toggles the diving mask on/off with a dedicated two-hand animation.
+## Takes the mask off or puts it on, with a two-hand gesture (DiverArms). It is
+## the player's choice (G), in and out of the water; the only automatic change is
+## taking it off when you walk out of the sea after a dive (`auto`).
 func toggle_mask(put_on := not mask_worn, auto := false) -> void:
 	if put_on == mask_worn:
 		return
-	if not auto and mask_anim_t < MASK_TOGGLE_LOCK:
-		return   # let the current gesture finish
+	var at := mask_move()
 	mask_worn = put_on
-	mask_anim_t = 0.0
-	mask_anim_putting_on = put_on
+	mask_anim_t = _mask_time_at(at, put_on)   # halfway through, the hands turn back from where they are
+	_mask_dived = false      # put back on ashore, it stays on until the next dive
+	_mask_swim_t = 0.0
 	if not mask_worn:
 		_mask_needs_clear = false
-		if Game.instance and Game.instance.hud:
-			Game.instance.hud.wet = 0.0
-			Game.instance.hud.wipe_clear = 0.0
-	Audio.play("ui_click" if put_on else "ui_hover", -8.0, 0.08)
 	if Game.instance and Game.instance.hud and not auto:
 		Game.instance.hud.message("Máscara puesta" if put_on else "Máscara retirada (pulsa G para volver a ponerla)", HUD.INFO)
 
 
-## How far the mask is lifted off the eyes: 0 = fitted, 1 = clear of the view
-## (up on the forehead). Follows the take-off / put-on gestures so the HUD frame
-## and the hands holding it move together.
+## The gesture as a single number: 0 mask on the face and hands away, 1 hands on
+## the mask, 2 mask held in front of the eyes, 3 lowered out of sight, 4 hands
+## away. Taking it off runs 0 -> 4 and putting it on 4 -> 0.
+func mask_move() -> float:
+	return _mask_track(mask_anim_t, mask_worn)
+
+
+static func _mask_track(t: float, putting_on: bool) -> float:
+	if putting_on:
+		return 3.0 - smoothstep(0.0, 0.24, t) - smoothstep(0.24, 0.72, t) + _mask_away(1.0 - smoothstep(0.80, 1.20, t)) - smoothstep(1.34, MASK_ON_TIME, t)
+	return smoothstep(0.0, 0.44, t) + _mask_away(smoothstep(0.46, 0.98, t)) + smoothstep(1.08, 1.52, t) + smoothstep(1.52, MASK_OFF_TIME, t)
+
+
+## Face to hands (0..1) so that the mask's size in the view changes evenly: a
+## centimetre right in front of the eyes counts as much as ten further away.
+static func _mask_away(e: float) -> float:
+	return 0.2 * e / (1.0 - 0.8 * e)
+
+
+## When one of the two gestures passes through that point of the movement.
+static func _mask_time_at(at: float, putting_on: bool) -> float:
+	var a := 0.0
+	var b := MASK_ON_TIME if putting_on else MASK_OFF_TIME
+	for i in 12:
+		var m := (a + b) * 0.5
+		if (_mask_track(m, putting_on) > at) == putting_on:
+			a = m
+		else:
+			b = m
+	return a
+
+
+## How far the mask is from the face: 0 = fitted, 1 = held in front or put away.
 func mask_lift() -> float:
-	if mask_worn:
-		return 1.0 - smoothstep(0.30, 0.74, mask_anim_t)   # brought down onto the eyes
-	return smoothstep(0.30, 0.80, mask_anim_t)             # lifted off the face
+	return clampf(mask_move() - 1.0, 0.0, 1.0)
 
 
-## The short push that seats the mask on the face at the end of putting it on.
+## The mask is on the eyes right now (it seals, you see and breathe normally).
+func mask_on_face() -> bool:
+	return mask_lift() < 0.08
+
+
+## The hands press the mask against the face: to seat it at the end of putting it
+## on, and lightly when they take hold of it.
 func mask_press() -> float:
-	if not mask_worn:
-		return 0.0
-	return sin(PI * clampf((mask_anim_t - 0.66) / 0.3, 0.0, 1.0))
+	if mask_worn:
+		return sin(PI * clampf((mask_anim_t - 1.14) / 0.26, 0.0, 1.0))
+	return 0.5 * sin(PI * clampf((mask_anim_t - 0.36) / 0.14, 0.0, 1.0))
 
 
 func toggle_fly_mode() -> void:
@@ -958,15 +993,33 @@ func _process(delta: float) -> void:
 	var base_air := in_base and base.has_air()
 	var o2_cap := max_oxygen()
 
-	# Auto-remove diving mask with animation once the player fully exits onto dry land
+	# The mask comes off by itself only once per dive, when you have walked out of
+	# the sea. The rest is up to the player: put back on ashore it stays on, going
+	# into the water never takes it off, and it never goes back on by itself.
+	if mask_worn and not on_land and not in_base and not fly_mode and submersion > 0.5:
+		_mask_swim_t += delta   # a wave that lifts you off the beach is not a dive
+		if _mask_swim_t > MASK_DIVE_TIME:
+			_mask_dived = true
+	else:
+		_mask_swim_t = 0.0
 	if on_land and not in_base and submersion < 0.08:
 		_dry_land_t += delta
-		if _dry_land_t > 0.65 and mask_worn and mask_anim_t > 1.2:
+		if _dry_land_t > MASK_DRY_TIME and _mask_dived and not arms.watch_open:
 			toggle_mask(false, true)
 	else:
 		_dry_land_t = 0.0
+	# the seal lets go / the mask is seated
+	var lift := mask_lift()
+	if _mask_lift_was < 0.02 and lift >= 0.02 and not mask_worn:
+		Audio.play("mask_off", -7.0, 0.05)
+		if not head_above and not base_air:
+			_breath.restart()   # the air inside the mask escapes
+			Audio.play("bubbles", -12.0, 0.1)
+	elif _mask_lift_was >= 0.02 and lift < 0.02 and mask_worn:
+		Audio.play("mask_on", -8.0, 0.05)
+	_mask_lift_was = lift
 
-	var submerged_no_mask := not head_above and not base_air and not mask_worn and not fly_mode
+	var submerged_no_mask := not head_above and not base_air and not mask_on_face() and not fly_mode
 	if fly_mode:
 		oxygen = minf(o2_cap, oxygen + 50.0 * delta)
 		stamina = minf(100.0, stamina + 40.0 * delta)
@@ -975,7 +1028,7 @@ func _process(delta: float) -> void:
 	else:
 		# Suit damage & missing mask both penalize underwater endurance sharply
 		var suit_leak := lerpf(1.60, 1.0, clampf(suit_integrity / 100.0, 0.0, 1.0))
-		var mask_pen := 3.2 if not mask_worn else 1.0
+		var mask_pen := 1.0 if mask_on_face() else 3.2
 		var use := (1.0 + (0.9 if sprinting else 0.0)) * (1.0 + (depth / 300.0) * depth_o2_factor()) * suit_leak * mask_pen
 		oxygen = maxf(0.0, oxygen - use * delta)
 		var prev_b := _breath_t
@@ -1164,6 +1217,9 @@ func respawn(pos: Vector3) -> void:
 	mask_worn = true
 	mask_anim_t = 99.0
 	_mask_needs_clear = false
+	_mask_dived = false
+	_mask_swim_t = 0.0
+	_mask_lift_was = 0.0
 	is_crouching = false
 	crouch_t = 0.0
 	velocity = Vector3.ZERO

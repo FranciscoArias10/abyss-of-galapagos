@@ -181,11 +181,22 @@ nada.
     ojos, mientras el resto del cuerpo sigue nadando/caminando. La pantalla del
     reloj es un `SubViewport` (`_WatchFace`) que se pone derecha sola; el
     cuerpo del reloj es `assets/gear/dive_computer.glb` (`make_gear.py`).
-  - Quitarse / ponerse la máscara (`G`): `Player.mask_lift()` (0 puesta → 1
-    en la frente) mueve a la vez el marco del HUD (`MASK_SHADER`: `lift`,
-    `press`) y las manos, que agarran el borde inferior del marco proyectando
-    ese punto de la pantalla con `Camera3D.project_local_ray_normal`; al
-    ponérsela, un último apretón sella el faldón (`mask_press`).
+  - Quitarse / ponerse la máscara (`G`): las dos manos cogen por los lados una
+    máscara 3D (`mask_held_<nivel>.glb`), la separan de la cara, la sujetan
+    delante y la bajan al cinturón; ponérsela es lo mismo al revés. Todo sale
+    de un número, `Player.mask_move()` (0 puesta, 1 manos en la máscara, 2
+    sujeta delante, 3 fuera de la vista, 4 manos fuera): quitar va de 0 a 4 y
+    poner de 4 a 0, así que pulsar `G` a medias da la vuelta desde donde estén
+    las manos. `_update_mask` mueve la máscara y su correa (un péndulo) y
+    desenfoca lo que queda pegado a los ojos; `_mask_arm` pone las manos por
+    encima de cualquier otra pose; el marco 2D del HUD (`MASK_SHADER`: `shift`,
+    `zoom`) sigue a la máscara 3D y se funde con ella en los primeros
+    centímetros (`mask_frame`). El agarre (`GRIP_*`) sale de
+    `tools/blender/fit_mask_grip.py`.
+  - **Cuándo se quita sola**: una vez por inmersión, al salir andando del mar
+    (`Player._mask_dived`: más de 2 s nadando con ella; luego 0,9 s en seco).
+    Lo demás lo decide el jugador: puesta en tierra se queda puesta, entrar al
+    agua nunca la quita y nunca se pone sola (salvo al reaparecer tras morir).
   - Al salir a la superficie: la mano derecha limpia la máscara de arriba
     abajo (`HUD.wipe_mask` borra las gotas por donde pasa la palma).
   - Recolectar: la mano derecha se estira y se cierra.
@@ -340,10 +351,17 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   blindado del kit de reparación del traje): objetos del inventario (Mk1–Mk3,
   máscaras y linternas a escala ×4; los carga
   `AssetFactory.gear_mesh`, con los primitivos de antes como respaldo).
+  `mask_held_0..2` y `mask_held_strap`: la máscara a escala real que sostienen
+  las manos, pensada para verse por dentro (faldón de silicona, bolsa de la
+  nariz); el cristal tiene el contorno del marco del HUD.
   Desde el MCP: `runpy.run_path(ruta)["build_all"](show=True)` los deja en la
   colección "Gear" para capturas. Tras regenerar: `godot --headless --path . --import`.
   Ojo con el brillo: el titanio es satinado (F0 lineal ~0,46, rugosidad 0,48)
   para que el reflejo del sol no supere el umbral del bloom (1,18).
+- `fit_mask_grip.py`: ajusta por contacto la mano derecha a `mask_held` e
+  imprime las constantes `GRIP_*` de `diver_arms.gd` (la izquierda es su
+  espejo). Con `-- --check` solo mide las actuales: cuánto se hunde cada dedo y
+  cuánto se dobla la muñeca. Repetirlo si cambian los guantes o la máscara.
 - **Blender MCP** (extensión "Blender" de Claude, de Blender Lab): sus
   herramientas interactivas (`execute_blender_code`, `get_objects_summary`,
   capturas de la ventana, renders...) hablan con un Blender abierto por
@@ -428,6 +446,8 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--give` | 50 de cada material y alimento |
 | `--dev`, `--fly` | abre el menú de desarrollo / empieza en modo vuelo |
 | `--maskt=T [--maskon]` | mantener el gesto de quitarse (o ponerse) la máscara en T s |
+| `--mask=0\|1\|2`, `--fov=N` | máscara equipada (Mk1–Mk3) / campo de visión, solo para esa ejecución |
+| `--press=acción@T[-T2],...` | pulsa acciones en el segundo T (o las mantiene hasta T2) e imprime cada cambio de la máscara. También teclas por su nombre (`tab@2`) y gestos sueltos (`arms.grab@2`). Ej.: `--press=move_forward@0.5-7,toggle_mask@8.5`. Con `--headless --fixed-fps 30` y `--quit=N`, 14 s de juego tardan 8 |
 | `--surft=T --wet=W` | mantener la animación de salir a la superficie en T s con agua W en la máscara |
 | `--oxygen=N --health=N` | valores iniciales (`--oxygen=0` ahogándose) |
 | `--time=H` | hora del día |

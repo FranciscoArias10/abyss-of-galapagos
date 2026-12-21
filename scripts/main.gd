@@ -8,6 +8,9 @@ extends Node3D
 ##   --wraith (puts a wraith near the diver)  --build=N (build mode, piece N)
 ##   --noflash  --nohelp  --frames=N  --shot=C:/path.png  --quit=N  --log
 ##   --maskt=T [--maskon] (holds the mask take-off / put-on gesture at T s)
+##   --press=action@T[-T2],... presses input actions at T seconds of play (until
+##   T2, or one tap) and prints every change of the mask; run Godot with
+##   --fixed-fps 60 so --shots=F frames fall at exact times
 ##   --gputime (prints the GPU/CPU render time, the script time (every
 ##   _process) and the physics step time averaged over the last 120 frames
 ##   before --frames; the FPS counter is capped when the window is in
@@ -153,6 +156,10 @@ func _ready() -> void:
 		player.oxygen = float(args["oxygen"])
 	if args.has("health"):
 		player.health = float(args["health"])
+	if args.has("mask"):
+		player.mask_tier = int(args["mask"])   # 0 to 2: the mask you wear
+	if args.has("fov"):
+		Settings.fov = float(args["fov"])      # only for this run
 	if args.has("outfit"):
 		# --outfit=shorts,gloves : wear exactly these items (wardrobe test)
 		var ch := player.body.character
@@ -491,10 +498,11 @@ func _process(delta: float) -> void:
 		Input.action_press("move_forward")   # test: keep swimming even without window focus
 	if args.has("swimback") and not Input.is_action_pressed("move_back"):
 		Input.action_press("move_back")      # test: swim backward
+	if args.has("press") and player:
+		_press_test()
 	if args.has("maskt") and player:
 		# test: hold the mask gesture at T seconds (taking it off; --maskon: putting it on)
 		player.mask_worn = args.has("maskon")
-		player.mask_anim_putting_on = player.mask_worn
 		player.mask_anim_t = float(args["maskt"])
 	if args.has("surft") and player:
 		# test: hold the surfacing animation at T seconds (--wet=0..1 water on the mask)
@@ -651,6 +659,7 @@ func _apply_test_args() -> void:
 			player.inventory[k] = 50
 	if args.has("nohelp"):
 		hud.help_panel.visible = false
+		hud.title_label.visible = false
 	if args.has("noflash"):
 		player.flashlight_on = false
 		player.flashlight.visible = false
@@ -1046,6 +1055,45 @@ func _hide_rocks_in(box: AABB) -> void:
 		var body := n as StaticBody3D
 		if body.get_child_count() == 1 and body.get_child(0) is CollisionShape3D 				and (body.get_child(0) as CollisionShape3D).shape is ConcavePolygonShape3D 				and inner.has_point(body.global_position):
 			body.queue_free()
+
+
+var _pressed := {}         # --press: entries already down (true) or done (false)
+var _mask_was := -1
+
+
+## --press=toggle_mask@6,move_forward@7-9: the real input actions, through the
+## same events as the keys.
+func _press_test() -> void:
+	for e in String(args["press"]).split(",", false):
+		var kv := e.split("@")
+		var span := kv[1].split("-")
+		var t0 := float(span[0])
+		var t1 := float(span[1]) if span.size() > 1 else t0 + 0.1
+		var want := _t >= t0 and _t < t1
+		if want != bool(_pressed.get(e, false)):
+			_pressed[e] = want
+			if kv[0].begins_with("arms."):   # a gesture on its own, e.g. arms.grab
+				if want:
+					player.arms.call(kv[0].trim_prefix("arms."))
+				continue
+			if not InputMap.has_action(kv[0]):   # a key by its name, e.g. tab
+				var key := InputEventKey.new()
+				key.keycode = OS.find_keycode_from_string(kv[0])
+				key.physical_keycode = key.keycode
+				key.pressed = want
+				Input.parse_input_event(key)
+				continue
+			var ev := InputEventAction.new()
+			ev.action = kv[0]
+			ev.pressed = want
+			ev.strength = 1.0 if want else 0.0
+			Input.parse_input_event(ev)
+			if not player.is_processing_unhandled_input():
+				player._unhandled_input(ev)   # --nomouse / --hover turned the key handler off
+			print("[Test] %.2f s: %s %s" % [_t, kv[0], "down" if want else "up"])
+	if int(player.mask_worn) != _mask_was:
+		_mask_was = int(player.mask_worn)
+		print("[Test] %.2f s: mask %s (env %d, land %s, submersion %.2f, y %.2f)" % [_t, "ON" if player.mask_worn else "OFF", player.env_state, player.on_land, player.submersion, player.global_position.y])
 
 
 func _check_test_exit() -> void:

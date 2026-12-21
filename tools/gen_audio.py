@@ -484,6 +484,43 @@ def sfx_ui():
     save("ui_click", normalize(reverb(y, 0.15), 0.5))
 
 
+def rubber(dur, f0, f1, seed, rate):
+    """Silicone dragging on skin: narrow-band noise that sticks and slips."""
+    n = int(dur * SR)
+    y = svf_band(noise(n, seed), [f0 + (f1 - f0) * i / n for i in range(n)], 5.0)
+    return [v * math.sin(math.pi * i / n) * (0.55 + 0.45 * math.sin(TAU * rate * i / SR)) for i, v in enumerate(y)]
+
+
+def pop(dur, f0, f1, decay):
+    n = int(dur * SR)
+    y, ph = [0.0] * n, 0.0
+    for i in range(n):
+        ph += (f1 + (f0 - f1) * math.exp(-i / (0.014 * SR))) / SR
+        y[i] = math.sin(TAU * ph) * math.exp(-i / (decay * SR)) * min(1.0, i / (0.0015 * SR))
+    return y
+
+
+def sfx_mask():
+    # off: the seal lets go with a pop, the silicone drags, the strap slaps, a few drops
+    y = zeros(0.95)
+    mix_into(y, normalize(rubber(0.09, 700, 1250, 31, 70), 1.0), 0, 0.30)
+    mix_into(y, pop(0.16, 430, 125, 0.034), int(0.06 * SR), 0.85)
+    mix_into(y, normalize(rubber(0.24, 950, 560, 32, 48), 1.0), int(0.09 * SR), 0.28)
+    slap = [v * math.exp(-i / 160.0) for i, v in enumerate(bandpass(noise(1400, 33), 500, 3200))]
+    mix_into(y, normalize(slap, 1.0), int(0.30 * SR), 0.30)
+    for k, t in enumerate((0.40, 0.53, 0.60)):
+        mix_into(y, bubble(980 + 260 * k, 0.045, 34 + k), int(t * SR), 0.10)
+    save("mask_off", normalize(reverb(lowpass(y, 5000), 0.14, 0.7), 0.6))
+    # on: a soft thud against the face, the silicone settling, the strap snapping tight
+    y = zeros(0.75)
+    mix_into(y, pop(0.18, 210, 92, 0.045), 0, 0.8)
+    mix_into(y, normalize(lowpass([v * math.exp(-i / 260.0) for i, v in enumerate(noise(1600, 41))], 1500), 1.0), 0, 0.22)
+    mix_into(y, normalize(rubber(0.20, 620, 420, 42, 42), 1.0), int(0.05 * SR), 0.28)
+    snap = [v * math.exp(-i / 110.0) for i, v in enumerate(bandpass(noise(1000, 43), 700, 3600))]
+    mix_into(y, normalize(snap, 1.0), int(0.24 * SR), 0.26)
+    save("mask_on", normalize(reverb(lowpass(y, 5000), 0.12, 0.7), 0.6))
+
+
 def sfx_splash():
     dur = 1.4
     n = int(dur * SR)
@@ -555,7 +592,7 @@ JOBS = {
     "music_menu": music_menu, "music_ambient": music_ambient, "music_danger": music_danger,
     "swim": lambda: [sfx_swim(v) for v in range(3)], "bubbles": lambda: [sfx_bubbles(v) for v in range(2)],
     "inhale": sfx_inhale, "bite": sfx_bite, "growl": sfx_growl, "hurt": sfx_hurt, "harvest": sfx_harvest,
-    "ui": sfx_ui, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death,
+    "ui": sfx_ui, "mask": sfx_mask, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death,
 }
 
 if __name__ == "__main__":
