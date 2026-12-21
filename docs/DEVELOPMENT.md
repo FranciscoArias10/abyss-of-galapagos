@@ -188,17 +188,33 @@ nada.
     sujeta delante, 3 fuera de la vista, 4 manos fuera): quitar va de 0 a 4 y
     poner de 4 a 0, así que pulsar `G` a medias da la vuelta desde donde estén
     las manos. `_update_mask` mueve la máscara y su correa (un péndulo) y
-    desenfoca lo que queda pegado a los ojos; `_mask_arm` pone las manos por
-    encima de cualquier otra pose; el marco 2D del HUD (`MASK_SHADER`: `shift`,
+    desenfoca lo que queda pegado a los ojos; `_mask_arm` pone las manos; el
+    marco 2D del HUD (`MASK_SHADER`: `shift`,
     `zoom`) sigue a la máscara 3D y se funde con ella en los primeros
-    centímetros (`mask_frame`). El agarre (`GRIP_*`) sale de
-    `tools/blender/fit_mask_grip.py`.
+    centímetros (`mask_frame`).
+  - Los tres gestos que acercan algo a la cara (máscara, comida y visor) usan
+    `_hold`: lleva la mano a la cosa, esté el brazo como esté, y cierra los
+    dedos. Se colocan en el espacio de la cámara; el agarre de cada cosa está
+    en `GRIPS` y sale de `tools/blender/fit_grip.py`. Mientras duran, el plano
+    cercano baja de 5 a 2 cm: si no, la mano se ve cortada y hueca. El cuerpo
+    va a escala 0,9: lo que se cuelga de la mano usa `_hand_frame`, que la quita.
+  - Comer (`Q`, `_update_eating`, 1,7 s): la mano saca la comida de la bolsa,
+    la enseña, la lleva a la boca (`EAT_POSES`), el bocado desaparece en
+    `EAT_BITE` y la mano baja. La ostra son dos modelos, `oyster_held` y su
+    carne `oyster_meat`; el alga, `ulva_held`. Pulsar `Q` otra vez pone en
+    espera uno más; `G`, el reloj o la muerte lo cortan y la mano suelta la
+    comida, que cae. Desde el inventario solo suena.
   - **Cuándo se quita sola**: una vez por inmersión, al salir andando del mar
     (`Player._mask_dived`: más de 2 s nadando con ella; luego 0,9 s en seco).
     Lo demás lo decide el jugador: puesta en tierra se queda puesta, entrar al
     agua nunca la quita y nunca se pone sola (salvo al reaparecer tras morir).
-  - Al salir a la superficie: la mano derecha limpia la máscara de arriba
-    abajo (`HUD.wipe_mask` borra las gotas por donde pasa la palma).
+  - Al salir a la superficie tras más de 0,9 s sumergido: la mano derecha
+    limpia el visor como un limpiaparabrisas, de la derecha a abajo a la
+    izquierda (`_update_wipe`, `WIPE_PATH`). Espera hasta `WIPE_WAIT` a tener
+    la mano libre y la cabeza fuera, y si una ola la tapa lo reintenta.
+    `HUD.wipe_mask` recibe el borde de la mano y el arco de las yemas
+    (`WIPE_REACH`; recalcularlo si cambia `WIPE_PATH`): el cristal solo queda
+    limpio por donde ha pasado.
   - Recolectar: la mano derecha se estira y se cierra.
   - Sin aire: ambas manos arañan hacia arriba.
   - Nadando en la superficie (espacio horizontal del cuerpo, nunca hacia el
@@ -224,7 +240,9 @@ nada.
 - `hud.gd`: HUD dibujado como el interior de la máscara (marco, brújula,
   indicadores, mensajes, menú de construcción) y efectos de pantalla:
   viñeta, daño, y **gotas en la máscara** (`WET_SHADER`: gotas que refractan,
-  película de agua, `wipe_clear`).
+  película de agua; `wipe` y `wipe_arc` son lo que la mano ha limpiado). Una
+  ola sobre la cabeza recién salido deja el cristal igual de mojado, salvo si
+  la mano ya lo limpió.
 - `hud_icons.gd` (`HudIcons`): **iconos vectoriales propios** del HUD, el
   reloj, el inventario y los recursos. Cada icono es una lista de capas
   (trazo o relleno, color, trazado SVG en una rejilla de 24×24) en `GLYPHS`;
@@ -337,7 +355,7 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef_rocks.py`: las texturas repetibles de basalto (`rock_*.png`) y
   musgo (`moss_*.png`) → `assets/textures/seafloor/` (laderas del fondo y
   detalle cercano de las rocas).
-- `make_reef.py`: esculpe 44 modelos orgánicos de arrecife (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, praderas marinas, anémonas y las algas de Galápagos: palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario). `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
+- `make_reef.py`: esculpe 47 modelos orgánicos de arrecife (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, praderas marinas, anémonas y las algas de Galápagos: palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario), y lo que el buzo se lleva a la boca, a escala real y con más detalle porque se ve a un palmo: `oyster_held`, `oyster_meat` y `ulva_held` (`AssetFactory.held_food_material`, más oscuro que el del fondo para que no se queme al sol). Una piel abierta puede salir del revés (Blender la dibuja igual, Godot no): `finish_and_export(..., facing=)` dice qué lado se ve. `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - `make_gear.py`: el equipo del buzo → `assets/gear/*.glb`. `dive_computer`
@@ -358,10 +376,11 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   colección "Gear" para capturas. Tras regenerar: `godot --headless --path . --import`.
   Ojo con el brillo: el titanio es satinado (F0 lineal ~0,46, rugosidad 0,48)
   para que el reflejo del sol no supere el umbral del bloom (1,18).
-- `fit_mask_grip.py`: ajusta por contacto la mano derecha a `mask_held` e
-  imprime las constantes `GRIP_*` de `diver_arms.gd` (la izquierda es su
-  espejo). Con `-- --check` solo mide las actuales: cuánto se hunde cada dedo y
-  cuánto se dobla la muñeca. Repetirlo si cambian los guantes o la máscara.
+- `fit_grip.py -- mask|oyster|ulva|visor`: ajusta por contacto la mano derecha
+  a lo que sostiene (o al cristal que limpia) e imprime su línea de `GRIPS` en
+  `diver_arms.gd` (la izquierda es su espejo). Con `--check` solo mide la
+  actual: cuánto se hunde cada dedo y cuánto se dobla la muñeca. Repetirlo si
+  cambian los guantes o uno de esos modelos.
 - **Blender MCP** (extensión "Blender" de Claude, de Blender Lab): sus
   herramientas interactivas (`execute_blender_code`, `get_objects_summary`,
   capturas de la ventana, renders...) hablan con un Blender abierto por
@@ -446,6 +465,8 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--give` | 50 de cada material y alimento |
 | `--dev`, `--fly` | abre el menú de desarrollo / empieza en modo vuelo |
 | `--maskt=T [--maskon]` | mantener el gesto de quitarse (o ponerse) la máscara en T s |
+| `--eatt=T`, `--wipet=T` | mantener el gesto de comer o el de limpiar el visor en T s (este, con `--surft=0.6 --wet=0.75`) |
+| `--food=oyster\|ulva` | lo que la mano come con `--eatt` o al pulsar `quick_eat` (con `--give --health=60`: sano y sin hambre no come) |
 | `--mask=0\|1\|2`, `--fov=N` | máscara equipada (Mk1–Mk3) / campo de visión, solo para esa ejecución |
 | `--press=acción@T[-T2],...` | pulsa acciones en el segundo T (o las mantiene hasta T2) e imprime cada cambio de la máscara. También teclas por su nombre (`tab@2`) y gestos sueltos (`arms.grab@2`). Ej.: `--press=move_forward@0.5-7,toggle_mask@8.5`. Con `--headless --fixed-fps 30` y `--quit=N`, 14 s de juego tardan 8 |
 | `--surft=T --wet=W` | mantener la animación de salir a la superficie en T s con agua W en la máscara |

@@ -3,12 +3,12 @@ extends Node3D
 ## First-person hand gestures, laid over the motion-captured clips of the
 ## diver's body (DiverBody): the left wrist comes up to the face to read the
 ## dive computer while the rest of the body keeps swimming or walking, the
-## right hand wipes the water off the mask when you surface (the drops clear
-## where the palm passes, HUD.wipe_mask) and reaches out to take what you
-## harvest; both hands take the mask off the face and put it back on (a 3D mask
-## they hold by the sides, which takes over from the HUD's frame); swimming at
-## the surface the arms stroke over the water (front crawl, reversed when you
-## swim backward). Each gesture is a two-bone IK pose worked out in camera space
+## right hand wipes the water off the visor when you surface (the drops clear
+## where it has passed, HUD.wipe_mask), brings what you eat to the mouth and
+## reaches out to take what you harvest; both hands take the mask off the face
+## and put it back on (a 3D mask they hold by the sides, which takes over from
+## the HUD's frame); swimming at the surface the arms stroke over the water
+## (front crawl, reversed when you swim backward). Each gesture is a two-bone IK pose worked out in camera space
 ## and blended over the animated arm by a SkeletonModifier3D, so it always lands
 ## after the clip. The dive computer sits on the left forearm; Tab / I raises
 ## it and it shows the inventory. (Child of the camera.)
@@ -47,17 +47,18 @@ const BACK_SCULL_KEYS := [
 	[Vector3( 0.14, -0.32, -0.26),  0.08, 0.08,  0.00],   # 0.833 glide inward
 ]
 
-# --- taking the mask off / putting it on (Player.mask_move) ---
-# The right hand's grip on the held mask, fitted by contact in Blender
-# (tools/blender/fit_mask_grip.py): the wrist, the hand's direction and the back
-# of the hand in the mask's space (m; x right, y up, z towards the diver). The
-# left hand mirrors it. Finger joints in radians: [spread, curl 1, 2, 3], and
-# [opposition, spread, curl 1, 2, 3] for the thumb.
-const GRIP_WRIST := Vector3(0.134, -0.070, 0.040)
-const GRIP_FWD := Vector3(-0.255, 0.868, -0.425)
-const GRIP_UP := Vector3(0.921, 0.137, -0.364)
-const GRIP_FINGERS := [[-0.29, 0.26, 0.44, 0.31], [-0.33, 0.33, 0.83, 0.34], [-0.29, 0.58, 0.97, 0.28],
-		[0.01, 0.74, 0.65, 0.36], [0.07, 0.17, -0.55, 0.70, 0.56]]
+# --- what the hands hold ---
+# The right hand on each thing, in that thing's space (m; x right, y up, z towards
+# the diver): the wrist, the hand's direction, the back of the hand and the finger
+# joints in radians ([spread, curl 1, 2, 3], and [opposition, spread, curl 1, 2, 3]
+# for the thumb). Fitted by contact in Blender (tools/blender/fit_grip.py); the left
+# hand mirrors it.
+const GRIPS := {
+	"mask": [Vector3(0.134, -0.070, 0.040), Vector3(-0.255, 0.868, -0.425), Vector3(0.921, 0.137, -0.364), [[-0.29, 0.26, 0.44, 0.31], [-0.33, 0.33, 0.83, 0.34], [-0.29, 0.58, 0.97, 0.28], [0.01, 0.74, 0.65, 0.36], [0.07, 0.17, -0.55, 0.70, 0.56]]],
+	"oyster": [Vector3(0.067, -0.042, 0.068), Vector3(-0.720, 0.194, -0.667), Vector3(-0.035, -0.999, -0.020), [[-0.30, -0.12, 0.36, 0.54], [0.07, -0.14, 0.52, 0.48], [-0.05, -0.06, 0.70, 0.47], [-0.13, 0.54, 0.28, 0.12], [0.25, -0.04, -0.43, 0.36, 0.66]]],
+	"ulva": [Vector3(0.061, -0.056, 0.046), Vector3(-0.469, 0.326, -0.821), Vector3(0.853, -0.011, -0.522), [[-0.22, 0.82, 1.43, 0.64], [0.16, 1.34, 0.90, 0.61], [-0.23, 1.13, 0.90, 0.67], [0.17, 1.37, 0.72, 0.27], [-0.05, 0.52, -0.36, 0.17, 0.09]]],
+	"visor": [Vector3(-0.002, -0.093, -0.024), Vector3(0.019, 1.000, -0.013), Vector3(-0.021, -0.013, -1.000), [[-0.11, -0.03, 0.21, 0.11], [0.14, -0.01, 0.05, 0.00], [0.29, 0.03, -0.01, 0.01], [0.50, 0.16, -0.01, 0.03], [0.27, 0.02, -0.60, 0.14, 0.10]]],
+}
 const OPEN_FINGERS := [[-0.10, 0.10, 0.22, 0.12], [-0.02, 0.10, 0.25, 0.14], [0.05, 0.14, 0.28, 0.16],
 		[0.12, 0.18, 0.30, 0.18], [-0.10, -0.25, -0.10, 0.10, 0.10]]
 const GRIP_ELBOW := Vector3(0.7, -0.75, 0.2)       # where the elbow points (body space)
@@ -65,6 +66,24 @@ const REACH_VIA := Vector3(0.225, -0.20, -0.20)    # the hands come up in front 
 const MASK_GLASS := 0.0689                         # half width of the held mask's glass (GLASS_A in make_gear.py)
 const MASK_HELD := Vector3(0.004, -0.036, -0.232)  # held in front of the eyes (camera space)
 const MASK_LOW := Vector3(0.055, -0.35, -0.21)     # on its way to the belt, out of sight
+# --- eating (Player.eat_food) ---
+# the food in camera space: where the hand shows it and its pitch, then at the lips
+const EAT_POSES := {
+	"oyster": [Vector3(0.040, -0.088, -0.200), 0.30, Vector3(0.012, -0.088, -0.075), 0.84],
+	"ulva": [Vector3(0.045, -0.125, -0.205), 0.12, Vector3(0.015, -0.142, -0.085), 0.75],
+}
+const HELD_FOOD := {"edible_clam": "oyster", "sea_lettuce": "ulva"}
+const EAT_BAG := Vector3(0.17, -0.36, -0.12)       # the bag at the hip, out of sight
+const EAT_BITE := 1.10
+const EAT_TIME := 1.70
+# --- wiping the visor when the head comes out of the water ---
+# the way of the knuckles over the glass, from the right to the lower left (a curve,
+# camera space), and how much the hand leans to the left at both ends of it
+const WIPE_PATH := [Vector3(0.26, 0.03, -0.150), Vector3(0.02, 0.15, -0.140), Vector3(-0.16, -0.125, -0.150)]
+const WIPE_LEAN := Vector2(-0.14, 1.29)
+const WIPE_REACH := Vector3(0.976, -1.755, 2.806)  # the arc its fingertips leave: centre and radius, at 1 m
+const WIPE_TIME := 1.10
+const WIPE_WAIT := 3.0       # s after surfacing the hand still comes
 
 @export_group("Surface & Airborne Animation")
 @export var crawl_torso_roll := 0.36           # total spine + chest roll amplitude in front crawl (rad)
@@ -91,10 +110,16 @@ var _upper := 0.3              # arm segment lengths (skeleton units)
 var _fore := 0.24
 var _time := 0.0
 var _grab := 99.0              # seconds since the right hand reached out to take something
-var _eat := 99.0               # seconds since eating ocean food
+var _eat := 99.0               # seconds into bringing food to the mouth
+var _eat_kind := "oyster"      # what the hand holds (EAT_POSES)
+var _eat_next := ""            # asked for while the hands were busy
+var _eat_free := 1.0           # 0: the hand has left the food for something else
+var _food_v := Vector3.INF     # the speed it falls at once let go (INF: in the hand)
 var _w := 0.0                  # gesture weights this frame
-var _wipe := 0.0
-var _wipe_y := 0.0
+var _wipe := 99.0              # seconds into wiping the visor
+var _wipe_due := 0.0           # > 0: there is water on the glass and the hand has not come yet
+var _wipe_free := 1.0          # 0: the hand has something better to do
+var _wipe_w := 0.0
 var _mask_u := 0.0             # point of the mask gesture the hands are at (Player.mask_move)
 var _mask_hands := 1.0         # fades the hands out when the gesture is cut short
 var _held: Node3D              # the 3D mask while it is in the hands
@@ -104,7 +129,9 @@ var _focus: CameraAttributesPractical   # blurs what is right in front of the ey
 var _strap: Node3D             # its strap, hinged at the buckles
 var _strap_a := 0.0            # strap angle (0 round the head, PI/2 hanging) and its speed
 var _strap_v := 0.0
-var _eat_w := 0.0              # right hand bringing ocean food to mouth
+var _eat_w := 0.0
+var _food: Node3D              # what the right hand eats: one child for each kind
+var _meat: Node3D              # the oyster's flesh, gone after the bite
 var _crouch := 0.0             # smoothed procedural crouch leg/spine blend (out of water only)
 var _gw := 0.0
 var _drown := 0.0              # 0 .. 1: out of air, clawing for the surface
@@ -243,6 +270,7 @@ func setup(p: Player) -> void:
 		_rig_leg(leg, skel)
 		_legs.append(leg)
 	_build_held_mask()
+	_build_food()
 	# own render layer so the head-mounted flashlight does not blow it out
 	for mi in find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).layers = 2
@@ -427,9 +455,28 @@ func grab() -> void:
 	_grab = 0.0
 
 
-## Quick hand-to-mouth gesture when eating ocean food.
-func eat_gesture() -> void:
-	_eat = 0.0
+## Brings a piece of food (Player.FOOD_ITEMS) to the mouth. With the hands busy it
+## waits its turn; reading the watch there is only the sound of it.
+func eat_gesture(item: String) -> void:
+	if watch_open or player.dead or not HELD_FOOD.has(item):
+		_bite()
+		return
+	_eat_next = HELD_FOOD[item]
+
+
+## The right hand is eating or wiping the visor.
+func hand_busy() -> bool:
+	return _eat < EAT_TIME or _eat_next != "" or _wipe < WIPE_TIME or _wipe_due > 0.0
+
+
+func _bite() -> void:
+	Audio.play("harvest", -7.0, 0.12)
+
+
+## The head came out of the water after a dive: the hand will wipe the visor as soon
+## as it can.
+func wipe_gesture() -> void:
+	_wipe_due = WIPE_WAIT
 
 
 func set_watch(on: bool) -> void:
@@ -496,7 +543,6 @@ func _process(delta: float) -> void:
 		watch_open = false
 	_time += delta
 	_grab += delta
-	_eat += delta
 	watch = move_toward(watch, 1.0 if watch_open else 0.0, delta * 3.2)
 	_w = watch * watch * (3.0 - 2.0 * watch)
 	var cam := get_parent() as Camera3D
@@ -510,12 +556,9 @@ func _process(delta: float) -> void:
 	if _face:
 		_face.queue_redraw()
 	var airborne := player.is_airborne()
-	# surfacing: snappy right-hand wipe top-to-bottom across the mask glass (only if wearing mask)
-	var st := player.surfacing_t
-	_wipe = _env(st, 0.14, 0.30, 0.72, 0.98) if (not player.dead and player.mask_worn and not airborne and not watch_open) else 0.0
-	_wipe_y = lerpf(0.08, -0.14, smoothstep(0.28, 0.76, st))
+	_update_eating(delta)
+	_update_wipe(delta, airborne)
 	_update_mask(delta)
-	_eat_w = _env(_eat, 0.0, 0.18, 0.52, 0.75) if (not player.dead and not watch_open) else 0.0
 	_gw = _env(_grab, 0.0, 0.16, 0.28, 0.6) if not player.dead else 0.0
 	var no_air := player.oxygen <= 0.0 and player.env_state == Player.EnvState.UNDERWATER and not player.dead
 	_drown = move_toward(_drown, 1.0 if no_air else 0.0, delta * 2.5)
@@ -598,7 +641,7 @@ func _mask_pose(u: float) -> Transform3D:
 	return Transform3D(Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch), p)
 
 
-## Follows the mask gesture: the 3D mask in the hands, its strap and the near plane.
+## Follows the mask gesture: the 3D mask in the hands, its strap and the view's focus.
 func _update_mask(delta: float) -> void:
 	var u := player.mask_move()
 	if (player.dead or watch_open) and u > 0.0 and u < 4.0:
@@ -617,8 +660,9 @@ func _update_mask(delta: float) -> void:
 	var moving := u > 0.0 and u < 4.0
 	var cam := get_parent() as Camera3D
 	if cam:
-		# the mask and the fingers come closer than an eye can focus
-		cam.near = 0.02 if moving else 0.05
+		# what the hands bring to the face comes closer than an eye can focus
+		var near := maxf(clampf(minf(u, 4.0 - u) * 2.0, 0.0, 1.0), maxf(_eat_w, _wipe_w))
+		cam.near = 0.02 if near > 0.0 else 0.05
 		if _focus == null:
 			_focus = CameraAttributesPractical.new()
 			_focus.dof_blur_near_distance = 0.125
@@ -626,9 +670,11 @@ func _update_mask(delta: float) -> void:
 			cam.attributes = _focus
 		# the head gives a little: back when the seal lets go, into the mask to put it on
 		var nod := (-0.02 if player.mask_worn else 0.024) * sin(PI * clampf(u - 1.0, 0.0, 1.0)) - 0.01 * sin(PI * clampf(u, 0.0, 1.0))
+		# and meets the food, then tips back to swallow it
+		nod += _eat_w * (0.05 * _env(_eat, EAT_BITE - 0.05, EAT_BITE + 0.12, EAT_BITE + 0.2, EAT_TIME) - 0.03 * _env(_eat, 0.80, 1.0, 1.02, EAT_BITE + 0.05))
 		cam.rotation.x = lerpf(cam.rotation.x, nod, 1.0 - exp(-14.0 * delta))
-		_focus.dof_blur_near_enabled = moving
-		_focus.dof_blur_amount = 0.16 * clampf(minf(u, 4.0 - u) * 2.0, 0.0, 1.0)
+		_focus.dof_blur_near_enabled = near > 0.0
+		_focus.dof_blur_amount = (0.10 if _eat_w > 0.0 else 0.16) * near
 	_held.visible = u > 1.0 and u < 3.0
 	if not _held.visible:
 		_strap_a = 0.0 if u <= 1.0 else 1.2
@@ -663,11 +709,21 @@ func mask_frame() -> Array:
 	return [Vector2(-p.x / half.x, p.y / half.y) * 0.5 / p.z, _worn_dist() / -p.z, fade]
 
 
-## One arm of the mask gesture, laid over whatever pose the arm is in. What is
-## blended is the hand's target, so the arm keeps its length all the way.
+## One arm of the mask gesture.
 func _mask_arm(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3D, up_c: float, fo_c: float) -> void:
 	var at_face := _mask_u < 2.0
 	var r := clampf(_mask_u if at_face else 4.0 - _mask_u, 0.0, 1.0) * _mask_hands
+	# fingers open on the way and close on the sides of the mask
+	_hold(skel, arm, T, TH, up_c, fo_c, _mask_pose(clampf(_mask_u, 1.0, 3.0)), GRIPS["mask"], r,
+			smoothstep(0.72, 1.0, r) if at_face else 1.0, REACH_VIA if at_face else Vector3.INF)
+
+
+## Lays a hand on the thing it holds, which is at `m` in camera space, over whatever
+## pose the arm is in. What is blended (`r`, 0 .. 1) is the hand's target, so the arm
+## keeps its length all the way; it gets there past `via`, if there is one, with the
+## fingers open until `close` shuts them.
+func _hold(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3D, up_c: float, fo_c: float,
+		m: Transform3D, grip: Array, r: float, close: float, via := Vector3.INF) -> void:
 	if r <= 0.001:
 		return
 	var side: float = arm["side"]
@@ -675,15 +731,13 @@ func _mask_arm(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3
 	var Ti := T.affine_inverse()
 	var S := Ti * skel.get_bone_global_pose(arm["bone_upper"]).origin
 	var elbow := Ti * skel.get_bone_global_pose(arm["bone_fore"]).origin
-	var hand := Ti * skel.get_bone_global_pose(arm["bone_hand"]) * (arm["rest_hand"] as Transform3D).affine_inverse()
-	var m := _mask_pose(clampf(_mask_u, 1.0, 3.0))
-	var grip := m * (GRIP_WRIST * mir)
-	var H := hand.origin.lerp(grip, r)
-	if at_face:
-		var via := REACH_VIA * mir
-		H = hand.origin.lerp(via, r).lerp(via.lerp(grip, r), r)
-	var turn := Basis.looking_at(m.basis * (GRIP_FWD * mir), m.basis * (GRIP_UP * mir)).get_rotation_quaternion()
-	var hb := Basis(hand.basis.orthonormalized().get_rotation_quaternion().slerp(turn, r))
+	var hand := _hand_frame(skel, arm, Ti)
+	var target: Vector3 = m * ((grip[0] as Vector3) * mir)
+	var H := hand.origin.lerp(target, r)
+	if via != Vector3.INF:
+		H = hand.origin.lerp(via * mir, r).lerp((via * mir).lerp(target, r), r)
+	var turn := Basis.looking_at(m.basis * ((grip[1] as Vector3) * mir), m.basis * ((grip[2] as Vector3) * mir)).get_rotation_quaternion()
+	var hb := Basis(hand.basis.get_rotation_quaternion().slerp(turn, r))
 	# the shoulder comes forward when a stride or a stroke has it too far back
 	var far := H.distance_to(S) - (up_c + fo_c) * 0.96
 	if far > 0.0:
@@ -695,12 +749,10 @@ func _mask_arm(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3
 	var E: Vector3 = res[0]
 	H = E + (H - E).normalized() * fo_c
 	_set_arm(skel, arm, T, S, E, H, res[1], -hb.z, hb.y, Vector3.ZERO, smoothstep(0.0, 0.3, r))
-	# fingers open on the way and close on the sides of the mask
-	var close := smoothstep(0.72, 1.0, r) if at_face else 1.0
 	var fw := smoothstep(0.0, 0.4, r)
 	for j: Array in arm["joints"]:
 		var o: Array = OPEN_FINGERS[j[5]]
-		var c: Array = GRIP_FINGERS[j[5]]
+		var c: Array = grip[3][j[5]]
 		var k: int = j[4]
 		var first := 2 if j[3] else 1
 		var q: Quaternion = j[1]
@@ -710,6 +762,143 @@ func _mask_arm(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3
 			q *= Quaternion(j[6], lerpf(o[first - 1], c[first - 1], close))
 		q *= Quaternion(j[2], lerpf(o[first + k], c[first + k], close))
 		skel.set_bone_pose_rotation(j[0], skel.get_bone_pose_rotation(j[0]).slerp(q, fw))
+
+
+## The hand as it is posed now, in camera space (-Z along it, +Y its back), without
+## the body's scale.
+func _hand_frame(skel: Skeleton3D, arm: Dictionary, Ti: Transform3D) -> Transform3D:
+	var h := Ti * skel.get_bone_global_pose(arm["bone_hand"]) * (arm["rest_hand"] as Transform3D).affine_inverse()
+	return Transform3D(h.basis.orthonormalized(), h.origin)
+
+
+## What the diver eats, ready in the hand: half an oyster and its flesh, and a handful
+## of sea lettuce (tools/blender/make_reef.py).
+func _build_food() -> void:
+	_food = Node3D.new()
+	_food.name = "HeldFood"
+	_food.visible = false
+	add_child(_food)
+	for part in [["oyster", "oyster_held_0"], ["oyster", "oyster_meat_0"], ["ulva", "ulva_held_0"]]:
+		var kind: Node3D = _food.get_node_or_null(NodePath(part[0]))
+		if kind == null:
+			kind = Node3D.new()
+			kind.name = part[0]
+			_food.add_child(kind)
+		var mi := MeshInstance3D.new()
+		mi.mesh = AssetFactory.reef_mesh(part[1])
+		mi.material_override = AssetFactory.held_food_material(part[1])
+		kind.add_child(mi)
+		if part[1] == "oyster_meat_0":
+			_meat = mi
+
+
+## Eating: the hand goes to the bag at the hip, shows the food, takes it to the lips
+## and goes back down.
+func _update_eating(delta: float) -> void:
+	var before := _eat
+	_eat += delta
+	var u := player.mask_move()
+	var masking := u > 0.0 and u < 4.0
+	if _eat_next != "" and (watch_open or player.dead):
+		_eat_next = ""
+		_bite()
+	if _eat_next != "" and _eat >= EAT_TIME and not masking:
+		_eat_kind = _eat_next
+		_eat_next = ""
+		_eat = 0.0
+		_eat_free = 1.0
+		_food_v = Vector3.INF
+		_food.top_level = false
+		for kind in _food.get_children():
+			kind.visible = kind.name == _eat_kind
+	if _eat < EAT_TIME and _eat_free >= 1.0 and (masking or watch_open or player.dead):
+		# called away: it lets go of what it holds
+		_eat_free = 0.999
+		if _eat < EAT_BITE:
+			_bite()
+		if _food.visible:
+			var at := _food.global_transform
+			_food.top_level = true
+			_food.global_transform = at
+			_food_v = player.velocity
+	elif before < EAT_BITE and _eat >= EAT_BITE and _eat_free >= 1.0:
+		_bite()
+	if _eat_free < 1.0:
+		_eat_free = maxf(_eat_free - delta * 6.0, 0.0)
+	_eat_w = _env(_eat, 0.0, 0.24, EAT_TIME - 0.28, EAT_TIME) * _eat_free
+	if _food_v != Vector3.INF:
+		_food.visible = _eat < EAT_TIME + 0.6
+		if _food.visible:
+			var wet := player.env_state == Player.EnvState.UNDERWATER
+			_food_v = _food_v.lerp(Vector3.DOWN * 0.5, 1.0 - exp(-3.0 * delta)) if wet else _food_v + Vector3.DOWN * 9.8 * delta
+			_food.global_position += _food_v * delta
+		return
+	# it comes out of the bag and what is left goes back there, both out of sight
+	_food.visible = _eat_w > 0.0 and _eat > 0.22 and _eat < EAT_TIME - 0.12
+	if not _food.visible:
+		return
+	# the oyster slides out of its shell; the sheets are bitten off short
+	var gone := smoothstep(EAT_BITE - 0.10, EAT_BITE + 0.05, _eat)
+	_meat.position = Vector3(0.0, 0.004, 0.045) * gone
+	_meat.visible = gone < 1.0
+	(_food.get_node("ulva") as Node3D).scale = Vector3(1.0, 1.0 - 0.6 * gone, 1.0)
+
+
+## The food in camera space `t` seconds into the gesture.
+func _food_pose(t: float) -> Transform3D:
+	var at: Array = EAT_POSES[_eat_kind]
+	var up := smoothstep(0.20, 0.60, t)
+	var lips := smoothstep(0.76, 1.06, t)
+	var away := smoothstep(EAT_BITE + 0.14, EAT_TIME - 0.08, t)
+	var p := EAT_BAG.lerp(at[0], up).lerp(at[2], lips).lerp(EAT_BAG, away)
+	p.z -= 0.03 * sin(PI * up)
+	var pitch := lerpf(lerpf(0.0, at[1], up), at[3], lips)
+	pitch += 0.28 * _env(t, EAT_BITE - 0.10, EAT_BITE + 0.03, EAT_BITE + 0.06, EAT_BITE + 0.3)   # tipped into the mouth
+	pitch = lerpf(pitch, 0.1, away)
+	var roll := -0.35 * (1.0 - up) - 0.3 * away
+	# hands are never perfectly still
+	p += Vector3(sin(_time * 2.3), sin(_time * 3.1 + 1.0), 0.0) * 0.0015 * up
+	return Transform3D(Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch), p + _view_origin())
+
+
+## Wiping the visor: once, when the head is well out of the water and the glass wet.
+func _update_wipe(delta: float, airborne: bool) -> void:
+	_wipe += delta
+	_wipe_due = maxf(_wipe_due - delta, 0.0)
+	var hud := Game.instance.hud if Game.instance else null
+	if hud == null:
+		return
+	var free := player.mask_worn and player.mask_move() <= 0.0 and not player.dead and not watch_open and _eat >= EAT_TIME
+	if _wipe_due > 0.0 and free and hud.drops() > 0.3 and player.surfacing_t > 0.2 and not airborne and absf(player.velocity.y) < 1.6:
+		_wipe_due = 0.0
+		_wipe = 0.0
+		_wipe_free = 1.0
+	if _wipe >= WIPE_TIME:
+		_wipe_w = 0.0
+		return
+	if free and hud.drops() <= 0.0 and _wipe_free >= 1.0 and _wipe < WIPE_TIME * 0.6:
+		_wipe_due = WIPE_WAIT - player.surfacing_t   # a wave went over: there will be water to wipe again
+		free = false
+	if not free or _wipe_free < 1.0:
+		_wipe_free = maxf(_wipe_free - delta * 6.0, 0.0)
+	_wipe_w = _env(_wipe, 0.0, 0.24, 0.84, WIPE_TIME) * _wipe_free
+	# the glass is clean where the hand has passed: behind the edge of the thumb and
+	# as far as the fingertips reach
+	var m := _wipe_pose(_wipe)
+	var p := m.origin - _view_origin()
+	var half := _view_half().y * 2.0
+	if _wipe_w > 0.5 and _wipe > 0.2 and _wipe < 0.88:
+		var x := m.basis.x
+		hud.wipe_mask(Vector2(p.x, -p.y) / (-p.z * half), Vector2(x.x, -x.y).normalized(),
+				Vector3(WIPE_REACH.x, -WIPE_REACH.y, WIPE_REACH.z) / half, smoothstep(0.2, 0.88, _wipe))
+
+
+## The hand's place on the glass `t` seconds into the wipe (its knuckles; +Y along the
+## fingers, +Z towards the eyes).
+func _wipe_pose(t: float) -> Transform3D:
+	var s := smoothstep(0.16, 0.90, t)
+	var p := (WIPE_PATH[0] as Vector3).lerp(WIPE_PATH[1], s).lerp((WIPE_PATH[1] as Vector3).lerp(WIPE_PATH[2], s), s)
+	return Transform3D(Basis(Vector3.BACK, lerpf(WIPE_LEAN.x, WIPE_LEAN.y, s)), p + _view_origin())
 
 
 ## Rotates a bone's global pose by an incremental rotation expressed in `ref_basis` space.
@@ -769,9 +958,9 @@ func _apply(delta: float) -> void:
 		_rotate_bone_in(skel, _torso["chest"], tb_h, Vector3.RIGHT, -0.14 * cw_c)
 		_rotate_bone_in(skel, _torso["neck"], tb_h, Vector3.RIGHT, 0.24 * cw_c)
 
-	# --- 2. Arms: camera-space gestures (watch, wipe, eat, grab, drown) and body-horizon
-	# biomechanical locomotion (front crawl, back scull, airborne brace); the hands on
-	# the mask go over all of them
+	# --- 2. Arms: camera-space gestures (watch, grab, drown) and body-horizon
+	# biomechanical locomotion (front crawl, back scull, airborne brace); what the hands
+	# hold (_hold: the visor's wipe, food, the mask) goes over all of them
 	for a in 2:
 		var arm: Dictionary = _arms[a]
 		var side: float = arm["side"]
@@ -816,31 +1005,13 @@ func _apply(delta: float) -> void:
 			hand_up = hand_up.rotated(hand_fwd, sin(_time * 0.57 + 1.0) * 0.06)
 			fore_up = (face - d * face.dot(d)).normalized()
 			curl = 0.45 + 0.04 * sin(_time * 1.3)
-		elif side > 0.0 and maxf(_eat_w, maxf(_wipe, _gw)) > 0.001:
-			var tgt: Vector3
-			if _eat_w >= maxf(_wipe, _gw):
-				# Right hand lifts ocean food toward mouth then lowers
-				wt = _eat_w
-				tgt = Vector3(0.05, -0.11, -0.16)
-				hand_fwd = Vector3(-0.35, 0.65, 0.65).normalized()
-				hand_up = Vector3(-0.6, 0.4, -0.4).normalized()
-				curl = 0.82
-				tuck = 0.6
-			elif _wipe >= _gw:
-				# palm on the mask, fingers up, sliding down across the glass
-				wt = _wipe
-				tgt = Vector3(0.02, _wipe_y, -0.13)
-				hand_fwd = Vector3(-0.2, 1.0, 0.05).normalized()
-				hand_up = Vector3(0.1, 0.0, -1.0).normalized()
-				curl = 0.28
-				tuck = 0.5
-			else:
-				# a quick reach forward and down, then back with the catch
-				wt = _gw
-				tgt = Vector3(0.1, -0.26, -0.6)
-				hand_fwd = Vector3(0.12, -0.25, -1.0).normalized()
-				hand_up = Vector3.UP.rotated(hand_fwd, -0.25)
-				curl = lerpf(0.35, 0.95, _env(_grab, 0.12, 0.24, 0.4, 0.7))
+		elif side > 0.0 and _gw > 0.001:
+			# a quick reach forward and down, then back with the catch
+			wt = _gw
+			var tgt := Vector3(0.1, -0.26, -0.6)
+			hand_fwd = Vector3(0.12, -0.25, -1.0).normalized()
+			hand_up = Vector3.UP.rotated(hand_fwd, -0.25)
+			curl = lerpf(0.35, 0.95, _env(_grab, 0.12, 0.24, 0.4, 0.7))
 			var res := _solve_elbow(S, tgt, side, up_c, fo_c)
 			E = res[0]
 			hinge = res[1]
@@ -954,7 +1125,13 @@ func _apply(delta: float) -> void:
 		_thumb_tuck[a] = lerpf(float(_thumb_tuck[a]), tuck, 1.0 - exp(-12.0 * delta))
 		if wt > 0.001:
 			_pose_fingers(arm, float(_curl[a]), float(_thumb_tuck[a]), wt, side, finger_mode, finger_u)
+		if side > 0.0:
+			_hold(skel, arm, T, TH, up_c, fo_c, _wipe_pose(_wipe), GRIPS["visor"], _wipe_w, 1.0)
+			_hold(skel, arm, T, TH, up_c, fo_c, _food_pose(_eat), GRIPS[_eat_kind], _eat_w, smoothstep(0.14, 0.24, _eat))
 		_mask_arm(skel, arm, T, TH, up_c, fo_c)
+		if side > 0.0 and _food.visible and _food_v == Vector3.INF:
+			var g: Array = GRIPS[_eat_kind]
+			_food.transform = _hand_frame(skel, arm, Ti) * Transform3D(Basis.looking_at(g[1], g[2]), g[0]).affine_inverse()
 		# the watch rides on the forearm, whatever pose it ended in
 		if side < 0.0:
 			var fg := skel.get_bone_global_pose(i_f) * (arm["rest_fore"] as Transform3D).affine_inverse()
@@ -965,13 +1142,6 @@ func _apply(delta: float) -> void:
 	if _crawl > 0.001 or _air > 0.001 or _crouch > 0.001:
 		_apply_legs(skel, TH, THi, cl)
 
-	# the hand passing over the mask clears the drops above it
-	if _wipe > 0.3 and Game.instance and Game.instance.hud:
-		var cam := get_parent() as Camera3D
-		var hand := skel.global_transform * skel.get_bone_global_pose(_arms[1]["bone_hand"]).origin
-		if cam and not cam.is_position_behind(hand):
-			var vs := get_viewport().get_visible_rect().size
-			Game.instance.hud.wipe_mask(cam.unproject_position(hand).y / maxf(vs.y, 1.0) + 0.1)
 	# the display turns to read upright while the wrist is raised (a digital
 	# screen, like a smartwatch): no more reading it sideways
 	var cam3 := get_parent() as Camera3D

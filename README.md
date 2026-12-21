@@ -170,9 +170,11 @@ you; treading water you see your hands scull.
 `SkeletonModifier3D` (two-bone IK in camera space, blended over the animated
 arm): **Tab** raises the dive computer across the view while the rest of the
 body keeps swimming or walking (its display turns upright), the right hand
-wipes the mask top to bottom when you surface (the drops clear where the palm
-passes, `HUD.wipe_mask`), reaches out to grab what you harvest, and both hands
+wipes the visor when you surface (the drops clear only where it has passed,
+`HUD.wipe_mask`), brings what you eat to the mouth (**Q**: half an oyster or a
+handful of sea lettuce) and reaches out to grab what you harvest, and both hands
 claw for the surface when out of air. Test flags: `--watch`, `--surft=T --wet=1`,
+`--wipet=T`, `--eatt=T`, `--food=oyster|ulva`,
 `--oxygen=0`, `--health=N`, `--nomouse` (moving shots), `--tp` (camera behind
 the diver), `--anim=CLIP --animt=SECONDS --animpause`.
 

@@ -57,27 +57,42 @@ void fragment() {
 
 # water left on the mask after surfacing: a sheet that runs off, beads stuck
 # to the glass and drops sliding down, each refracting (upside-down lens) what
-# is behind it. The hand wipes it top to bottom: above `clear_y` the glass is
-# clean but for a few smears, and the water pushed by the palm gathers in a
-# wavy line just under it.
+# is behind it. Where the hand has passed (behind its edge `wipe`, and as far as
+# the fingertips reach, `wipe_arc`) the glass is clean but for a few beads and the
+# fingers' smears, and the water they pushed stays along the rim of that arc.
 const WET_SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
 uniform float wet = 0.0;
-uniform float clear_y = 0.0;
+uniform vec4 wipe = vec4(0.0, 0.0, 1.0, 0.0);   // a point of the hand's trailing edge and the way to the clean glass
+uniform vec3 wipe_arc = vec3(0.0);              // centre and radius (0: not wiped yet); from the view's centre, in its heights
 uniform float t = 0.0;
 uniform float aspect = 1.7778;
 vec2 h2(vec2 p) {
 	return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
 }
-// one layer of beads: offset (refraction) in xy, coverage in z
-vec3 beads(vec2 p, float scale, float density, float amount) {
-	vec2 g = p * scale;
+// how far inside the arc the fingertips reach a point is
+float inside(vec2 q) {
+	return wipe_arc.z - length(q - wipe_arc.xy);
+}
+// 1 where the hand has passed
+float cleaned(vec2 q) {
+	return smoothstep(0.02, 0.09, dot(q - wipe.xy, wipe.zw)) * smoothstep(0.0, 0.03, inside(q));
+}
+// one layer of beads: offset (refraction) in xy, coverage in z. There are `density`
+// of them (x on the wet glass, y where the hand has passed, z along the edge it left)
+vec3 beads(vec2 p, vec2 shift, float scale, vec3 density3, float amount) {
+	vec2 g = (p + shift) * scale;
 	vec2 id = floor(g);
 	vec2 r = h2(id);
 	vec2 r2 = h2(id + 17.3);
-	vec2 d = fract(g) - 0.5 - (r - 0.5) * 0.6;
-	float rad = (0.12 + r2.x * 0.22) * smoothstep(0.0, 0.4, amount - r.y * 0.5);
+	vec2 at = 0.5 + (r - 0.5) * 0.6;
+	vec2 d = fract(g) - at;
+	vec2 q = (id + at) / scale - shift - vec2(aspect, 1.0) * 0.5;   // a drop is there or not, never half of it
+	float clean = cleaned(q);
+	float edge = smoothstep(0.02, 0.09, dot(q - wipe.xy, wipe.zw)) * step(0.001, wipe_arc.z) * smoothstep(0.028, 0.006, abs(inside(q) + 0.004));
+	float density = max(mix(density3.x, density3.y, clean), density3.z * edge);
+	float rad = min(0.12 + r2.x * 0.22, min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y))) * smoothstep(0.0, 0.4, amount - r.y * 0.5);
 	d.y *= 1.0 + 0.35 * step(0.0, d.y);   // a little heavier at the bottom
 	float l = length(d);
 	float m = smoothstep(rad, rad * 0.75, l) * step(1.0 - density, r2.y);
@@ -86,14 +101,15 @@ vec3 beads(vec2 p, float scale, float density, float amount) {
 }
 void fragment() {
 	vec2 p = UV * vec2(aspect, 1.0);
-	float clean = smoothstep(clear_y - 0.03, clear_y - 0.08, UV.y);   // 1 where the palm has passed
+	vec2 q = p - vec2(aspect, 1.0) * 0.5;
+	float clean = cleaned(q);
 	float sheet = smoothstep(0.55, 1.0, wet) * (1.0 - clean);
 	vec2 off = vec2(0.0);
 	float cover = 0.0;
 	// three sizes of beads; richer coverage so water on the mask glass reads immediately
-	vec3 b1 = beads(p, 6.5, mix(0.32, 0.04, clean), wet);
-	vec3 b2 = beads(p + 3.1, 13.5, mix(0.42, 0.08, clean), wet);
-	vec3 b3 = beads(p + 7.7, 25.0, mix(0.48, 0.14, clean), wet);
+	vec3 b1 = beads(p, vec2(0.0), 6.5, vec3(0.32, 0.03, 0.0), wet);
+	vec3 b2 = beads(p, vec2(3.1), 13.5, vec3(0.42, 0.06, 0.30), wet);
+	vec3 b3 = beads(p, vec2(7.7), 25.0, vec3(0.48, 0.12, 0.85), wet);
 	off += (b1.xy + b2.xy + b3.xy) * 1.25;
 	cover = max(b1.z, max(b2.z, b3.z));
 	// drops running down, each with a glistening trail
@@ -111,11 +127,10 @@ void fragment() {
 		off += (-dd * 0.06 * drop / sc * 7.5 + vec2(dd.x, 0.0) * 0.024 * trail) * on;
 		cover = max(cover, max(drop, trail) * on);
 	}
-	// the water pushed along by the palm
-	float edge = UV.y - clear_y + 0.07 + 0.012 * sin(UV.x * 38.0 + t * 3.0) + 0.008 * sin(UV.x * 91.0);
-	float ridge = exp(-pow(edge / 0.020, 2.0)) * step(0.02, clear_y) * smoothstep(0.05, 0.3, wet) * step(clear_y, 1.05);
-	off += vec2(0.0, -edge * 0.65) * ridge;
-	cover = max(cover, ridge);
+	// the fingers leave smears for a moment, along the way they went
+	float around = length(q - wipe_arc.xy);
+	float smear = clean * exp(-dot(q - wipe.xy, wipe.zw) * 4.0) * smoothstep(0.1, 0.4, wet);
+	off += normalize(q - wipe_arc.xy) * sin(around * 210.0 + 2.5 * sin(around * 57.0)) * 0.0035 * smear;
 	// the sheet ripples and blurs everything slightly like real seawater running off glass
 	off += vec2(sin(UV.y * 40.0 + t * 2.0), cos(UV.x * 31.0 - t * 1.7)) * 0.0085 * sheet;
 	float blur = sheet * 3.4 + (1.0 - clean) * smoothstep(0.15, 0.65, wet) * 1.05;
@@ -125,7 +140,7 @@ void fragment() {
 	col *= 1.0 - 0.15 * edge_d;
 	col += vec3(0.32, 0.38, 0.40) * smoothstep(0.008, 0.028, -off.y) * cover;
 	col = mix(col, col * vec3(0.92, 0.98, 1.02) + vec3(0.02, 0.05, 0.06), sheet * 0.45);
-	float a = max(max(sheet, cover), (1.0 - clean) * smoothstep(0.08, 0.45, wet) * 0.72);
+	float a = max(max(sheet, cover), max((1.0 - clean) * smoothstep(0.08, 0.45, wet) * 0.72, smear));
 	COLOR = vec4(col, a * clamp(wet * 4.5, 0.0, 1.0));
 }
 """
@@ -165,7 +180,7 @@ var fly_badge: HBoxContainer
 var dread := 0.0               # horror proximity intensity (0..1) driven by nearby Vent Wraith
 
 var wet := 0.0                 # water on the mask glass (0 dry .. 1 just surfaced)
-var wipe_clear := 0.0          # the glass above this screen height (0..1) has been wiped
+var wiped := 0.0               # 0 .. 1: how much of the glass the hand has wiped
 var _messages: Array = []
 var _flash := 0.0
 var _bare_eyes := 0.0
@@ -442,12 +457,26 @@ func flash_damage(amount: float) -> void:
 ## Water on the glass (called when the diver's head breaks the surface).
 func splash_mask(amount := 1.0) -> void:
 	wet = maxf(wet, amount)
-	wipe_clear = 0.0
+	_reset_wipe()
 
 
-## The palm has wiped the mask down to screen height `y` (0 top .. 1 bottom).
-func wipe_mask(y: float) -> void:
-	wipe_clear = maxf(wipe_clear, y)
+## How much water there is on the glass to look through (0 with the head under water).
+func drops() -> float:
+	return wet if wet_rect.visible else 0.0
+
+
+## The hand is wiping the visor: `edge` is a point of its trailing edge and `side` the
+## way to the glass it leaves clean, `arc` what its fingertips reach (centre, radius);
+## from the centre of the view, y down, in view heights. `done` goes from 0 to 1.
+func wipe_mask(edge: Vector2, side: Vector2, arc: Vector3, done: float) -> void:
+	wiped = maxf(wiped, done)
+	wet_mat.set_shader_parameter("wipe", Vector4(edge.x, edge.y, side.x, side.y))
+	wet_mat.set_shader_parameter("wipe_arc", arc)
+
+
+func _reset_wipe() -> void:
+	wiped = 0.0
+	wet_mat.set_shader_parameter("wipe_arc", Vector3.ZERO)
 
 
 func show_death(cause: String) -> void:
@@ -543,15 +572,15 @@ func _process(delta: float) -> void:
 	frame_mat.set_shader_parameter("strength", _frame_vis * float(frame[2]))
 	var vs := get_viewport().get_visible_rect().size
 	# Snappy natural clearing (~2.2 s un-wiped, ~1.2 s once wiped); clears immediately if mask removed
-	var wiped := clampf(wipe_clear, 0.0, 1.0)
 	wet = maxf(0.0, wet - delta * lerpf(0.32, 0.95, wiped * wiped))
 	if deep_submerged or lift > 0.2:
-		wet = 0.0
-		wipe_clear = 0.0
-	wet_rect.visible = wet > 0.005
+		# a wave over the head right after a dive leaves the glass as wet as it was,
+		# until the hand has wiped it
+		wet = maxf(wet, 0.85) if wet > 0.0 and lift <= 0.2 and pl.surfacing_t < 2.5 and wiped < 0.6 else 0.0
+		_reset_wipe()
+	wet_rect.visible = wet > 0.005 and not deep_submerged
 	if wet_rect.visible:
 		wet_mat.set_shader_parameter("wet", wet * (1.0 - lift / 0.2))
-		wet_mat.set_shader_parameter("clear_y", wipe_clear)
 		wet_mat.set_shader_parameter("t", _t)
 		wet_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	_flash = maxf(0.0, _flash - delta * 1.5)

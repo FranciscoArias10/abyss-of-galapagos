@@ -504,6 +504,18 @@ func _process(delta: float) -> void:
 		# test: hold the mask gesture at T seconds (taking it off; --maskon: putting it on)
 		player.mask_worn = args.has("maskon")
 		player.mask_anim_t = float(args["maskt"])
+	if args.has("eatt") and player:
+		# test: hold the eating gesture at T seconds
+		player.arms._eat_next = "oyster"
+		if player.arms._eat < 90.0:
+			player.arms._eat = float(args["eatt"])
+	if args.has("food") and player and player.arms._eat_next != "":
+		# test: what the hand eats, whatever it was (oyster, ulva)
+		player.arms._eat_next = str(args["food"])
+	if args.has("wipet") and player:
+		# test: hold the visor's wipe at T seconds
+		player.arms._wipe = float(args["wipet"])
+		player.arms._wipe_free = 1.0
 	if args.has("surft") and player:
 		# test: hold the surfacing animation at T seconds (--wet=0..1 water on the mask)
 		player.surfacing_t = float(args["surft"])

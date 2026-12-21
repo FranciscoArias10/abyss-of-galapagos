@@ -348,7 +348,7 @@ def build_dive_mask(M, tier, x0=0.0):
 # Origin at the centre of the glass, lens facing +Y (Godot -Z), +Z up. The glass
 # opening has the outline of the HUD's mask frame (HUD.MASK_SHADER), so close to
 # the eyes (DiverArms._worn_dist) both coincide and the 3D mask can take over from
-# it. After changing the shape, fit the hands again: fit_mask_grip.py.
+# it. After changing the shape, fit the hands again: fit_grip.py -- mask.
 
 GLASS_A, GLASS_H, GLASS_N = 0.0689, 0.0410, 4.2   # half width (DiverArms.MASK_GLASS), half height, corner shape
 

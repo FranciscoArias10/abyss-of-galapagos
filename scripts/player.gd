@@ -353,8 +353,7 @@ func eat_food(kind := "") -> bool:
 	hunger = minf(100.0, hunger + float(spec["hunger"]))
 	health = minf(100.0, health + float(spec["health"]))
 	if arms:
-		arms.eat_gesture()
-	Audio.play("harvest", -7.0, 0.12)
+		arms.eat_gesture(pick)
 	if Game.instance and Game.instance.hud:
 		Game.instance.hud.message("Comiste %s (+%d hambre, +%d salud)." % [spec["name"], int(spec["hunger"]), int(spec["health"])], HUD.GOOD)
 	return true
@@ -1004,7 +1003,7 @@ func _process(delta: float) -> void:
 		_mask_swim_t = 0.0
 	if on_land and not in_base and submersion < 0.08:
 		_dry_land_t += delta
-		if _dry_land_t > MASK_DRY_TIME and _mask_dived and not arms.watch_open:
+		if _dry_land_t > MASK_DRY_TIME and _mask_dived and not arms.watch_open and not arms.hand_busy():
 			toggle_mask(false, true)
 	else:
 		_dry_land_t = 0.0
@@ -1157,6 +1156,8 @@ func _surfaced(full_breath := true) -> void:
 	if not full_breath:
 		return
 	surfacing_t = 0.0
+	if arms:
+		arms.wipe_gesture()
 	gasp = clampf(1.0 - oxygen / (max_oxygen() * 0.4), 0.0, 1.0)
 	Audio.play("inhale", lerpf(-8.0, 0.0, gasp), 0.05)
 	if gasp > 0.5:

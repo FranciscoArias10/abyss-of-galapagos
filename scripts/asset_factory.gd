@@ -1011,6 +1011,32 @@ static func food_material(id: String) -> Material:
 	return m
 
 
+## The same foods in the diver's hand (DiverArms), a few centimetres from the eyes: one
+## tint (the flora shader takes it from the place, and the hand moves) and no sway but
+## the sheets' flutter.
+static func held_food_material(id: String) -> Material:
+	var key := "heldfood:" + id
+	if _cache.has(key):
+		return _cache[key]
+	var m: Material
+	if id.begins_with("oyster_meat"):
+		var wet := StandardMaterial3D.new()
+		wet.vertex_color_use_as_albedo = true
+		wet.albedo_color = Color(0.58, 0.58, 0.58)
+		wet.roughness = 0.2
+		m = wet
+	else:
+		var oyster := id.begins_with("oyster")
+		m = (reef_material("pearl_oyster", Color(1, 1, 1), Color(1, 1, 1), 0.0, 0.0, 0.5, 0.0, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3) if oyster
+				else reef_material("ulva", Color(0.37, 0.60, 0.23), Color(0.37, 0.60, 0.23), 0.0, 0.12, 0.3, 0.4, 0.5, 2.0))
+		(m as ShaderMaterial).set_shader_parameter("water_ceiling", 1.0e6)
+		# the reef's own light is meant for metres of water in between
+		(m as ShaderMaterial).set_shader_parameter("brightness", 0.22 if oyster else 0.42)
+		(m as ShaderMaterial).set_shader_parameter("caustic_strength", 0.6)
+	_cache[key] = m
+	return m
+
+
 ## Diver gear modelled in Blender (tools/blender/make_gear.py ->
 ## res://assets/gear/<id>.glb), flattened to one ArrayMesh; null when missing.
 static func gear_mesh(id: String) -> ArrayMesh:

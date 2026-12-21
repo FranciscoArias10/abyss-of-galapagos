@@ -1228,8 +1228,11 @@ def make_mesh_object(name):
     return ob, me, bm, uv1, uv2, col
 
 
-def finish_and_export(ob, me, bm, filename, normals=None, normals_from=0):
+def finish_and_export(ob, me, bm, filename, normals=None, normals_from=0, facing=None):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    if facing is not None and sum(f.normal.dot(Vector(facing)) * f.calc_area() for f in bm.faces) < 0.0:
+        # an open skin has no inside to tell: the side to see is given
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
     bm.to_mesh(me)
     bm.free()
     # smooth shading across organic surfaces
@@ -1853,6 +1856,46 @@ def build_spondylus(variant):
     finish_and_export(ob, me, bm, f"spondylus_{variant}.glb")
 
 
+OYSTER_R = 0.20                  # half the width of a valve
+OYSTER_HINGE = -0.80 * OYSTER_R  # where its straight hinge cuts the round outline
+
+
+def _oyster_rim(phi):
+    ear = max(0.0, -math.sin(phi)) ** 3
+    x = OYSTER_R * math.cos(phi) * (1.0 + (0.24 if math.cos(phi) > 0.0 else 0.12) * ear)
+    y = OYSTER_R * 1.04 * math.sin(phi) + 0.04 * OYSTER_R
+    rag = 1.0 + 0.025 * math.sin(phi * 23.0) * max(0.0, math.sin(phi) + 0.3)   # worn flaky edge
+    return Vector((x * rag, max(y * rag, OYSTER_HINGE), 0.0))
+
+
+def _oyster_shade(s):
+    return (0.74 + 0.26 * s,) * 3 + (0.0,)
+
+
+def _oyster_angles(n):
+    """Angles round the valve from the hinge, and their texture u."""
+    return [-math.pi * 0.5 + math.tau * i / n for i in range(n + 1)], [2.0 * i / n for i in range(n + 1)]
+
+
+def _oyster_dish(bm, uv1, uv2, col, n, outside, inside):
+    """The lower valve, a flat dish with its nacre up: rings (size, height) of
+    the outside from the rim in, and of the inside."""
+    phis, us = _oyster_angles(n)
+
+    def at(phi, s, z):
+        q = _oyster_rim(phi) * s
+        return Vector((q.x, q.y, z))
+
+    outer = [[(at(phi, s, z), _uv(u, 0.02 + 0.44 * s), (0.0, s), _oyster_shade(s)) for phi, u in zip(phis, us)] for s, z in outside]
+    add_quad_ring_strip(bm, uv1, uv2, col, outer, wrap=False)
+    add_fan(bm, uv1, uv2, col, (Vector((0.0, 0.0, outside[-1][1] - 0.001)), _uv(1.0, 0.02), (0.0, 0.0), _oyster_shade(0.0)), outer[-1])
+    inner = [[(at(phi, s, z), _uv(u, 0.52 + 0.44 * s), (0.0, s), _oyster_shade(0.7 + 0.3 * s)) for phi, u in zip(phis, us)] for s, z in inside]
+    add_quad_ring_strip(bm, uv1, uv2, col, inner, wrap=False)
+    add_fan(bm, uv1, uv2, col, (Vector((0.0, 0.0, inside[-1][1] - 0.001)), _uv(1.0, 0.52), (0.0, 0.0), _oyster_shade(0.7)), inner[-1])
+    add_quad_ring_strip(bm, uv1, uv2, col, [[(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(outer[0], us)],
+                                            [(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(inner[0], us)]], wrap=False)
+
+
 def build_pearl_oyster(variant):
     """Pacific pearl oyster (Pinctada mazatlanica), the edible resource: two
     flat round valves on a straight winged hinge, scaly dark-olive outside
@@ -1860,45 +1903,19 @@ def build_pearl_oyster(variant):
     shows. Texture rows: outside 0.02..0.46 (umbo -> margin), inside
     0.52..0.96 (nacre -> dark margin), margin edge 0.975."""
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"pearl_oyster_{variant}")
-    R = 0.20
-    hinge_y = -0.80 * R
     z_rim = 0.03
     dome = 0.042
     gape = math.radians(30.0)   # wide open: the nacre must show from any side
-    N = 32
-
-    def outline(phi):
-        ear = max(0.0, -math.sin(phi)) ** 3
-        x = R * math.cos(phi) * (1.0 + (0.24 if math.cos(phi) > 0.0 else 0.12) * ear)
-        y = R * 1.04 * math.sin(phi) + 0.04 * R
-        rag = 1.0 + 0.025 * math.sin(phi * 23.0) * max(0.0, math.sin(phi) + 0.3)   # worn flaky edge
-        return Vector((x * rag, max(y * rag, hinge_y), 0.0))
+    outline, shade = _oyster_rim, _oyster_shade
+    phis, us = _oyster_angles(32)
+    U0 = Vector((0.0, OYSTER_HINGE + 0.14 * OYSTER_R, 0.0))
 
     def hinge(p):
-        return _rot_x(p, hinge_y, z_rim, gape)
-
-    def shade(s):
-        return (0.74 + 0.26 * s,) * 3 + (0.0,)
-
-    phis = [-math.pi * 0.5 + math.tau * i / N for i in range(N + 1)]
-    us = [2.0 * i / N for i in range(N + 1)]
-    U0 = Vector((0.0, hinge_y + 0.14 * R, 0.0))
-
-    def lo(phi, s, z):
-        q = outline(phi) * s
-        return Vector((q.x, q.y, z))
+        return _rot_x(p, OYSTER_HINGE, z_rim, gape)
 
     # lower (right) valve lying on the sand: a flat dish, nacre inside
-    outer = [[(lo(phi, s, z), _uv(u, 0.02 + 0.44 * s), (0.0, s), shade(s)) for phi, u in zip(phis, us)]
-             for s, z in ((1.0, z_rim), (0.78, 0.010), (0.48, -0.004), (0.2, -0.008))]
-    add_quad_ring_strip(bm, uv1, uv2, col, outer, wrap=False)
-    add_fan(bm, uv1, uv2, col, (Vector((0.0, 0.0, -0.009)), _uv(1.0, 0.02), (0.0, 0.0), shade(0.0)), outer[-1])
-    inner = [[(lo(phi, s, z), _uv(u, 0.52 + 0.44 * s), (0.0, s), shade(0.7 + 0.3 * s)) for phi, u in zip(phis, us)]
-             for s, z in ((0.965, z_rim - 0.003), (0.78, 0.018), (0.48, 0.008), (0.2, 0.005))]
-    add_quad_ring_strip(bm, uv1, uv2, col, inner, wrap=False)
-    add_fan(bm, uv1, uv2, col, (Vector((0.0, 0.0, 0.004)), _uv(1.0, 0.52), (0.0, 0.0), shade(0.7)), inner[-1])
-    add_quad_ring_strip(bm, uv1, uv2, col, [[(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(outer[0], us)],
-                                            [(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(inner[0], us)]], wrap=False)
+    _oyster_dish(bm, uv1, uv2, col, 32, ((1.0, z_rim), (0.78, 0.010), (0.48, -0.004), (0.2, -0.008)),
+                 ((0.965, z_rim - 0.003), (0.78, 0.018), (0.48, 0.008), (0.2, 0.005)))
 
     # upper (left) valve: gently domed, lifted on the hinge
     def up(phi, s, inset=1.0, dz=0.0):
@@ -1920,42 +1937,128 @@ def build_pearl_oyster(variant):
     finish_and_export(ob, me, bm, f"pearl_oyster_{variant}.glb")
 
 
+def _ulva_sheet(bm, uv1, uv2, col, a, length, width, lean, ph, nu, nv, stalk=0.0, base=0.012):
+    """One ruffled sheet growing from the origin towards angle `a`. With `stalk`
+    it is one to see from close by: its gathered foot goes on that far under the
+    origin, and it has a blunt, uneven outline and a finely crimped margin."""
+    dxy = Vector((math.cos(a), math.sin(a), 0.0))
+    side = Vector((-dxy.y, dxy.x, 0.0))
+    p = dxy * base
+    rows = []
+    for j in range(3 if stalk > 0.0 else 0):   # folded round the middle of the bunch
+        q = j / 3.0
+        w = width * (0.16 + 0.05 * math.sin(ph + q * 4.0))
+        rows.append([(dxy * base * (0.6 + 0.4 * q) + side * (uc * w) - dxy * (uc * uc * w * 0.9) + Vector((0.0, 0.0, stalk * (q - 1.0))),
+                      _uv((uc + 1.0) * 0.5, 0.02), (0.0, 0.0), (0.60, 0.76, 0.50, 0.0))
+                     for uc in (i / nu * 2.0 - 1.0 for i in range(nu + 1))])
+    for j in range(nv + 1):
+        t = j / nv
+        ang = lean * (0.35 + 0.95 * t)
+        d = dxy * math.sin(ang) + Vector((0.0, 0.0, math.cos(ang)))
+        if j > 0:
+            p = p + d * (length / nv)
+        nrm = side.cross(d).normalized()
+        w = width * (0.12 + 0.88 * math.sin(math.pi * min(1.0, 0.1 + 0.95 * t)) ** 0.6) * (1.0 - 0.25 * t * t)
+        if stalk > 0.0:
+            w = width * (0.40 + 0.60 * _smooth(0.0, 0.5, t)) * math.sqrt(max(0.0, 1.0 - max(0.0, (t - 0.55) / 0.45) ** 2.6))
+            w = max(w, 0.10 * width) * (1.0 + 0.12 * math.sin(t * 9.0 + ph * 3.0) + 0.05 * math.sin(t * 16.0 + ph))
+        row = []
+        for i in range(nu + 1):
+            uc = i / nu * 2.0 - 1.0
+            ruf = math.sin(t * 9.0 + ph + uc * 2.4) * abs(uc) ** 1.6 * (0.25 + 0.75 * t) * 0.32 * w
+            cup = uc * uc * 0.18 * w
+            if stalk > 0.0:
+                rim = max(abs(uc), _smooth(0.45, 1.0, t))
+                ruf += width * (0.15 * rim ** 2 * math.sin(t * 17.0 + ph * 2.0 + 5.0 * uc) + 0.08 * math.sin(t * 7.0 - ph + 4.0 * uc)) * _smooth(0.05, 0.4, t)
+            c = _mix(_mix((0.60, 0.76, 0.50), (1.0, 1.0, 1.0), _smooth(0.0, 0.45, t)), (1.0, 1.0, 0.86), max(abs(uc), t) ** 3 * 0.6)
+            row.append((p + side * (uc * w) + nrm * (ruf + cup), _uv((uc + 1.0) * 0.5, 0.02 + 0.96 * t),
+                        (t * (0.55 + 0.45 * abs(uc)), t), c + (0.0,)))
+        rows.append(row)
+    add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
+
+
 def build_ulva(variant):
     """Sea lettuce (Ulva lactuca), the edible green alga: a rosette of thin,
     broad, ruffled sheets from one small holdfast (it sits on a pebble in the
     game). UV2.x = sway weight (0 at the holdfast, 1 at margins and tips)."""
     rng = np.random.default_rng(13300 + variant * 37)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"ulva_{variant}")
-    NU, NV = 6, 6
     for k in range(8):
         a = k * math.tau / 8 + rng.uniform(-0.25, 0.25)
-        length = rng.uniform(0.24, 0.38)
-        width = rng.uniform(0.14, 0.22)
-        lean = rng.uniform(0.35, 0.85)
-        ph = rng.uniform(0.0, math.tau)
-        dxy = Vector((math.cos(a), math.sin(a), 0.0))
-        side = Vector((-dxy.y, dxy.x, 0.0))
-        p = dxy * 0.012
-        rows = []
-        for j in range(NV + 1):
-            t = j / NV
-            ang = lean * (0.35 + 0.95 * t)
-            d = dxy * math.sin(ang) + Vector((0.0, 0.0, math.cos(ang)))
-            if j > 0:
-                p = p + d * (length / NV)
-            nrm = side.cross(d).normalized()
-            w = width * (0.12 + 0.88 * math.sin(math.pi * min(1.0, 0.1 + 0.95 * t)) ** 0.6) * (1.0 - 0.25 * t * t)
-            row = []
-            for i in range(NU + 1):
-                uc = i / NU * 2.0 - 1.0
-                ruf = math.sin(t * 9.0 + ph + uc * 2.4) * abs(uc) ** 1.6 * (0.25 + 0.75 * t) * 0.32 * w
-                cup = uc * uc * 0.18 * w
-                c = _mix(_mix((0.60, 0.76, 0.50), (1.0, 1.0, 1.0), _smooth(0.0, 0.45, t)), (1.0, 1.0, 0.86), max(abs(uc), t) ** 3 * 0.6)
-                row.append((p + side * (uc * w) + nrm * (ruf + cup), _uv((uc + 1.0) * 0.5, 0.02 + 0.96 * t),
-                            (t * (0.55 + 0.45 * abs(uc)), t), c + (0.0,)))
-            rows.append(row)
-        add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
+        _ulva_sheet(bm, uv1, uv2, col, a, rng.uniform(0.24, 0.38), rng.uniform(0.14, 0.22), rng.uniform(0.35, 0.85),
+                    rng.uniform(0.0, math.tau), 6, 6)
     finish_and_export(ob, me, bm, f"ulva_{variant}.glb")
+
+
+# what the diver's hand brings to the mouth (DiverArms.eat_gesture), at its real
+# size and ready to hold: Blender's -Y (Godot's +Z) faces the diver
+def build_oyster_held(variant):
+    """The lower valve of a pearl oyster, 10 cm, its lip towards the diver."""
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"oyster_held_{variant}")
+    _oyster_dish(bm, uv1, uv2, col, 92, ((1.0, 0.034), (0.90, 0.020), (0.74, 0.004), (0.48, -0.009), (0.2, -0.014)),
+                 ((0.965, 0.031), (0.88, 0.024), (0.72, 0.010), (0.46, 0.000), (0.2, -0.004)))
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0004)
+    _hand_size(bm)
+    finish_and_export(ob, me, bm, f"oyster_held_{variant}.glb")
+
+
+def build_oyster_meat(variant):
+    """What is eaten from it: the plump cream belly, the pale adductor muscle
+    beside it, grey gills in fine folds along the lip and, all round, the dark
+    ruffled skirt of the mantle."""
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"oyster_meat_{variant}")
+    n = 84
+    phis, us = _oyster_angles(n)
+    belly, muscle = Vector((0.022, -0.012, 0.0)), Vector((-0.062, -0.050, 0.0))
+
+    def point(phi, s, u):
+        wob = 1.0 + 0.07 * math.sin(2.0 * phi + 0.9) + 0.05 * math.sin(3.0 * phi + 2.2) + 0.03 * math.sin(5.0 * phi)
+        q = _oyster_rim(phi) * (0.74 * s * wob)
+        r = q.length / OYSTER_R
+        skirt = _smooth(0.70, 0.80, s)
+        wave = math.sin(13.0 * phi + 1.6 * math.sin(3.0 * phi + 0.5))
+        lump = _vnoise3(Vector((q.x * 30.0, q.y * 30.0, 3.0)), 41) - 0.5
+        b = max(0.0, 1.0 - ((q - belly).length / 0.098) ** 2.4) ** 0.7
+        m = max(0.0, 1.0 - ((q - muscle).length / 0.040) ** 3.0) ** 0.6
+        gills = _smooth(0.16, 0.5, math.sin(phi)) * _smooth(0.40, 0.52, s) * (1.0 - skirt)
+        fold = math.sin(phi * 42.0)
+        z = 0.030 * _smooth(0.2, 1.0, r) + 0.008 * (1.0 - s)          # lies in the dish
+        z += (0.052 * b * (1.0 - 0.55 * gills) + 0.012 * lump + 0.0035 * gills * fold) * (1.0 - skirt)
+        z = max(z, 0.030 * _smooth(0.2, 1.0, r) + 0.040 * m) if m > 0.0 else z
+        z += skirt * (0.011 + 0.0075 * wave * _smooth(0.78, 1.0, s))
+        crease = math.exp(-((s - 0.72) / 0.05) ** 2) * 0.8 + math.exp(-(((q - muscle).length - 0.043) / 0.007) ** 2) * 0.7
+        c = _mix((0.80, 0.69, 0.53), (0.97, 0.90, 0.77), b)
+        c = _mix(c, (0.56, 0.50, 0.43), gills * (0.62 + 0.38 * fold))
+        c = _mix(c, (0.98, 0.93, 0.86), _smooth(0.15, 0.6, m))
+        c = _mix(c, (0.36, 0.29, 0.22), min(1.0, crease) * (1.0 - skirt) * 0.8)
+        c = _mix(c, _mix((0.10, 0.09, 0.09), (0.46, 0.39, 0.32), 0.5 + 0.5 * wave), skirt)
+        return Vector((q.x, q.y, z)), _uv(u, s), (0.0, s), c + (0.0,)
+
+    rings = [[point(phi, s, u) for phi, u in zip(phis, us)] for s in (1.0, 0.93, 0.86, 0.79, 0.73, 0.66, 0.57, 0.47, 0.36, 0.24, 0.12)]
+    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
+    add_fan(bm, uv1, uv2, col, point(0.0, 0.0, 1.0), rings[-1])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0004)
+    _hand_size(bm)
+    finish_and_export(ob, me, bm, f"oyster_meat_{variant}.glb", facing=(0, 0, 1))
+
+
+def _hand_size(bm):
+    """A 40 cm seabed oyster to 10 cm, turned so that its lip faces the diver."""
+    bmesh.ops.scale(bm, vec=(0.25, 0.25, 0.25), verts=bm.verts[:])
+    bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi, 3, 'Z'), verts=bm.verts[:])
+
+
+def build_ulva_held(variant):
+    """A handful of sea lettuce: the sheets gathered where the fist holds them
+    (4 cm under the origin) and fanning out over it."""
+    rng = np.random.default_rng(13900 + variant * 37)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"ulva_held_{variant}")
+    for k in range(9):
+        a = k * math.tau * 0.382 + rng.uniform(-0.2, 0.2)
+        inner = k / 9.0   # the first ones hang outwards, the last stand in the middle
+        _ulva_sheet(bm, uv1, uv2, col, a, rng.uniform(0.085, 0.115), rng.uniform(0.034, 0.046), rng.uniform(0.75, 0.95) - 0.6 * inner,
+                    rng.uniform(0.0, math.tau), 12, 24, stalk=0.045, base=0.004)
+    finish_and_export(ob, me, bm, f"ulva_held_{variant}.glb")
 
 
 # ------------------------------------------------------------------------------
@@ -3250,6 +3353,7 @@ BUILDERS = [
     ("pencil_urchin", build_pencil_urchin, 2), ("barnacle", build_barnacle, 2),
     ("encrusting_sponge", build_encrusting_sponge, 2), ("coralline_crust", build_coralline_crust, 2),
     ("pearl_oyster", build_pearl_oyster, 1), ("ulva", build_ulva, 1),
+    ("oyster_held", build_oyster_held, 1), ("oyster_meat", build_oyster_meat, 1), ("ulva_held", build_ulva_held, 1),
 ]
 # texture sets of their own (the shared coral, sponge and seagrass sets come
 # from generate_textures)
