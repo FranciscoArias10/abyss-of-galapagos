@@ -62,6 +62,30 @@ const GRIPS := {
 const OPEN_FINGERS := [[-0.10, 0.10, 0.22, 0.12], [-0.02, 0.10, 0.25, 0.14], [0.05, 0.14, 0.28, 0.16],
 		[0.12, 0.18, 0.30, 0.18], [-0.10, -0.25, -0.10, 0.10, 0.10]]
 const GRIP_ELBOW := Vector3(0.7, -0.75, 0.2)       # where the elbow points (body space)
+# --- drowning (_drowning_arm) ---
+# fingers as in OPEN_FINGERS: strained wide open for the light, and with nobody in them
+const SPREAD_FINGERS := [[0.24, -0.42, -0.34, -0.16], [0.07, -0.46, -0.36, -0.16], [-0.12, -0.42, -0.36, -0.16],
+		[-0.32, -0.34, -0.32, -0.14], [0.0, 0.42, -0.10, -0.10, -0.10]]
+const LIMP_FINGERS := [[0.05, 0.02, 0.24, 0.16], [0.0, 0.12, 0.34, 0.2], [-0.05, 0.22, 0.42, 0.24],
+		[-0.10, 0.28, 0.46, 0.24], [0.0, 0.1, 0.05, 0.15, 0.15]]
+# seconds, the wrist in camera space (right arm; x mirrored for the left), where the
+# fingers point and the back of the hand
+const DROWN_REACH := [
+	[0.0, Vector3(0.17, -0.20, -0.25), Vector3(0.0, 0.75, -0.65), Vector3(0.3, 0.55, 0.8)],
+	[0.45, Vector3(0.18, -0.17, -0.24), Vector3(0.0, 0.85, -0.55), Vector3(0.25, 0.5, 0.85)],
+	[1.75, Vector3(0.075, -0.035, -0.30), Vector3(-0.08, 0.80, -0.60), Vector3(0.12, 0.58, 0.80)],
+	[2.15, Vector3(0.078, -0.042, -0.295), Vector3(-0.08, 0.77, -0.63), Vector3(0.12, 0.61, 0.78)],
+	[2.65, Vector3(0.045, 0.02, -0.325), Vector3(-0.06, 0.84, -0.54), Vector3(0.10, 0.52, 0.84)],
+	[3.1, Vector3(0.045, 0.02, -0.325), Vector3(-0.06, 0.84, -0.54), Vector3(0.10, 0.52, 0.84)],
+	[4.9, Vector3(0.115, -0.085, -0.265), Vector3(-0.30, 0.42, -0.86), Vector3(0.05, 0.90, 0.42)],
+	[8.0, Vector3(0.20, -0.05, -0.23), Vector3(-0.25, 0.30, -0.92), Vector3(0.20, 0.93, 0.30)],
+]
+const DROWN_SLACK := [
+	[0.0, Vector3(0.20, -0.05, -0.34), Vector3(0.0, 0.7, -0.7), Vector3(0.3, 0.6, 0.75)],
+	[0.9, Vector3(0.23, -0.24, -0.22), Vector3(-0.2, 0.1, -0.97), Vector3(0.35, 0.92, 0.1)],
+	[3.4, Vector3(0.27, -0.19, -0.24), Vector3(-0.15, 0.25, -0.95), Vector3(0.35, 0.9, 0.2)],
+	[8.0, Vector3(0.29, -0.02, -0.24), Vector3(-0.2, 0.35, -0.91), Vector3(0.3, 0.9, 0.3)],
+]
 const REACH_VIA := Vector3(0.225, -0.20, -0.20)    # the hands come up in front of the chest, then in to the temples
 const MASK_GLASS := 0.0689                         # half width of the held mask's glass (GLASS_A in make_gear.py)
 const MASK_HELD := Vector3(0.004, -0.036, -0.232)  # held in front of the eyes (camera space)
@@ -135,6 +159,7 @@ var _meat: Node3D              # the oyster's flesh, gone after the bite
 var _crouch := 0.0             # smoothed procedural crouch leg/spine blend (out of water only)
 var _gw := 0.0
 var _drown := 0.0              # 0 .. 1: out of air, clawing for the surface
+var _claw := 0.0               # its strokes, in turns
 var _crawl := 0.0              # 0 .. 1: forward surface front crawl
 var _back_swim := 0.0          # 0 .. 1: backward surface sculling
 var _air := 0.0                # 0 .. 1: airborne balance / fall brace (no mid-air swimming)
@@ -562,6 +587,7 @@ func _process(delta: float) -> void:
 	_gw = _env(_grab, 0.0, 0.16, 0.28, 0.6) if not player.dead else 0.0
 	var no_air := player.oxygen <= 0.0 and player.env_state == Player.EnvState.UNDERWATER and not player.dead
 	_drown = move_toward(_drown, 1.0 if no_air else 0.0, delta * 2.5)
+	_claw += delta * lerpf(1.15, 0.6, smoothstep(0.2, 1.0, player.choke)) if no_air else 0.0
 	var pose := body.current_pose if body else "stand"
 	_crawl = move_toward(_crawl, 1.0 if pose == "surface_crawl" and not player.dead else 0.0, delta * crawl_blend_speed)
 	_back_swim = move_toward(_back_swim, 1.0 if pose == "surface_back" and not player.dead else 0.0, delta * crawl_blend_speed)
@@ -718,12 +744,43 @@ func _mask_arm(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3
 			smoothstep(0.72, 1.0, r) if at_face else 1.0, REACH_VIA if at_face else Vector3.INF)
 
 
+## The end of a diver in the water (Player.sink_t): drowning, one hand stretches for the
+## light, strains, falls short and lets go, and the other gave up before. In any other
+## death both just float up as the body sinks.
+func _drowning_arm(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3D, up_c: float, fo_c: float) -> void:
+	var t := player.sink_t()
+	var reaching: bool = player.drowning and arm["side"] > 0.0
+	var w := smoothstep(0.0, 0.55 if player.drowning else 1.4, player.dying) * (1.0 - clampf(minf(_mask_u, 4.0 - _mask_u), 0.0, 1.0) * _mask_hands)
+	var limp := smoothstep(Player.DROWN_LIMP, Player.DROWN_LIMP + 1.5, t)
+	var drift := Vector3(sin(t * 0.8), sin(t * 1.1 + 1.0), 0.0) * 0.012
+	var keys: Array = DROWN_REACH if reaching else DROWN_SLACK
+	var i := 0
+	while i < keys.size() - 2 and t > float(keys[i + 1][0]):
+		i += 1
+	var a: Array = keys[i]
+	var b: Array = keys[i + 1]
+	var k := smoothstep(float(a[0]), float(b[0]), t)
+	var at := (a[1] as Vector3).lerp(b[1], k) + drift * (1.0 if arm["side"] > 0.0 else -0.8)
+	if reaching:
+		# the strain of it, all the way out
+		var strain := smoothstep(1.2, 2.0, t) * (1.0 - smoothstep(Player.DROWN_LIMP - 0.15, Player.DROWN_LIMP + 0.3, t))
+		at += Vector3(sin(t * 67.0), sin(t * 79.0 + 1.0), 0.0) * 0.0028 * strain + Vector3(sin(t * 21.0), sin(t * 17.0), 0.0) * 0.004 * strain
+	var grip := [Vector3.ZERO, (a[2] as Vector3).lerp(b[2], k), (a[3] as Vector3).lerp(b[3], k), []]
+	for f in 5:
+		var row := []
+		for j in (SPREAD_FINGERS[f] as Array).size():
+			row.append(lerpf(SPREAD_FINGERS[f][j], LIMP_FINGERS[f][j], limp if reaching else 1.0))
+		grip[3].append(row)
+	_hold(skel, arm, T, TH, up_c, fo_c, Transform3D(Basis.IDENTITY, at * Vector3(arm["side"], 1.0, 1.0)), grip, w, w,
+			Vector3.INF, lerpf(0.995, 0.93, limp))
+
+
 ## Lays a hand on the thing it holds, which is at `m` in camera space, over whatever
 ## pose the arm is in. What is blended (`r`, 0 .. 1) is the hand's target, so the arm
 ## keeps its length all the way; it gets there past `via`, if there is one, with the
 ## fingers open until `close` shuts them.
 func _hold(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3D, up_c: float, fo_c: float,
-		m: Transform3D, grip: Array, r: float, close: float, via := Vector3.INF) -> void:
+		m: Transform3D, grip: Array, r: float, close: float, via := Vector3.INF, straight := 0.96) -> void:
 	if r <= 0.001:
 		return
 	var side: float = arm["side"]
@@ -739,7 +796,7 @@ func _hold(skel: Skeleton3D, arm: Dictionary, T: Transform3D, TH: Transform3D, u
 	var turn := Basis.looking_at(m.basis * ((grip[1] as Vector3) * mir), m.basis * ((grip[2] as Vector3) * mir)).get_rotation_quaternion()
 	var hb := Basis(hand.basis.get_rotation_quaternion().slerp(turn, r))
 	# the shoulder comes forward when a stride or a stroke has it too far back
-	var far := H.distance_to(S) - (up_c + fo_c) * 0.96
+	var far := H.distance_to(S) - (up_c + fo_c) * straight
 	if far > 0.0:
 		S += (H - S).normalized() * far
 		elbow += (H - S).normalized() * far
@@ -1026,17 +1083,23 @@ func _apply(delta: float) -> void:
 			hinge = res[1]
 			H = E + (tgt - E).normalized() * fo_c
 		elif _drown > 0.001:
-			# out of air underwater: hands claw upward toward the surface
+			# out of air underwater: climbing for the surface hand over hand, as if up a
+			# ladder that is not there; wilder at first, weaker and lower near the end
 			wt = _drown
-			var ph := _time * (5.2 + side * 0.9) + side * 1.7
-			var tgt := Vector3((0.2 + 0.07 * sin(ph * 0.7)) * side, -0.04 + 0.18 * sin(ph), -0.34 + 0.08 * cos(ph * 0.8))
+			var u := fposmod(_claw + (0.5 if side > 0.0 else 0.0), 1.0)
+			var tired := smoothstep(0.35, 1.0, player.choke)
+			var up_t := smoothstep(0.0, 0.34, u) - smoothstep(0.42, 1.0, u)
+			var tgt := Vector3(0.20, -0.27, -0.25).lerp(Vector3(0.13, lerpf(0.045, -0.04, tired), -0.34), up_t)
+			tgt.x += 0.07 * sin(PI * clampf(u / 0.34, 0.0, 1.0)) * (1.0 - 0.5 * tired)
+			tgt += Vector3(sin(_time * 31.0 + side), sin(_time * 37.0 - side), 0.0) * 0.006 * tired
+			tgt.x *= side
 			var res := _solve_elbow(S, tgt, side, up_c, fo_c)
 			E = res[0]
 			hinge = res[1]
 			H = E + (tgt - E).normalized() * fo_c
-			hand_fwd = ((H - E).normalized() + Vector3(0, 0.8, 0)).normalized()
-			hand_up = Vector3(side * 0.3, 0.0, 1.0).normalized().rotated(hand_fwd, 0.6 * sin(ph * 1.3) * side)
-			curl = 0.78 + 0.18 * sin(_time * (9.0 + side))
+			hand_fwd = ((H - E).normalized() + Vector3(0, lerpf(0.15, 0.9, up_t), 0)).normalized()
+			hand_up = Vector3(side * 0.35, 0.35, 1.0).normalized()
+			curl = lerpf(0.98, 0.26, up_t)
 		elif _air > 0.001:
 			# airborne (breaching / jumping / falling): natural athletic forward
 			# balance & fall brace — elbows bent comfortably down, never T-posed or swimming
@@ -1138,6 +1201,8 @@ func _apply(delta: float) -> void:
 			_hold(skel, arm, T, TH, up_c, fo_c, _wipe_pose(_wipe), GRIPS["visor"], _wipe_w, 1.0)
 			_hold(skel, arm, T, TH, up_c, fo_c, _food_pose(_eat), GRIPS[_eat_kind], _eat_w, smoothstep(0.14, 0.24, _eat))
 		_mask_arm(skel, arm, T, TH, up_c, fo_c)
+		if player.sinking:
+			_drowning_arm(skel, arm, T, TH, up_c, fo_c)
 		if side > 0.0 and _food.visible and _food_v == Vector3.INF:
 			var g: Array = GRIPS[_eat_kind]
 			_food.transform = _hand_frame(skel, arm, Ti) * Transform3D(Basis.looking_at(g[1], g[2]), g[0]).affine_inverse()

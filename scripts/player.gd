@@ -123,11 +123,24 @@ const MASK_OFF_TIME := 1.80      # take-off gesture length (s)
 const MASK_ON_TIME := 1.72       # put-on gesture length (s)
 const MASK_DIVE_TIME := 2.0      # swimming this long (s) counts as a dive...
 const MASK_DRY_TIME := 0.9       # ...and this long dry on land as having left the water
+# --- drowning, as one scene (seconds from the moment the health runs out) ---
+const DROWNED := "Te ahogaste"
+const DROWN_LIMP := 3.1          # until here the hand strains for the light; then it lets go
+const DROWN_BLACK := 7.3         # nothing left to see
+const DROWN_TIME := 10.6         # and back to life
+const DROWN_LOOK := 1.16         # the view ends up here, on the light overhead (rad)
+const DROWN_RISE := 0.75         # m/s, the last push up
+const DROWN_SHORT := 0.92        # the eyes get this near (m) to the surface: the fingertips do not make it
 var is_crouching := false
 var crouch_t := 0.0           # 0 standing .. 1 fully crouched (out of water only)
 var fly_mode := false         # toggled by triple-tapping 'ñ' (or from DevMenu)
 var in_base := false
 var dead := false
+var dying := -1.0              # seconds since the diver died (< 0: alive)
+var drowning := false          # this death is a drowning: the hand reaches for the light before it lets go
+var sinking := false           # died in the water: seconds of the scene (DROWN_*) in sink_t()
+var choke := 0.0               # 0 .. 1 out of air: how near the diver is to drowning
+var heart := 0.0               # 1 at each heartbeat heard while choking, then fading
 var sprinting := false
 var flashlight_on := true
 var interact_target = null
@@ -147,6 +160,11 @@ var _since_damage := 99.0
 var _snow: GPUParticles3D
 var _breath: GPUParticles3D
 var _breath_t := 0.0
+var _last_air: GPUParticles3D  # what the lungs held, let go at the end
+var _air_health := 100.0       # the health left when the air ran out
+var _heart_t := 0.0
+var _spasm_t := 0.0
+var _spasm := 0.0              # the chest jerking for air
 var swim_phase := 0.0
 var swim_effort := 0.0
 var water_vel := Vector3.ZERO
@@ -228,12 +246,12 @@ func _ready() -> void:
 	_snow = AssetFactory.make_particles(700, 9.0, 0.05, Color(0.85, 0.92, 1.0, 0.45),
 			Vector3(14, 8, 14), Vector2(0.0, 0.15), Vector3(0, -0.05, 0), Vector3.DOWN, 180.0)
 	add_child(_snow)
-	_breath = AssetFactory.make_particles(10, 2.5, 0.025, Color(0.9, 0.95, 1.0, 0.35),
-			Vector3(0.05, 0.05, 0.05), Vector2(0.5, 1.2), Vector3(0, 2.0, 0), Vector3.UP, 25.0)
-	_breath.one_shot = true
-	_breath.explosiveness = 0.6
+	_breath = AssetFactory.make_bubbles(16, 2.8, 0.036, Vector3(0.05, 0.04, 0.04), 0.6)
 	_breath.position = Vector3(0, -0.45, -0.7)
 	head.add_child(_breath)
+	_last_air = AssetFactory.make_bubbles(80, 4.5, 0.052, Vector3(0.12, 0.06, 0.08), 0.6)
+	_last_air.position = Vector3(0, -0.24, -0.46)
+	head.add_child(_last_air)
 
 	body = DiverBody.new()
 	body.name = "Body"
@@ -513,7 +531,10 @@ func _physics_process(delta: float) -> void:
 		surface_height = Water.wave_height(global_position.x, global_position.z)
 		submersion = _compute_submersion(global_position.y, surface_height)
 		if submersion > 0.1:
-			velocity = velocity.lerp(Vector3(0, -0.5, 0), 1.0 - exp(-1.5 * delta))
+			# one last push for the surface, stopping an arm's length short of it, then down
+			var v := lerpf(DROWN_RISE, -0.75, smoothstep(DROWN_LIMP - 0.6, DROWN_LIMP + 2.0, sink_t()))
+			v = minf(v, maxf((surface_height - head.global_position.y - DROWN_SHORT) * 3.0, -1.2))
+			velocity = velocity.lerp(Vector3(0, v, 0), 1.0 - exp(-2.6 * delta))
 		else:
 			velocity.y -= air_gravity * delta
 		move_and_slide()
@@ -948,6 +969,15 @@ func _process(delta: float) -> void:
 	var local_v := global_transform.basis.inverse() * velocity
 	_roll = lerpf(_roll, clampf(-local_v.x * 0.025, -0.12, 0.12) if swim else 0.0, 1.0 - exp(-3.5 * delta))
 	head.rotation.z = _roll + (sin(Water.time() * 0.7) * 0.01 if swim else 0.0)
+	_update_choke(delta)
+	if dead:
+		dying += delta
+	if sinking:
+		# the eyes find the light and stay on it; then the head lolls and the body goes under it
+		var t := sink_t()
+		_pitch = lerpf(_pitch, DROWN_LOOK + 0.12 * smoothstep(DROWN_LIMP, DROWN_LIMP + 3.0, t),
+				1.0 - exp(-(3.2 if drowning else 0.8) * smoothstep(0.0, 0.7, dying) * delta))
+		head.rotation.z += 0.26 * smoothstep(DROWN_LIMP + 0.1, DROWN_LIMP + 3.4, t) + 0.02 * sin(dying * 1.1)
 	var bob := sin(swim_phase * 2.0) * 0.025 * swim_effort if swim else 0.0
 	if swim and at_surface:
 		# crawl: gentle head stabilization roll toward the pulling shoulder (scaled by forward crawl weight)
@@ -968,6 +998,10 @@ func _process(delta: float) -> void:
 		bob += exp(-st * 3.5) * sin(st * 8.0) * 0.08
 	elif absf(head.rotation.x - _pitch) > 0.0001:
 		head.rotation.x = _pitch
+	if _spasm > 0.0:
+		head.rotation.x -= 0.075 * _spasm
+		head.rotation.z += 0.03 * _spasm * sin(_spasm_t * 40.0)
+		sy -= 0.03 * _spasm
 	mask_anim_t += delta
 	if on_land or in_base:
 		bob = -absf(sin(walk_phase)) * 0.055 * walk_amt * lerpf(1.0, 0.55, crouch_t)
@@ -1045,6 +1079,10 @@ func _process(delta: float) -> void:
 	# - If head was already above water and mask is clear, stepping onto land NEVER re-fogs!
 	if not head_above and not in_base and mask_worn and _under_t > 0.20:
 		_mask_needs_clear = true
+	if head_above != _was_above:
+		# seen from below, the surface must not be painted over the bubbles in front of it
+		for p in [_breath, _last_air, _snow]:
+			((p.draw_pass_1 as QuadMesh).material as StandardMaterial3D).render_priority = 0 if head_above else 1
 	if head_above != _was_above and not in_base:
 		if _water_entry_t > 0.35:
 			Audio.play("splash", -6.0 if head_above else -9.0, 0.1)
@@ -1070,7 +1108,7 @@ func _process(delta: float) -> void:
 				Audio.play("alarm", -10.0, 0.0)
 		if oxygen <= 0.0:
 			hazards.append("SIN OXÍGENO")
-			take_damage(10.0 * delta, "Drowned", false)
+			take_damage(10.0 * delta, DROWNED, false)
 		elif oxygen < o2_cap * 0.25:
 			hazards.append("OXÍGENO BAJO")
 
@@ -1089,7 +1127,7 @@ func _process(delta: float) -> void:
 		hunger = maxf(0.0, hunger - h_rate * delta)
 		if hunger <= 0.0:
 			hazards.append("INANICIÓN — COME ALGO DEL OCÉANO")
-			take_damage(2.0 * delta, "Starved to death", false)
+			take_damage(2.0 * delta, "Moriste de hambre", false)
 		elif hunger < 25.0:
 			hazards.append("HAMBRE (Q PARA COMER)")
 
@@ -1100,7 +1138,7 @@ func _process(delta: float) -> void:
 		var out := Terrain.outside_amount(global_position.x, global_position.z)
 		if out > 0.0:
 			hazards.append("MAR ABIERTO — REGRESA")
-			take_damage((0.8 + out * 0.015) * delta, "Lost in the open ocean", false)
+			take_damage((0.8 + out * 0.015) * delta, "Te perdiste en mar abierto", false)
 			if not _warned_open:
 				_warned_open = true
 				Game.instance.hud.message("Te alejaste del archipiélago: en mar abierto pierdes salud. Regresa hacia las islas.", HUD.DANGER)
@@ -1110,7 +1148,7 @@ func _process(delta: float) -> void:
 		var crush := effective_crush_depth()
 		if depth > crush and not in_base:
 			hazards.append("PROFUNDIDAD APLASTANTE")
-			take_damage((3.5 + (depth - crush) * 0.22) * delta, "Crushed by the pressure of the deep", false)
+			take_damage((3.5 + (depth - crush) * 0.22) * delta, "Te aplastó la presión del abismo", false)
 		elif depth > crush - 20.0 and not in_base:
 			hazards.append("CERCA DEL LÍMITE DE PRESIÓN")
 
@@ -1120,9 +1158,52 @@ func _process(delta: float) -> void:
 			var horiz := Vector2(rel.x, rel.z).length()
 			if (rel.length() < 4.0) or (horiz < 2.2 and rel.y > 0.0 and rel.y < 14.0):
 				hazards.append("QUEMADURA TÉRMICA")
-				take_damage(22.0 * delta, "Scalded by a hydrothermal vent", false)
+				take_damage(22.0 * delta, "Te abrasó una fumarola hidrotermal", false)
 				break
 	# NO automatic health regeneration: player must eat ocean food to heal!
+
+
+## Out of air: the heart pounds and the chest jerks for a breath, more and more, and
+## at the very end both slow down. HUD, DiverArms and Audio follow `choke` and `heart`.
+func _update_choke(delta: float) -> void:
+	var out := not dead and oxygen <= 0.0 and submersion > 0.6 and not in_base and not fly_mode
+	if not out and not dead:
+		_air_health = maxf(health, 1.0)
+	if not dead:
+		choke = move_toward(choke, clampf(1.0 - health / _air_health, 0.02, 1.0) if out else 0.0, delta * (3.0 if out else 0.8))
+	heart *= exp(-5.0 * delta)
+	_spasm = maxf(0.0, _spasm - delta * 3.6)
+	Audio.muffle(maxf(choke * 0.55, smoothstep(0.6, DROWN_BLACK, sink_t()) if sinking else 0.0))
+	if choke <= 0.0 or (dead and (not drowning or dying > DROWN_BLACK - 0.9)):
+		return
+	_heart_t -= delta
+	if _heart_t <= 0.0:
+		_heart_t = lerpf(0.72, 0.5, smoothstep(0.0, 0.6, choke)) + 0.3 * smoothstep(0.75, 1.0, choke) + 0.22 * maxf(dying, 0.0)
+		heart = 1.0
+		Audio.play("heartbeat", lerpf(-12.0, -1.0, smoothstep(0.0, 0.5, choke)) - 1.6 * maxf(dying, 0.0), 0.02)
+	_spasm_t -= delta
+	if _spasm_t <= 0.0 and not dead:
+		_spasm_t = lerpf(2.3, 0.95, choke) * randf_range(0.85, 1.15)
+		_spasm = lerpf(0.35, 1.0, choke)
+		_breath.restart()   # a little of what is left gets away each time
+		Audio.play("bubbles", -13.0, 0.2)
+
+
+## How much of the sight is gone (0 .. 1: black), from the edges in.
+func sight_lost() -> float:
+	if not dead:
+		return 0.5 * smoothstep(0.1, 1.0, choke) + 0.07 * heart * choke
+	if not sinking:
+		return smoothstep(2.0, 4.4, dying)
+	# it clears a little for the light, and then it goes for good
+	var before := (0.5 - 0.22 * smoothstep(0.2, 1.6, dying)) if drowning else 0.0
+	return lerpf(before, 1.0, smoothstep(DROWN_LIMP + 0.3, DROWN_BLACK, sink_t())) + 0.05 * heart
+
+
+## Where the scene of a death in the water is (DROWN_*, s): drowning plays all of it,
+## any other death starts where the hands let go.
+func sink_t() -> float:
+	return dying if drowning else dying + DROWN_LIMP - 0.5
 
 
 ## Third-person view: the camera backs off behind and above the head (pulled
@@ -1142,8 +1223,14 @@ func _update_view(delta: float) -> void:
 			off *= maxf(0.0, from.distance_to(hit["position"]) - 0.25) / maxf(off.length(), 0.01)
 	# falling down / getting up: the view goes with the body's eyes
 	if body.cam_follow > 0.001:
-		var eye := head.global_transform.affine_inverse() * (body.global_transform * body.eye_local())
-		off = off.lerp(eye, body.cam_follow)
+		var eye := body.global_transform * body.eye_local()
+		var from := head.global_position
+		var q := PhysicsRayQueryParameters3D.create(from, eye + (eye - from).normalized() * 0.2, 1 | 2)
+		q.exclude = [get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():   # uphill the ground is nearer than the clip thinks
+			eye = (hit["position"] as Vector3) + (hit["normal"] as Vector3) * 0.2
+		off = off.lerp(head.global_transform.affine_inverse() * eye, body.cam_follow)
 	camera.position = off
 	body.third_person = view_t > 0.35
 
@@ -1179,8 +1266,15 @@ func take_damage(amount: float, cause: String, flash := true) -> void:
 	if health <= 0.0:
 		health = 0.0
 		dead = true
+		dying = 0.0
+		drowning = cause == DROWNED
+		sinking = env_state == EnvState.UNDERWATER or env_state == EnvState.SURFACE
 		builder.set_active(false)
-		Audio.play("death", -2.0, 0.0)
+		if drowning:
+			_last_air.restart()
+			_spasm = 1.0
+			_heart_t = 0.5
+		Audio.play("drown" if drowning else "death", -2.0, 0.0)
 		died.emit(cause)
 
 
@@ -1226,6 +1320,12 @@ func respawn(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	global_position = pos
 	dead = false
+	dying = -1.0
+	drowning = false
+	sinking = false
+	choke = 0.0
+	_spasm = 0.0
+	_pitch = 0.0
 	on_land = false
 	env_state = EnvState.UNDERWATER
 	air_time = 0.0

@@ -6,6 +6,7 @@ extends Node
 ## ambience, and a danger layer fades in while a Vent Wraith hunts you.
 
 static var instance: Audio
+static var _muffled := 0.0
 
 const DIR := "res://assets/audio/"
 const VARIANTS := {"swim": 3, "bubbles": 2, "step": 4}
@@ -69,6 +70,8 @@ static func _setup_buses() -> void:
 		var i := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(i, "Music")
 		AudioServer.set_bus_send(i, "Master")
+		AudioServer.add_bus_effect(i, AudioEffectLowPassFilter.new())
+		AudioServer.set_bus_effect_enabled(i, 0, false)
 	if AudioServer.get_bus_index("SFX") == -1:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count - 1
@@ -83,6 +86,18 @@ static func _setup_buses() -> void:
 		rv.wet = 0.18
 		rv.dry = 0.95
 		AudioServer.add_bus_effect(i, rv)
+
+
+## The hearing going: 0 as usual .. 1 everything a far-off murmur (out of air, dying).
+static func muffle(k: float) -> void:
+	if is_equal_approx(k, _muffled):
+		return
+	_muffled = k
+	for b in [["SFX", 4200.0], ["Music", 16000.0]]:
+		var i := AudioServer.get_bus_index(b[0])
+		if i >= 0:
+			(AudioServer.get_bus_effect(i, 0) as AudioEffectLowPassFilter).cutoff_hz = float(b[1]) * pow(380.0 / float(b[1]), k)
+			AudioServer.set_bus_effect_enabled(i, 0, k > 0.0 or b[0] == "SFX")
 
 
 static func apply_volumes() -> void:

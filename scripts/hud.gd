@@ -145,6 +145,27 @@ void fragment() {
 }
 """
 
+# the sight going when the air runs out (Player.sight_lost): it blurs and greys, and
+# the dark closes in from the edges until there is only the light overhead, then nothing
+const SIGHT_SHADER := """
+shader_type canvas_item;
+uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap, repeat_disable;
+uniform float lost = 0.0;
+uniform float t = 0.0;
+uniform float aspect = 1.7778;
+void fragment() {
+	vec2 p = (UV - vec2(0.5, 0.46)) * vec2(aspect * 0.8, 1.0);
+	float a = atan(p.y, p.x);
+	float r = length(p) + 0.018 * sin(a * 3.0 + t * 0.6) + 0.012 * sin(a * 5.0 - t * 0.9);
+	float rim = mix(1.05, -0.62, lost);
+	float dark = smoothstep(rim, rim + 0.62, r);
+	vec3 col = textureLod(screen, SCREEN_UV, lost * mix(1.2, 4.2, smoothstep(0.05, 0.75, r))).rgb;
+	float g = dot(col, vec3(0.3, 0.59, 0.11));
+	col = mix(col, vec3(g) * vec3(0.82, 0.97, 1.06), 0.75 * smoothstep(0.1, 0.8, lost));
+	COLOR = vec4(mix(col, vec3(0.0, 0.006, 0.011), dark * dark * (3.0 - 2.0 * dark)), 1.0);
+}
+"""
+
 const HELP_TEXT := """[b]ABYSS OF GALÁPAGOS — CONTROLES[/b]
 WASD  mover/nadar   ·   Ratón  mirar   ·   Espacio / Ctrl  subir / bajar (Ctrl/C agacharse en tierra)   ·   Shift  esprintar
 E  recolectar   ·   F  linterna   ·   G  poner/quitar máscara   ·   Q  comer comida marina   ·   R  reparar traje / casco
@@ -166,8 +187,14 @@ var frame_mat: ShaderMaterial
 var wet_mat: ShaderMaterial
 var wet_rect: ColorRect
 var danger_mat: ShaderMaterial
-var death_rect: ColorRect
-var death_label: Label
+var sight_mat: ShaderMaterial
+var sight_rect: ColorRect
+var death_box: VBoxContainer
+var death_title: Label
+var death_line: Label
+var _death_t := -1.0          # seconds since the last words were asked for (< 0: none)
+var _wake := 0.0              # 1 .. 0 coming to after dying
+var _dash: Array[CanvasItem] = []   # what goes out with the diver
 var help_panel: PanelContainer
 var title_label: Label
 var crosshair: Control
@@ -239,6 +266,10 @@ func _build() -> void:
 	danger_mat.set_shader_parameter("tint", Color(0.7, 0.0, 0.0))
 	danger_mat.set_shader_parameter("inner", 0.2)
 	frame_mat = _overlay(MASK_SHADER)
+	sight_mat = _overlay(SIGHT_SHADER)
+	sight_rect = get_child(get_child_count() - 1)
+	sight_rect.visible = false
+	var overlays := get_child_count()
 
 	# compass + depth + clock (top centre)
 	compass = _Compass.new()
@@ -414,18 +445,23 @@ func _build() -> void:
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(title_label)
 
-	# death screen
-	death_rect = ColorRect.new()
-	death_rect.color = Color(0, 0, 0, 0.8)
-	death_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	death_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	death_rect.visible = false
-	add_child(death_rect)
-	death_label = _label("", 30, Color(1, 0.4, 0.35))
-	death_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	death_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	death_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	death_rect.add_child(death_label)
+	for i in range(overlays, get_child_count()):
+		if get_child(i) is CanvasItem:
+			_dash.append(get_child(i))
+
+	# the last words, on the dark
+	death_box = VBoxContainer.new()
+	death_box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	death_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	death_box.add_theme_constant_override("separation", 14)
+	death_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	death_box.visible = false
+	add_child(death_box)
+	death_title = _label("", 46, Color(0.86, 0.95, 1.0))
+	death_line = _label("", 20, Color(0.62, 0.8, 0.88))
+	for l: Label in [death_title, death_line, _label("Pierdes la mitad de tus materiales", 15, Color(0.45, 0.58, 0.64))]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		death_box.add_child(l)
 
 
 ## A notification card: coloured accent on the left, text on a dark glass.
@@ -479,13 +515,40 @@ func _reset_wipe() -> void:
 	wet_mat.set_shader_parameter("wipe_arc", Vector3.ZERO)
 
 
-func show_death(cause: String) -> void:
-	death_rect.visible = true
-	death_label.text = "YOU DID NOT SURVIVE\n\n%s\n\nRespawning…  (half your materials are lost)" % cause
+## What it says once everything is dark (Player.sight_lost).
+func show_death(cause: String, line := "") -> void:
+	death_title.text = cause
+	death_line.text = line
+	death_line.visible = line != ""
+	_death_t = 0.0
 
 
 func hide_death() -> void:
-	death_rect.visible = false
+	_death_t = -1.0
+	_wake = 1.0
+
+
+## The sight and the dash as the diver dies and comes to.
+func _update_sight(pl: Player, delta: float) -> void:
+	var lost := maxf(pl.sight_lost(), _wake * _wake)
+	_wake = maxf(0.0, _wake - delta / 1.8)
+	sight_rect.visible = lost > 0.004
+	if sight_rect.visible:
+		var vs := get_viewport().get_visible_rect().size
+		sight_mat.set_shader_parameter("lost", lost)
+		sight_mat.set_shader_parameter("t", _t)
+		sight_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
+	var a := move_toward(_dash[0].modulate.a, 0.0 if pl.dead or _wake > 0.5 else 1.0, delta * 1.6)
+	if a != _dash[0].modulate.a:
+		for d in _dash:
+			d.modulate.a = a
+	if _death_t >= 0.0 and lost > 0.97:
+		_death_t += delta
+	death_box.visible = _death_t > 0.0
+	if death_box.visible:
+		death_title.modulate.a = smoothstep(0.0, 1.0, _death_t)
+		death_line.modulate.a = smoothstep(0.7, 1.7, _death_t)
+		death_box.get_child(2).modulate.a = smoothstep(1.5, 2.4, _death_t)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -565,7 +628,8 @@ func _process(delta: float) -> void:
 	# bare eyes under water: the view reddens once the mask is out of the way
 	_bare_eyes = move_toward(_bare_eyes, 1.0 if underwater and lift > 0.7 and not pl.fly_mode else 0.0, delta * 2.0)
 	mask_mat.set_shader_parameter("strength", lerpf(0.55, 0.88, lift) if underwater else 0.15)
-	_frame_vis = move_toward(_frame_vis, 0.0 if pl.dead else 1.0, delta * 3.8)
+	_frame_vis = move_toward(_frame_vis, 0.0 if pl.dead and not underwater else 1.0, delta * 3.8)
+	_update_sight(pl, delta)
 	var frame := pl.arms.mask_frame()
 	frame_mat.set_shader_parameter("shift", frame[0])
 	frame_mat.set_shader_parameter("zoom", frame[1])
@@ -585,11 +649,13 @@ func _process(delta: float) -> void:
 		wet_mat.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
 	_flash = maxf(0.0, _flash - delta * 1.5)
 	dread = move_toward(dread, 0.0, delta * 1.2)
-	var low := clampf((40.0 - pl.health) / 40.0, 0.0, 1.0) * (0.6 + 0.3 * sin(_t * 4.0))
-	var o2 := clampf((pl.max_oxygen() * 0.20 - pl.oxygen) / maxf(pl.max_oxygen() * 0.20, 1.0), 0.0, 1.0) * 0.5
+	# red is for wounds: out of air the sight just goes (_update_sight)
+	var hurt := 1.0 - maxf(minf(pl.choke * 4.0, 1.0), minf(maxf(pl.dying, 0.0), 1.0))
+	var low := clampf((40.0 - pl.health) / 40.0, 0.0, 1.0) * (0.6 + 0.3 * sin(_t * 4.0)) * hurt
+	var o2 := clampf((pl.max_oxygen() * 0.20 - pl.oxygen) / maxf(pl.max_oxygen() * 0.20, 1.0), 0.0, 1.0) * 0.5 * hurt
 	var dread_pulse := dread * (0.35 + 0.25 * absf(sin(_t * 5.2)))
 	danger_mat.set_shader_parameter("strength", clampf(_flash + low + o2 + dread_pulse + 0.28 * _bare_eyes, 0.0, 1.5))
-	title_label.modulate.a = clampf(6.0 - _t, 0.0, 1.0)
+	title_label.self_modulate.a = clampf(6.0 - _t, 0.0, 1.0)
 	if _t > 20.0 and _t < 20.5 and help_panel.visible:
 		help_panel.visible = false
 

@@ -156,6 +156,8 @@ func _ready() -> void:
 		player.oxygen = float(args["oxygen"])
 	if args.has("health"):
 		player.health = float(args["health"])
+	if args.has("hunger"):
+		player.hunger = float(args["hunger"])
 	if args.has("mask"):
 		player.mask_tier = int(args["mask"])   # 0 to 2: the mask you wear
 	if args.has("fov"):
@@ -636,12 +638,16 @@ func _update_atmosphere(delta: float) -> void:
 
 
 func _on_player_died(cause: String) -> void:
-	hud.show_death(cause)
-	await get_tree().create_timer(5.0).timeout
+	var line := ""
+	if player.drowning:
+		var up := player.surface_height - player.head.global_position.y
+		line = "Te faltó un palmo para llegar a la superficie" if up < 2.5 else "La superficie quedaba a %d metros" % roundi(up)
+	hud.show_death(cause, line)
+	await get_tree().create_timer(Player.DROWN_TIME if player.drowning else 7.0, false).timeout
 	var rp = base.respawn_point()
 	player.respawn(rp if rp != null else SPAWN)
 	hud.hide_death()
-	hud.message("You wake up, gasping. Half your materials were lost.", HUD.WARN)
+	hud.message("Despiertas jadeando. Perdiste la mitad de tus materiales.", HUD.WARN)
 
 
 # ------------------------------------------------------------------ test hooks

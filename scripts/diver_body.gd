@@ -50,6 +50,7 @@ var _eye_in_chest := Vector3.ZERO
 var _chest_rest_inv := Transform3D.IDENTITY
 var _wet := 0.0                # 0 the feet on the floor place the body .. 1 the neck does (in the water, in the air)
 var _flat := 0.0               # 0 .. 1 swimming flat (SWIM_SHOULDERS / SURFACE_SHOULDERS)
+var _struggle := 0.0           # 0 .. 1 out of air
 var _fill := Vector3(-1, 0, 0)
 
 
@@ -123,15 +124,18 @@ func _process(delta: float) -> void:
 	var speed := 1.0
 	var blend := anim_blend_time
 	var pose := "stand"          # stand / air / float / surface_crawl / surface_back / swim
-	if player.dead:
+	var sinking := player.sinking
+	if sinking:
+		# dying in the water: the legs tread less and less until they hang (DiverArms does the hands)
+		want = "tread"
+		speed = lerpf(0.9, 0.06, smoothstep(0.4, Player.DROWN_LIMP + 0.6, player.sink_t()))
+		blend = 0.6
+		pose = "float"
+		_oneshot = ""
+	elif player.dead:
 		if not _was_dead:
-			# collapse: on land the whole fall; in the water only the going limp
-			if in_water:
-				one_shot("die", 2.0, 0.0, 0.55, 0.6)
-			else:
-				one_shot("die", 0.0, 0.0, 1.0, 0.3)
+			one_shot("die", 0.0, 0.0, 1.0, 0.3)   # collapse
 		want = "die"
-		pose = "swim" if in_water else "stand"
 	elif _oneshot != "":
 		want = _oneshot
 		pose = "stand" if not in_water else "float"
@@ -215,6 +219,9 @@ func _process(delta: float) -> void:
 			"air":
 				# subtle athletic lean: open when rising/breaching, leaning slightly forward while falling
 				pitch = clampf(player.velocity.y * 0.022, -0.18, 0.14)
+	elif sinking:
+		# leaning back towards the light, then going down on the back
+		pitch = lerpf(1.3, 1.6, smoothstep(1.0, Player.DROWN_LIMP + 2.4, player.sink_t()))
 	# the stroke is only turned into view underwater (never in the surface crawl or the air)
 	swim_view = move_toward(swim_view, 1.0 if pose == "swim" and not player.dead and not third_person else 0.0, delta * 3.5)
 	var k := 1.0 - exp(-pitch_smoothing * delta)
@@ -229,13 +236,13 @@ func _process(delta: float) -> void:
 	# and behind the camera so strokes sweep through the view cleanly. Falling
 	# down, getting up or picking something up, the camera follows the eyes
 	# instead (cam_follow).
-	var follow := player.dead or _oneshot == "stand_up_alt" or _oneshot == "pick_up"
+	var follow := (player.dead and not sinking) or _oneshot == "stand_up_alt" or _oneshot == "pick_up"
 	cam_follow = move_toward(cam_follow, 1.0 if follow else 0.0, delta * (3.0 if follow else 1.5))
 	var target := transform.basis.inverse() * player.head.position
 	var sk := character.skeleton
 	var eye_now := character.transform.basis * (sk.get_bone_global_pose(_chest) * _eye_in_chest)
-	if want == "struggle":
-		target += Vector3(0, -0.05, 0.2)   # the flailing arms stay off the camera
+	_struggle = move_toward(_struggle, 1.0 if want == "struggle" else 0.0, delta * 2.5)
+	target += Vector3(0, -0.05, 0.2) * smoothstep(0.0, 1.0, _struggle)   # the flailing arms stay off the camera
 	var off := target - eye_now
 	if pose == "stand":
 		# Lower body smoothly with crouch_t while keeping feet planted on the ground

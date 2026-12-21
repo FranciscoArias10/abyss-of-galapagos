@@ -385,7 +385,7 @@ func _bite(pl: Player, to_player: Vector3) -> void:
 	_snap = 0.75
 	Audio.play("bite", 2.0, 0.05)
 	pl.shake = maxf(pl.shake, 1.25)
-	pl.take_damage(42.0, "Devorado por el Vent Wraith")
+	pl.take_damage(42.0, "Te devoró el Vent Wraith")
 	pl.damage_suit(26.0)
 	pl.velocity += to_player.normalized() * 12.5
 	if Game.instance.hud:

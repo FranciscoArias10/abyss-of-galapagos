@@ -16,6 +16,7 @@ static var _sway_shader: Shader
 static var _algae_cutout_shader: Shader
 static var _vrock_shader: Shader
 static var _dot_tex: Texture2D
+static var _bubble_tex: Texture2D
 
 
 static func get_mesh(id: String, builder: Callable) -> Mesh:
@@ -401,6 +402,55 @@ static func soft_dot_texture() -> Texture2D:
 	t.height = 64
 	_dot_tex = t
 	return t
+
+
+## An air bubble as seen under water: a bright thin rim, all but clear inside, with the
+## glint of the light overhead and its echo at the bottom.
+static func bubble_texture() -> Texture2D:
+	if _bubble_tex != null:
+		return _bubble_tex
+	const N := 96
+	var img := Image.create(N, N, true, Image.FORMAT_RGBA8)
+	for y in N:
+		for x in N:
+			var p := Vector2(x + 0.5, y + 0.5) / N * 2.0 - Vector2.ONE
+			var r := p.length()
+			var a := 0.07 + 0.16 * smoothstep(0.35, 0.95, r)
+			a += 0.75 * exp(-pow((r - 0.86) / 0.055, 2.0)) * (0.55 + 0.45 * absf(p.y))
+			a = maxf(a, smoothstep(0.24, 0.05, p.distance_to(Vector2(-0.26, -0.44))))
+			a = maxf(a, 0.55 * smoothstep(0.2, 0.0, absf(p.distance_to(Vector2(0.0, -0.1)) - 0.72)) * smoothstep(0.45, 0.75, p.y))
+			a *= 1.0 - smoothstep(0.92, 0.98, r)
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(a, 0.0, 1.0)))
+	img.generate_mipmaps()
+	_bubble_tex = ImageTexture.create_from_image(img)
+	return _bubble_tex
+
+
+## A puff of air let go under water: wobbling bubbles of all sizes on their way up,
+## which fade before they can touch the camera.
+static func make_bubbles(amount: int, lifetime: float, size: float, box: Vector3, burst: float) -> GPUParticles3D:
+	var p := make_particles(amount, lifetime, size, Color(0.6, 0.72, 0.78, 0.62), box, Vector2(0.15, 0.9),
+			Vector3(0, 1.7, 0), Vector3.UP, 52.0)
+	p.one_shot = true
+	p.emitting = false
+	p.explosiveness = burst
+	p.randomness = 0.6
+	var pm := p.process_material as ParticleProcessMaterial
+	pm.damping_min = 0.9
+	pm.damping_max = 1.5
+	pm.scale_min = 0.12
+	pm.scale_max = 1.0
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.8
+	pm.turbulence_noise_scale = 2.4
+	pm.turbulence_influence_min = 0.02
+	pm.turbulence_influence_max = 0.07
+	var m := (p.draw_pass_1 as QuadMesh).material as StandardMaterial3D
+	m.albedo_texture = bubble_texture()
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 0.16
+	m.distance_fade_max_distance = 0.42
+	return p
 
 
 static func particle_material(color: Color) -> StandardMaterial3D:

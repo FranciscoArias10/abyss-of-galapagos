@@ -569,6 +569,52 @@ def sfx_death():
     save("death", normalize(reverb(lowpass(y, 1200), 0.5, 1.5), 0.8))
 
 
+def sfx_heart():
+    # one beat heard from the inside: a deep double thump
+    dur = 0.62
+    n = int(dur * SR)
+    y = [0.0] * n
+    for at, f0, amp in ((0.0, 74, 1.0), (0.17, 60, 0.62)):
+        ph = 0.0
+        k0 = int(at * SR)
+        for i in range(n - k0):
+            t = i / SR
+            ph += (f0 * math.exp(-t * 9) + 36) / SR
+            y[k0 + i] += math.sin(TAU * ph) * math.exp(-t * 15) * min(1.0, i / 60.0) * amp
+    mix_into(y, lowpass([v * math.exp(-i / (0.03 * SR)) for i, v in enumerate(noise(n, 41))], 140), 0, 1.6)
+    save("heartbeat", normalize(lowpass(y, 260), 0.85))
+
+
+def sfx_drown():
+    # the last air goes: a choked gulp, the burst of bubbles running off to a few
+    # stray ones, and a low swell under a far, thin tone as everything fades
+    dur = 6.0
+    n = int(dur * SR)
+    y = [0.0] * n
+    m = int(0.9 * SR)
+    gulp = svf_band(noise(m, 61), [430 - 260 * (i / m) for i in range(m)], 5.0)
+    for i in range(m):
+        t = i / SR
+        jerk = sum(math.exp(-((t - c) / w) ** 2) * g for c, w, g in ((0.10, 0.05, 1.0), (0.34, 0.07, 0.8), (0.66, 0.09, 0.45)))
+        y[i] += gulp[i] * jerk * 2.2
+    r = random.Random(907)
+    for k in range(120):
+        t = 0.06 + (r.random() ** 1.7) * 1.7
+        mix_into(y, bubble(r.uniform(150, 820), r.uniform(0.04, 0.13), k), int(t * SR), r.uniform(0.12, 0.42) * (1.0 - 0.35 * t))
+    for k in range(26):
+        t = 1.6 + (r.random() ** 1.4) * 3.0
+        mix_into(y, bubble(r.uniform(260, 1000), r.uniform(0.03, 0.08), 200 + k), int(t * SR), r.uniform(0.05, 0.16) * (1.0 - (t - 1.6) / 3.4))
+    rum = lowpass(noise(n, 63), 220)
+    ph = 0.0
+    for i in range(n):
+        t = i / SR
+        ph += (54 - 20 * t / dur) / SR
+        y[i] += rum[i] * 1.3 * max(0.0, 1 - t / 1.5)
+        y[i] += math.sin(TAU * ph) * 0.42 * math.sin(math.pi * min(1.0, t / dur)) ** 1.5
+    mix_into(y, [v * math.sin(math.pi * i / (3.6 * SR)) for i, v in enumerate(glide_tone(620, 415, 3.6, 2.5, 5)[:int(3.6 * SR)])], int(1.3 * SR), 0.075)
+    save("drown", normalize(reverb(lowpass(y, 2600), 0.42, 1.5), 0.85))
+
+
 def sfx_step(v):
     # footstep on lava gravel / sand: soft heel thump + short gritty crunch
     dur = 0.32
@@ -593,6 +639,7 @@ JOBS = {
     "swim": lambda: [sfx_swim(v) for v in range(3)], "bubbles": lambda: [sfx_bubbles(v) for v in range(2)],
     "inhale": sfx_inhale, "bite": sfx_bite, "growl": sfx_growl, "hurt": sfx_hurt, "harvest": sfx_harvest,
     "ui": sfx_ui, "mask": sfx_mask, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death,
+    "heartbeat": sfx_heart, "drown": sfx_drown,
 }
 
 if __name__ == "__main__":
