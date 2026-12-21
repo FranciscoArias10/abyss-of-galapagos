@@ -1,6 +1,8 @@
 # Instrucciones para asistentes de IA
 
-Lee **`docs/DEVELOPMENT.md`** antes de nada: explica la arquitectura, las
+Lee primero **`docs/HANDOFF.md`** (corto: estado actual, comandos y trampas).
+Después consulta en **`docs/DEVELOPMENT.md`** solo las secciones que necesites
+(`grep -n "^##"` da el índice): explica la arquitectura, las
 herramientas (Godot 4.7.2, Blender 5.3 por línea de comandos, Sculta, Python),
 cómo se crean modelos/texturas/animaciones/sonidos y cómo probar con
 `tools/run.ps1` y capturas.
