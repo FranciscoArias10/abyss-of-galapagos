@@ -39,17 +39,13 @@ caustics_tex={
 "type": "sampler2D",
 "value": "res://assets/textures/water/water_caustics.png"
 }
-sand_albedo_tex={
+grit_albedo_tex={
 "type": "sampler2D",
-"value": "res://assets/textures/seafloor/sand_albedo.png"
+"value": "res://assets/textures/seafloor/grit_albedo.png"
 }
-sand_normal_tex={
+grit_normal_tex={
 "type": "sampler2D",
-"value": "res://assets/textures/seafloor/sand_normal.png"
-}
-sand_height_tex={
-"type": "sampler2D",
-"value": "res://assets/textures/seafloor/sand_height.png"
+"value": "res://assets/textures/seafloor/grit_normal.png"
 }
 rock_albedo_tex={
 "type": "sampler2D",

@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dwfgo7psuv2py"
-path="res://.godot/imported/sea_grass_1.glb-ab5dffecf4c6759e919c70cd3a11a4e2.scn"
+uid="uid://bbwqen3wjrl6m"
+path="res://.godot/imported/padina_1.glb-5959dbb882e2e4078d4df67030a5469a.scn"
 
 [deps]
 
-source_file="res://assets/reef/sea_grass_1.glb"
-dest_files=["res://.godot/imported/sea_grass_1.glb-ab5dffecf4c6759e919c70cd3a11a4e2.scn"]
+source_file="res://assets/reef/padina_1.glb"
+dest_files=["res://.godot/imported/padina_1.glb-5959dbb882e2e4078d4df67030a5469a.scn"]
 
 [params]
 
@@ -17,6 +17,7 @@ nodes/root_type=""
 nodes/root_name=""
 nodes/root_script=null
 mesh_library/use_node_names_as_mesh_names=false
+mesh_library/create_categories_from_hierarchy=false
 array_mesh/deduplicate_surfaces=true
 nodes/apply_root_scale=true
 nodes/root_scale=1.0

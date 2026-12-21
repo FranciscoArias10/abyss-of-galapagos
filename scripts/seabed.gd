@@ -167,13 +167,18 @@ static var _eco: FastNoiseLite
 ## square averages a quarter over the seabed, which is why WorldDecor tries four
 ## times as many clumps as the old even spread.
 static func eco_field(x: float, z: float) -> float:
+	return smoothstep(-0.05, 0.4, eco_raw(x, z))
+
+
+## The noise under eco_field, about -0.6 .. 0.6 (Terrain.lava_field follows it too).
+static func eco_raw(x: float, z: float) -> float:
 	if _eco == null:
 		_eco = FastNoiseLite.new()
 		_eco.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 		_eco.seed = 7331
 		_eco.frequency = 0.022
 		_eco.fractal_octaves = 2
-	return smoothstep(-0.05, 0.4, _eco.get_noise_2d(x, z))
+	return _eco.get_noise_2d(x, z)
 
 
 ## Rocks of a chunk (deterministic per key, cached): an Array of dictionaries

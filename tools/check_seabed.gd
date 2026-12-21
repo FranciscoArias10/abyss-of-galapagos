@@ -6,8 +6,9 @@ extends SceneTree
 ##    flora instance along its own axis: its base must touch the surface it
 ##    grows from (not hover over it), must not be buried (more than half its
 ##    height under that surface), its body must not start inside rock, the
-##    sides of its body must not run into one (WorldDecor.body_hits) and it
-##    must not stand inside another plant (WorldDecor.crowds: a rigid coral,
+##    sides of its body must not run into one (WorldDecor.body_hits), the ground
+##    around it must not cover it up to its tips nor fall away under its foot
+##    and show what it stands on, and it must not stand inside another plant (WorldDecor.crowds: a rigid coral,
 ##    sponge or shell never shares its spot; algae and grass may crowd a little).
 ##    Prints the time per chunk and the failures per mesh family; exits with
 ##    code 1 when more than 0.5% of the plants fail.
@@ -59,7 +60,7 @@ func _init() -> void:
 	for fam: String in per_fam:
 		var st: Array = per_fam[fam]
 		if true:
-			print("  %-18s %5d placed  %3d floating  %3d buried  %3d inside rock  %3d side in rock  %3d crowded" % [fam, st[0], st[1], st[2], st[3], st[4], st[5]])
+			print("  %-18s %5d placed  %3d floating  %3d buried  %3d inside rock  %3d side in rock  %3d crowded  %3d only tips  %3d base shows" % [fam, st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7]])
 	print("flora %d, bad %d (%.2f%%), worst chunk %.1f ms" % [total, fails, 100.0 * fails / maxi(total, 1), worst_ms])
 	if map_on:
 		_draw_map(args["map"], cx, cz, radius)
@@ -128,7 +129,7 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 			continue
 		var fam := _family(mm.mesh)
 		if not per_fam.has(fam):
-			per_fam[fam] = [0, 0, 0, 0, 0, 0]
+			per_fam[fam] = [0, 0, 0, 0, 0, 0, 0, 0]
 		var g := WorldDecor.geo(mm.mesh.resource_name)
 		var mb: AABB = g[0] if not g.is_empty() else mm.mesh.get_aabb()
 		var rigid: bool = g[2] if not g.is_empty() else true
@@ -178,12 +179,14 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 			var r := WorldDecor.body_radius(mb, xf)
 			if why == "" and WorldDecor.body_tested(mb, xf) and WorldDecor.body_hits(xf, mb) >= 2:
 				why = "side in rock"
+			if why == "" and not shelf:
+				why = _around(rt, up, float(foot[0]) * s, maxf((rt - p).dot(up), 0.0), r, hgt)
 			bodies.append([p, r, rigid, fam])
 			n += 1
 			st[0] += 1
 			if why == "":
 				continue
-			st[{"floating": 1, "buried": 2, "inside rock": 3, "side in rock": 4}[why]] += 1
+			st[{"floating": 1, "buried": 2, "inside rock": 3, "side in rock": 4, "only tips": 6, "base shows": 7}[why]] += 1
 			bad += 1
 			if verbose:
 				var rb := Seabed.rock_below(p.x, p.z, p.y + 3.0, p.y - 3.0)
@@ -210,6 +213,26 @@ func _check_chunk(root: Node3D, per_fam: Dictionary) -> Array:
 	if map_on:
 		map_plants.append_array(bodies)
 	return [n, bad, rocks]
+
+
+## What the surface does around a plant rooted at rt: "only tips" when it stands
+## higher than 45% of the plant's height on most sides of its body (radius r),
+## "base shows" when under the edge of its foot it lies deeper than the plant
+## is sunk (plus 3 cm), so its underside hangs in the open; "" when all is well.
+func _around(rt: Vector3, up: Vector3, foot_r: float, sink: float, r: float, hgt: float) -> String:
+	var t1 := up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.FORWARD).normalized()
+	var t2 := up.cross(t1)
+	var covered := 0
+	for k in 8:
+		var dir := t1 * cos(k * TAU / 8.0) + t2 * sin(k * TAU / 8.0)
+		var q := rt + dir * minf(r * 0.6, 0.6)
+		if Seabed.solid(q + up * hgt * 0.45):
+			covered += 1
+		q = rt + dir * foot_r * 0.8
+		var lift := maxf(0.1, hgt * 0.4)
+		if not Seabed.solid(q + up * lift) and Seabed.first_hit(q + up * lift, q - up * (sink + 0.03)) < 0.0:
+			return "base shows"
+	return "only tips" if covered >= 5 else ""
 
 
 ## The --map top view of the chunks within radius of (cx, cz).
@@ -259,7 +282,7 @@ func _map_disc(img: Image, org: Vector2, mpp: float, p: Vector3, r: float, col: 
 
 func _map_color(fam: String) -> Color:
 	for group: Array in [
-		[["sea_grass", "caulerpa", "sargassum", "rock_algae_turf", "ulva"], Color(0.3, 0.82, 0.2)],
+		[["padina", "codium", "caulerpa", "sargassum", "rock_algae_turf", "ulva"], Color(0.3, 0.82, 0.2)],
 		[["eisenia"], Color(0.38, 0.42, 0.08)],
 		[["porites", "pocillopora", "damicornis", "pavona_plate", "reef_mound", "tubastraea", "branching"], Color(1.0, 0.55, 0.12)],
 		[["sponge", "encrusting_sponge"], Color(0.62, 0.3, 0.85)],

@@ -2,8 +2,8 @@
 
     python tools/texture_imports.py [--dry]
 
-Every material texture of the Blender-baked rocks (assets/reef/rocks) and reef
-flora (assets/textures/reef) is imported VRAM-compressed with mipmaps (a
+Every material texture of the Blender-baked rocks (assets/reef/rocks), reef
+flora (assets/textures/reef) and the close-up maps of the seafloor is imported VRAM-compressed with mipmaps (a
 quarter of the memory of lossless, and no shimmer in the distance); normal maps
 use the normal-map mode (RGTC: two channels, Z rebuilt by NORMAL_MAP, so only
 shaders that write NORMAL_MAP may use them). The alpha-cut algae keep their
@@ -21,7 +21,8 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DRY = "--dry" in sys.argv
 
-# (glob, compress/normal_map): 1 = normal map (RGTC), 2 = never a normal map
+DATA = True   # high quality (BC7) and the colour under alpha 0 left as it is
+# (glob, compress/normal_map[, DATA]): 1 = normal map (RGTC), 2 = never a normal map
 SETS = [
     ("assets/reef/rocks/*_albedo.png", 2),
     ("assets/reef/rocks/*_orm.png", 2),
@@ -29,10 +30,17 @@ SETS = [
     ("assets/textures/reef/*_albedo.png", 2),
     ("assets/textures/reef/*_rough_ao.png", 2),
     ("assets/textures/reef/*_normal.png", 1),
+    # the seafloor's: their alpha is data (rank, height), never transparency
+    ("assets/textures/seafloor/grit_albedo.png", 2, DATA),
+    ("assets/textures/seafloor/lava_albedo.png", 2, DATA),
+    ("assets/textures/seafloor/ripple.png", 2, DATA),
+    ("assets/textures/seafloor/grain.png", 2, DATA),
+    ("assets/textures/seafloor/grit_normal.png", 1),
+    ("assets/textures/seafloor/lava_normal.png", 1),
 ]
 
 PARAMS = """compress/mode=2
-compress/high_quality=false
+compress/high_quality={hq}
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -47,7 +55,7 @@ process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2
 process/channel_remap/alpha=3
-process/fix_alpha_border=true
+process/fix_alpha_border={border}
 process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
@@ -61,12 +69,16 @@ def res_path(path):
     return "res://" + os.path.relpath(path, ROOT).replace(os.sep, "/")
 
 
-def write_import(png, normal):
+def write_import(png, normal, data=False):
     imp = png + ".import"
-    params = PARAMS.format(normal=normal)
+    params = PARAMS.format(normal=normal, hq="true" if data else "false", border="false" if data else "true")
     if os.path.exists(imp):
         text = open(imp, encoding="utf-8").read()
-        head, sep, _ = text.partition("[params]")
+        head, sep, now = text.partition("[params]")
+        # Godot adds keys of its own on import: only the ones set here count
+        have = set(now.split("\n"))
+        if sep and all(line in have for line in params.split("\n")):
+            return False
         if not sep:
             head = text.rstrip() + "\n\n"
         new = head + "[params]\n\n" + params
@@ -88,10 +100,10 @@ def write_import(png, normal):
 def main():
     changed = 0
     total = 0
-    for pattern, normal in SETS:
+    for pattern, normal, *data in SETS:
         for png in sorted(glob.glob(os.path.join(ROOT, pattern))):
             total += 1
-            if write_import(png, normal):
+            if write_import(png, normal, bool(data)):
                 changed += 1
                 print("updated", os.path.relpath(png, ROOT))
     print("%d of %d textures %s" % (changed, total, "would change" if DRY else "updated"))

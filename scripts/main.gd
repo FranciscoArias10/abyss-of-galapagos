@@ -838,7 +838,7 @@ const _GALLERY_MAT := {
 	"pocillopora_1": "pocillopora_rose", "porites_0": "porites_tan", "porites_1": "porites_cream", "anemone": "anemone_sun",
 	"sea_fan": "fan_red", "tubastraea": "tubastraea_sun", "pavona_plate_0": "pavona_plate_brown", "pavona_plate_1": "pavona_plate_olive",
 	"sponge_0": "sponge_ochre", "sponge_1": "sponge_plum", "damicornis_0": "damicornis_cream",
-	"damicornis_1": "damicornis_pink", "sea_grass": "grass_emerald", "reef_mound_0": "pavona_ochre",
+	"damicornis_1": "damicornis_pink", "padina": "padina", "codium": "codium", "reef_mound_0": "pavona_ochre",
 	"reef_mound_1": "pavona_olive", "urchin_cluster": "urchin_black", "spondylus": "spondylus",
 	"pencil_urchin": "urchin_pencil", "barnacle": "barnacle", "encrusting_sponge_0": "sponge_crust_orange",
 	"encrusting_sponge_1": "sponge_crust_red", "coralline_crust_0": "coralline_pink", "coralline_crust_1": "coralline_lilac",

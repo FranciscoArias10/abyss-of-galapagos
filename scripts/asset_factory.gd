@@ -302,7 +302,8 @@ static func reef_mesh(id: String) -> Mesh:
 	if ResourceLoader.exists(path):
 		var am := mesh_from_scene(load(path), id)
 		if am != null:
-			mesh = with_lods(am)
+			# a crust is all outline: simplified it turns into a flat polygon on the rock
+			mesh = am if id.begins_with("encrusting_") or id.begins_with("coralline_") else with_lods(am)
 			mesh.resource_name = id
 	_cache[key] = mesh
 	return mesh

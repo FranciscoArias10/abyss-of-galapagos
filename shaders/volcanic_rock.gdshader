@@ -2,8 +2,8 @@
 // rock has its own albedo / normal / ORM maps baked from a sculpted high poly
 // (basalt, worn edges, coralline crust, algal turf, cup corals in the shade).
 // On top: a triplanar basalt detail layer for close-ups, a carpet of short algal
-// turf on the sunlit tops, a sand skirt where the rock meets the seabed and the
-// shared shadow-aware caustics. Per instance
+// turf on the sunlit tops, sand lapping over its foot where it meets the seabed
+// and the shared shadow-aware caustics. Per instance
 // (MultiMesh custom data, Seabed.skirt_data): xyz = the seabed under the rock as
 // a plane in model space (y = x + y * VERTEX.x + z * VERTEX.z), w = 1 + the
 // terrain colour packed as 8-bit RGB; w = 0 falls back to y = 0 and skirt_color.
@@ -17,7 +17,7 @@ uniform float normal_strength = 1.0;
 uniform float detail_strength = 0.5;
 uniform float brightness = 1.0;
 uniform vec4 skirt_color : source_color = vec4(0.40, 0.38, 0.31, 1.0);
-uniform float skirt_height = 0.35;
+uniform float skirt_height = 0.16;     // how far up the rock the sand reaches (m)
 // the algal turf carpet: the seafloor moss maps (tools/blender/make_reef_rocks.py)
 // laid in world space, tinted to the olive-brown turf grazed short by urchins
 uniform sampler2D turf_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -30,12 +30,15 @@ uniform vec4 turf_brown : source_color = vec4(0.33, 0.27, 0.12, 1.0);
 global uniform sampler2D rock_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D rock_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
+// the seafloor's own sand (shaders/seafloor.gdshader)
+global uniform sampler2D grit_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D grit_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 const vec3 ROCK_MEAN = vec3(0.365, 0.335, 0.342);
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 
 varying vec3 wp;
 varying vec3 wn;
-varying float above;    // model-space height above the seabed under the rock
+varying float above;    // height above the seabed under the rock (m)
 varying vec3 sand;      // seabed colour around the rock
 varying float caus;
 
@@ -51,6 +54,7 @@ void vertex() {
 		above = VERTEX.y;
 		sand = skirt_color.rgb;
 	}
+	above *= length(MODEL_MATRIX[1].xyz);
 }
 
 vec3 tri_w(vec3 n) {
@@ -118,18 +122,29 @@ void fragment() {
 		nxy = mix(nxy, nxy * 0.35 + vec2(dot(tv, TANGENT), dot(tv, BINORMAL)), tt);
 		rough = mix(rough, 0.93, tt);
 	}
-	// sand banked against the foot of the rock, in the colour of the seabed around it
-	float blot = texture(caustics_tex, wp.xz * 0.11).r;
-	float skirt = (1.0 - smoothstep(-0.05, skirt_height, above + (blot - 0.5) * 0.25))
-			* mix(0.55, 1.0, smoothstep(-0.3, 0.7, wn.y)) * underwater;
-	alb = mix(alb, sand * mix(0.86, 1.08, blot), skirt * 0.85);
+	// where the rock meets the seabed: shade at the contact, sand lapping over the
+	// low edges in ragged tongues and settled in the hollows of the lowest tops;
+	// steep faces stay bare rock, sand cannot lie on them
+	float ragged = vnoise(wp.xz * 1.9) * 0.6 + vnoise(wp.xz * 6.5 + 3.7) * 0.4;
+	float lies = smoothstep(0.35, 0.75, wn.y);
+	float skirt = (1.0 - smoothstep(0.0, skirt_height, above + (ragged - 0.62) * 0.42)) * mix(0.12, 1.0, lies);
+	skirt = max(skirt, smoothstep(0.80, 0.95, wn.y) * (1.0 - smoothstep(0.35, 1.1, above)) * smoothstep(0.55, 0.72, ragged + (0.75 - orm.r) * 0.5) * 0.85);
+	skirt *= underwater;
+	alb *= mix(1.0, mix(0.55, 1.0, smoothstep(-0.05, 0.5, above)), underwater);
+	if (skirt > 0.01) {
+		vec4 g = texture(grit_albedo_tex, wp.xz / 1.6);
+		alb = mix(alb, sand * g.rgb / 0.604, skirt);
+		vec2 gn = texture(grit_normal_tex, wp.xz / 1.6).xy * 2.0 - 1.0;
+		vec3 gv = (VIEW_MATRIX * vec4(gn.x, 0.0, -gn.y, 0.0)).xyz;
+		nxy = mix(nxy, vec2(dot(gv, TANGENT), dot(gv, BINORMAL)), skirt);
+	}
 
 	ALBEDO = alb * brightness;
 	ROUGHNESS = mix(rough, 0.95, skirt * 0.7);
 	SPECULAR = 0.4;
 	AO = orm.r;
 	AO_LIGHT_AFFECT = 0.55;
-	NORMAL_MAP = vec3(nxy * (1.0 - skirt * 0.5) * 0.5 + 0.5, 1.0);
+	NORMAL_MAP = vec3(nxy * 0.5 + 0.5, 1.0);
 
 	caus = caustic_at(wp.xz, TIME)
 		* exp(-max(-wp.y, 0.0) / 28.0) * smoothstep(0.10, 0.70, wn.y)

@@ -139,9 +139,9 @@ const FOOT := {
 	"pocillopora": [0.3, 0.05, 0.6, 0.55], "damicornis": [0.25, 0.04, 0.55, 0.45],
 	"pavona_plate": [0.12, 0.04, 0.0, 0.6],
 	"sponge": [0.5, 0.08, 0.5, 1.0], "sea_fan": [0.1, 0.05, 0.35, 0.8], "black_coral": [0.12, 0.04, 0.25, 1.7],
-	"anemone": [0.34, 0.04, 0.85, 0.4],
+	"anemone": [0.24, 0.02, 0.95, 0.2],
 	"spondylus": [0.12, 0.02, 1.0, 0.16], "urchin_cluster": [0.45, 0.02, 0.85, 0.3],
-	"reef_mound": [1.1, 0.16, 0.75, 0.7], "sea_grass": [0.85, 0.05, 0.7, 0.8],
+	"reef_mound": [1.1, 0.16, 0.75, 0.7], "padina": [0.12, 0.015, 0.9, 0.18], "codium": [0.07, 0.02, 0.35, 0.33],
 	"tubastraea": [0.15, 0.012, 1.0, 0.12], "pencil_urchin": [0.1, 0.01, 0.9, 0.12],
 	"barnacle": [0.12, 0.006, 1.0, 0.07], "encrusting_sponge": [0.22, 0.008, 1.0, 0.05],
 	"coralline_crust": [0.24, 0.006, 1.0, 0.04],
@@ -149,11 +149,16 @@ const FOOT := {
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
 ## Mesh families whose bodies bend and interleave (algae, grass, sea palms): they
 ## may crowd each other, never a rigid coral, sponge or shell.
-const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "sea_grass"]
+const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "padina", "codium"]
+## Families whose lowest parts hang free over the surface (an anemone's outer
+## tentacles, the wide low fans of a Padina): only the foot in FOOT has to hold.
+const FREE_RIM := ["anemone", "padina"]
 ## Shelf corals (laminar Pavona): upright, jutting out of steep rock faces along
 ## their model -Z. Their footing is measured along that outward axis: FOOT
 ## sink is how deep the root is set into the face, height how far they reach.
 const SHELF := ["pavona_plate"]
+## Where a shelf coral must have rock behind it: across the face and up it, model units.
+const SHELF_HOLD: Array[Vector2] = [Vector2(-0.34, 0.12), Vector2(0.34, 0.22), Vector2(-0.24, 0.36), Vector2(0.24, 0.42), Vector2(0.0, 0.0), Vector2(0.0, 0.5)]
 ## Crusts (coralline algae, encrusting sponges, barnacle patches) curve down
 ## like a cap on a rock this round (m; make_reef.py _drape), so _plant_crust
 ## lays them right on the rock along its normal, not sunk.
@@ -331,7 +336,7 @@ static func _count(rng: RandomNumberGenerator, old_total: int) -> int:
 	return int(c) + (1 if rng.randf() < c - int(c) else 0)
 
 
-## Smooth deterministic patch field in [-1, 1] for grouping seagrass, corals and sea-palm beds.
+## Smooth deterministic patch field in [-1, 1] for grouping Sargassum and sea-palm beds.
 static func _patch_field(x: float, z: float, scale := 0.045, off := 0.0) -> float:
 	var a := sin(x * scale + off) * cos(z * scale * 0.87 - off * 0.7)
 	var b := sin((x * 0.73 - z * 0.68) * scale * 2.15 + off * 1.9) * 0.55
@@ -395,7 +400,7 @@ static func _chunk_meshes() -> Dictionary:
 	# Sculpted PBR reef coral, sponge, thorny oyster, urchin & swaying algae assets (tools/blender/make_reef.py)
 	for base_id in [
 		"porites", "pavona_plate", "pocillopora", "damicornis", "tubastraea", "sea_fan",
-		"black_coral", "sponge", "sea_grass", "eisenia", "anemone",
+		"black_coral", "sponge", "padina", "codium", "eisenia", "anemone",
 		"spondylus", "reef_mound", "urchin_cluster", "pencil_urchin", "barnacle",
 		"encrusting_sponge", "coralline_crust",
 		"caulerpa", "sargassum", "rock_algae_turf"
@@ -458,12 +463,13 @@ static func _chunk_meshes() -> Dictionary:
 		"algae_turf_olive": _foliage(AssetFactory.reef_material("algae_turf", Color(1.0, 0.95, 0.86), Color(0.94, 0.92, 0.80), 0.25, 0.9, 0.55, 0.5, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.4)),
 		"caulerpa": _foliage(AssetFactory.reef_material("caulerpa", Color(0.84, 0.92, 0.82), Color(0.78, 0.88, 0.80), 0.22, 0.6, 0.45, 0.6, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
 		"sargassum": _foliage(AssetFactory.reef_material("sargassum", Color(1.0, 0.96, 0.86), Color(0.90, 0.92, 0.78), 0.75, 1.0, 0.5, 0.75, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
-		"grass_emerald": AssetFactory.reef_material("kelp", Color(0.28, 0.68, 0.24), Color(0.44, 0.72, 0.28), 0.45, 0.95, 0.42, 0.95, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.38),
-		"grass_gold": AssetFactory.reef_material("kelp", Color(0.88, 0.72, 0.24), Color(0.46, 0.68, 0.26), 0.45, 0.95, 0.40, 0.98, 0.75, 1.0, Color(0, 0, 0), 0.0, false, 0.38),
+		# Padina's chalky banded fans and the dark green velvet fingers of Codium isabelae
+		"padina": _foliage(AssetFactory.reef_material("padina", Color(1.0, 0.97, 0.90), Color(0.90, 0.90, 0.78), 0.16, 0.5, 0.7, 0.45, 0.9, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.4)),
+		"codium": AssetFactory.reef_material("codium", Color(0.94, 0.96, 0.80), Color(0.78, 0.86, 0.72), 0.30, 0.4, 0.8, 0.2, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
 		# Eisenia galapagensis sea palms: corrugated golden-brown blades, translucent against the light
 		"eisenia": AssetFactory.reef_material("eisenia", Color(1.0, 0.96, 0.88), Color(0.88, 0.92, 0.80), 0.42, 0.7, 0.42, 0.7, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
 		# Shallow reef anemones: teal-coral flesh, a soft warm glow in the oral disc and tentacle tips
-		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.68, 0.66), Color(0.82, 0.38, 0.34), 0.24, 0.65, 0.38, 0.55, 0.85, 1.0, Color(1.0, 0.74, 0.12), 1.4, true, 0.42),
+		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.68, 0.66), Color(0.82, 0.38, 0.34), 0.24, 0.65, 0.38, 0.55, 0.85, 1.0, Color(1.0, 0.70, 0.30), 0.8, true, 0.42),
 		# Deep and vent anemones: dark indigo flesh, a faint cyan bioluminescence
 		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.18, 0.26, 0.42), Color(0.34, 0.20, 0.46), 0.24, 0.65, 0.36, 0.50, 0.85, 1.0, Color(0.12, 0.98, 0.90), 2.4, true, 0.48),
 		# Tubastraea sun corals on shaded walls and under overhangs: orange tissue, the
@@ -497,6 +503,9 @@ static func _measure(id: String, mesh: Mesh) -> void:
 	for f: String in SOFT:
 		if id.begins_with(f):
 			rigid = false
+	if id.get_slice("_", 0) + "_" + id.get_slice("_", 1) in SHELF and box.end.z > -0.03:
+		# a shelf's back lies in the rock on purpose: its body is what stands out of the face
+		box.size.z = -0.03 - box.position.z
 	_geo[id] = [box, ring, rigid]
 
 
@@ -528,8 +537,8 @@ static func body_hits(xf: Transform3D, box: AABB, limit := 2) -> int:
 
 ## Two plant bodies (centre, radius, rigid) at about the same height crowd each
 ## other, one seemingly grown through the other. Two rigid ones (corals,
-## sponges, shells) closer than 55% of their radii; a soft one (algae, grass,
-## kelp) rooted inside a rigid one's body, or the rigid one in the heart of the
+## sponges, shells) closer than 55% of their radii; a soft one (algae, sea
+## palms) rooted inside a rigid one's body, or the rigid one in the heart of the
 ## soft clump; two soft ones closer than 25% of their radii.
 static func crowds(pa: Vector3, ra: float, rigid_a: bool, pb: Vector3, rb: float, rigid_b: bool) -> bool:
 	if absf(pa.y - pb.y) >= 1.0:
@@ -597,7 +606,7 @@ static func _fits(spots: Dictionary, mid: String, xf: Transform3D) -> bool:
 ## one of its mesh (from bkey), never less than its family's footing.
 static func _rim(bkey: String, fam: String) -> float:
 	var g: Array = _geo.get(bkey.get_slice("|", 0), [])
-	return maxf(float(FOOT[fam][0]), 0.0 if g.is_empty() else float(g[1]))
+	return maxf(float(FOOT[fam][0]), 0.0 if g.is_empty() or fam in FREE_RIM else float(g[1]))
 
 
 ## Places a plant rooted at p on a rock or the seabed, whose surface normal
@@ -609,7 +618,8 @@ static func _rim(bkey: String, fam: String) -> float:
 static func _plant(add: Callable, bkey: String, fam: String, p: Vector3, nrm: Vector3, s: float, yaw: float,
 		sy := -1.0, align := -1.0) -> bool:
 	var f: Array = FOOT[fam]
-	var a: float = f[2] if align < 0.0 else align
+	# on a steep face even what grows upright leans out of the rock, square to its foot
+	var a: float = maxf(f[2], (1.0 - nrm.y) * 0.8) if align < 0.0 else align
 	var up := nrm if a >= 0.999 else Vector3.UP.lerp(nrm, a).normalized()
 	var t1 := up.cross(Vector3.RIGHT if absf(up.x) < 0.9 else Vector3.FORWARD).normalized()
 	var t2 := up.cross(t1)
@@ -625,18 +635,17 @@ static func _plant(add: Callable, bkey: String, fam: String, p: Vector3, nrm: Ve
 			continue   # another plant stands there: a smaller one may still fit
 		var gap := 0.0
 		var ok := true
-		if r > 0.14:
-			var lift := r * 0.45 + 0.15
-			var nk := 6 if r > 0.6 else 4
-			for k in nk:
-				var ang := yaw + (k + 0.5) * TAU / nk
-				var q := p + (t1 * cos(ang) + t2 * sin(ang)) * r * 0.85
-				var t := Seabed.first_hit(q + up * lift, q - up * (r * 0.6 + 0.1))
-				var drop := t * (lift + r * 0.6 + 0.1) - lift
-				if t < 0.0 or drop < -r * 0.5:
-					ok = false   # the rim hangs in open water, or rock rises steeply into it
-					break
-				gap = maxf(gap, drop)
+		var lift := r * 0.45 + (0.15 if r > 0.14 else 0.06)
+		var nk := 8 if r > 0.4 else (6 if r > 0.14 else 4)
+		for k in nk:
+			var ang := yaw + (k + 0.5) * TAU / nk
+			var q := p + (t1 * cos(ang) + t2 * sin(ang)) * r * 0.85
+			var t := Seabed.first_hit(q + up * lift, q - up * (r * 0.6 + 0.1))
+			var drop := t * (lift + r * 0.6 + 0.1) - lift
+			if t < 0.0 or drop < -r * 0.5 - 0.02:
+				ok = false   # the rim hangs in open water, or rock rises steeply into it
+				break
+			gap = maxf(gap, drop)
 		# never sink the base more than ~half the plant's height below its root
 		var hgt: float = float(f[3]) * sy * k_s
 		if ok and gap <= minf(maxf(0.1, r * 0.4), hgt * 0.45):
@@ -649,21 +658,30 @@ static func _plant(add: Callable, bkey: String, fam: String, p: Vector3, nrm: Ve
 	return false
 
 
-## A shelf coral on a steep face at p: upright, turned so its plates point out
-## along the face's level normal, its root set into the rock; rooted and clear
-## along that outward axis (see SHELF).
+## A shelf coral (SHELF) on the steep face at p: its shelves level, pointing straight
+## out of the rock, its tiers stepped back with the lean of the face so that every one
+## of them stays fused to it. Turned down where the face bends away from the colony or
+## bulges into it: a shelf must never show a gap, or what it hangs from.
 static func _plant_shelf(add: Callable, bkey: String, fam: String, p: Vector3, nrm: Vector3, s: float) -> bool:
-	var out := Vector3(nrm.x, 0.0, nrm.z)
-	if out.length() < 0.6:
+	var level := Vector2(nrm.x, nrm.z).length()
+	if level < 0.8:
 		return false   # only a steep face holds a shelf
-	out = out.normalized()
+	var out := Vector3(nrm.x, 0.0, nrm.z) / level
 	var f: Array = FOOT[fam]
 	var pos := p - out * float(f[1]) * s
 	if not add.call(bkey, Transform3D(Basis.from_scale(Vector3.ONE * s), pos), true):
 		return false
 	if not (_rooted(pos, out) and _clear(p, out, float(f[3]) * s)):
 		return false
-	return add.call(bkey, Transform3D(Seabed.basis_up(Vector3.UP, atan2(-out.x, -out.z), s), pos), false)
+	var rise := Vector3.UP - out * (nrm.y / level)      # up along the face, 1 m of height
+	var side := out.cross(Vector3.UP)
+	for q: Vector2 in SHELF_HOLD:
+		var c := p + (side * q.x + rise * q.y) * s
+		if Seabed.solid(c + out * 0.13 * s) or Seabed.first_hit(c + out * 0.13 * s, c - out * 0.085 * s) < 0.0:
+			return false
+	var b := Seabed.basis_up(Vector3.UP, atan2(-out.x, -out.z), s)
+	b.y = rise * s
+	return add.call(bkey, Transform3D(b, pos), false)
 
 
 ## A crust (see CRUST_BEND) on the rock at p, whose normal there is nrm: laid along
@@ -818,7 +836,11 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 				var sy := rng.randf_range(0.9, 1.2)
 				if Seabed.rock_below(p.x, p.z, p.y + 1.5 * sy, p.y + 0.3).is_empty():
 					_plant(add, "eisenia_%d|eisenia" % v, "eisenia", p, nrm, rng.randf_range(0.9, 1.25), yaw, sy)
-			elif depth < 30.0 and roll < 0.3:
+			elif depth < 18.0 and roll < 0.17:
+				_plant(add, "padina_%d|padina" % v, "padina", p, nrm, rng.randf_range(0.9, 1.5), yaw)
+			elif depth < 26.0 and roll < 0.21:
+				_plant(add, "codium_%d|codium" % v, "codium", p, nrm, rng.randf_range(0.8, 1.3), yaw)
+			elif depth < 30.0 and roll < 0.33:
 				var s2 := rng.randf_range(0.7, 1.15)
 				_plant(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", p, nrm, s2, yaw, s2 * rng.randf_range(0.9, 1.3))
 			elif depth < 14.0 and roll < 0.37:
@@ -854,7 +876,7 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 			elif depth > 12.0 and roll < 0.3:
 				_plant(add, _tubastraea(rng, v, depth), "tubastraea", p, nrm, rng.randf_range(0.8, 1.4), yaw)
 			elif roll < 0.25:
-				_plant_shelf(add, "pavona_plate_%d|%s" % [v, "pavona_plate_brown" if rng.randf() < 0.6 else "pavona_plate_olive"], "pavona_plate", p, nrm, rng.randf_range(0.8, 1.3))
+				_plant_shelf(add, "pavona_plate_%d|%s" % [v, "pavona_plate_brown" if rng.randf() < 0.6 else "pavona_plate_olive"], "pavona_plate", p, nrm, rng.randf_range(0.9, 1.6))
 			elif roll < 0.4 and depth > 4.0:
 				# spread along the face, leaning out of it
 				var wall_yaw := atan2(-nrm.x, -nrm.z) + rng.randf_range(-0.4, 0.4)
@@ -920,8 +942,10 @@ static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerat
 		var roll := rng.randf()
 		if depth < 28.0:
 			if roll < 0.06:
-				var s := rng.randf_range(1.0, 1.7)
-				_plant_ground(add, "sea_grass_%d|%s" % [v, "grass_emerald" if rng.randf() < 0.6 else "grass_gold"], "sea_grass", x, z, s, yaw, s * rng.randf_range(0.8, 1.25))
+				if rng.randf() < 0.6:
+					_plant_ground(add, "codium_%d|codium" % v, "codium", x, z, rng.randf_range(0.9, 1.5), yaw)
+				else:
+					_plant_ground(add, "padina_%d|padina" % v, "padina", x, z, rng.randf_range(1.0, 1.6), yaw)
 			elif roll < 0.15:
 				_plant_ground(add, "caulerpa_%d|caulerpa" % v, "caulerpa", x, z, rng.randf_range(0.9, 1.4), yaw)
 			elif roll < 0.27:
@@ -960,8 +984,8 @@ static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerat
 
 
 ## Populates the chunk's flora, every plant anchored on the exact surface it
-## grows from (Seabed): life on and around the rocks, sunlit seagrass and algae
-## meadows, kelp groves whose canopy stays under the surface, and deep sea fans,
+## grows from (Seabed): life on and around the rocks, sunlit algae meadows,
+## sea-palm forests whose canopy stays under the surface, and deep sea fans,
 ## black coral, glowing anemones and crystals.
 static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumberGenerator, rp: Callable, rocks: Array) -> void:
 	var mats: Dictionary = m["mats"]
@@ -992,8 +1016,8 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		if not await _slice(job):
 			return
 
-	# --- 2. sunlit algae meadows on sand and rubble (Caulerpa, turf, Sargassum beds, a
-	#     little seagrass): clumps that gather where Seabed.eco_field is high,
+	# --- 2. sunlit algae meadows on sand and rubble (Caulerpa, turf, Sargassum beds,
+	#     Codium and Padina): clumps that gather where Seabed.eco_field is high,
 	#     wider and fuller there, into whole meadows thinning out at their edges;
 	#     none in the sand clearings. Each candidate stays with the square of the
 	#     field (a quarter of them over the whole seabed), so the seabed holds about
@@ -1008,7 +1032,6 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		var h := Terrain.height_at(p.x, p.y)
 		if h > -1.5 or h < -30.0 or Terrain.normal_at(p.x, p.y).y < 0.7:
 			continue
-		var grass_mat := "grass_emerald" if _patch_field(p.x, p.y, 0.082, 4.3) > -0.18 else "grass_gold"
 		var sargassum_bed := _patch_field(p.x, p.y, 0.11, 9.1) > 0.25
 		var spread := 2.2 + 2.0 * eco
 		var want := rng.randi_range(4, 6) + int(eco * 4.0)
@@ -1031,8 +1054,10 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 				_plant_ground(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", gx, gz, s * 0.8, rng.randf() * TAU, s * 0.8 * rng.randf_range(0.8, 1.2))
 			elif r < 0.84:
 				_plant_ground(add, "sargassum_%d|sargassum" % v, "sargassum", gx, gz, rng.randf_range(0.8, 1.2), rng.randf() * TAU)
+			elif r < 0.93:
+				_plant_ground(add, "codium_%d|codium" % v, "codium", gx, gz, rng.randf_range(0.9, 1.5), rng.randf() * TAU)
 			else:
-				_plant_ground(add, "sea_grass_%d|%s" % [v, grass_mat], "sea_grass", gx, gz, s, rng.randf() * TAU, s * rng.randf_range(0.8, 1.25))
+				_plant_ground(add, "padina_%d|padina" % v, "padina", gx, gz, rng.randf_range(1.0, 1.7), rng.randf() * TAU)
 		# now and then a sun anemone or a coral head in the meadow (the corals
 		# keep mostly to the rocks)
 		want = rng.randi_range(0, 2)
@@ -1146,8 +1171,8 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		var mesh_id := parts[0]
 		var mat_id := parts[1]
 		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
-		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa")
-		var is_grass := mesh_id.begins_with("sea_grass") or is_algae_cutout
+		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa") or mesh_id.begins_with("padina")
+		var is_grass := mesh_id.begins_with("codium") or is_algae_cutout
 		var is_low_coral := mesh_id.begins_with("coralline_") or mesh_id.begins_with("encrusting_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
 		var is_palm := mesh_id.begins_with("eisenia")
 		var vis := 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (70.0 if is_palm else (46.0 if mesh_id.begins_with("sargassum") else 60.0)))))

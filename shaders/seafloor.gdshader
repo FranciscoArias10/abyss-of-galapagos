@@ -1,58 +1,47 @@
-// Realistic Galápagos seafloor: rippled coral-volcanic sand channels woven with
-// lush emerald-olive marine moss / reef algal turf patches on shallow shelves and
-// mossy fractured volcanic basalt on slopes, with shadow-aware sunlight caustics.
-// Vertex COLOR.rgb = biome tint (linear), COLOR.a = sand mask (1 = loose sand).
+// Galápagos seafloor: pale coral-volcanic sand in natural ripples, strewn with
+// basalt pebbles, shell and coral bits (tools/blender/make_seabed_maps.py), and
+// old lava flows that crop out of it, grown over with turf and pink coralline
+// algae, with shadow-aware sunlight caustics.
+// Vertex COLOR.rgb = biome tint (linear), COLOR.a = loose sand (1) or lava (0),
+// given every 2 m: the relief of the flow draws the actual edge between them.
 shader_type spatial;
 render_mode diffuse_lambert;
 
 uniform sampler2D detail_nrm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D macro : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform sampler2D grain : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D ripple_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grain_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lava_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D moss_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D moss_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D moss_rough_ao_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform sampler2D sand_roughness_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform float use_moss_tex = 0.0;
-uniform float use_sand_rough_tex = 0.0;
-uniform float brightness = 0.64;
-uniform float ripple_len = 0.42;
-uniform float ripple_slope = 0.11;
-
-varying vec3 wp;
-varying vec3 wn;
-varying float caus;
+uniform float brightness = 0.43;
+uniform float lava_brightness = 1.55;
+uniform vec4 turf_olive : source_color = vec4(0.33, 0.35, 0.15, 1.0);
+uniform vec4 turf_brown : source_color = vec4(0.37, 0.29, 0.14, 1.0);
 uniform float caustic_strength = 1.75;
 uniform float caustic_fade_depth = 28.0;
 uniform float hole_radius = 0.0;    // far mesh: cut out where detailed chunks are
 global uniform vec3 player_pos;
+global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
+global uniform sampler2D grit_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+global uniform sampler2D grit_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+
+const float LAVA_TILE = 5.0;                    // metres
+const float LAVA_MEAN = 0.0684;                 // mean luminance of lava_albedo.png
+const float GRIT_SAND = 0.604;                  // plain sand in grit_albedo.png (linear)
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+const vec2 RIPPLE_DIR = vec2(0.825, 0.565);     // across the crests
+
+varying vec3 wp;
+varying vec3 wn;
+varying float caus;
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
-vec3 tri_perturb(vec3 p, vec3 n, float s) {
-	vec3 w = pow(abs(n), vec3(4.0));
-	w /= (w.x + w.y + w.z);
-	vec2 tx = texture(detail_nrm, p.zy * s).xy * 2.0 - 1.0;
-	vec2 ty = texture(detail_nrm, p.xz * s).xy * 2.0 - 1.0;
-	vec2 tz = texture(detail_nrm, p.xy * s).xy * 2.0 - 1.0;
-	return vec3(0.0, tx.y, tx.x) * w.x + vec3(ty.x, 0.0, ty.y) * w.y + vec3(tz.x, tz.y, 0.0) * w.z;
-}
-
-global uniform sampler2D sand_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-global uniform sampler2D sand_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-global uniform sampler2D sand_height_tex : filter_linear_mipmap, repeat_enable;
-global uniform sampler2D rock_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-global uniform sampler2D rock_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-global uniform sampler2D rock_height_tex : filter_linear_mipmap, repeat_enable;
-const vec3 SAND_MEAN = vec3(0.629, 0.614, 0.557);   // mean of sand_albedo.png
-
-vec3 tn(sampler2D t, vec2 uv) {
-	return texture(t, uv).xyz * 2.0 - 1.0;
-}
-
-global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 float caustic_at(vec2 p, float t) {
 	float a = texture(caustics_tex, p / 6.2 + vec2(0.036, 0.020) * t).r;
 	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 8.2 - vec2(0.022, 0.031) * t).r;
@@ -60,124 +49,131 @@ float caustic_at(vec2 p, float t) {
 	return pow(clamp(web, 0.0, 2.4), 1.9);
 }
 
+// What lies on the sand: the pieces of the grit map whose rank (alpha) passes
+// 1 - density. rgb = colour relative to plain sand, a = how much of a piece is here.
+vec4 grit_at(vec2 uv, float density, out vec2 slope) {
+	vec4 g = texture(grit_albedo_tex, uv);
+	float th = 1.0 - density;
+	float on = smoothstep(th, th + 0.09, g.a);
+	slope = on > 0.0 ? texture(grit_normal_tex, uv).xy * 2.0 - 1.0 : vec2(0.0);
+	return vec4(g.rgb / GRIT_SAND, on);
+}
+
 void fragment() {
 	if (hole_radius > 0.0) {
 		vec2 dd = abs(wp.xz - player_pos.xz);
 		if (max(dd.x, dd.y) < hole_radius) { discard; }
 	}
-	float sandm = COLOR.a;
-	vec3 base = COLOR.rgb * brightness;
 	float dist = length(wp - CAMERA_POSITION_WORLD);
+	float depth = max(-wp.y, 0.0);
+	float underwater = 1.0 - smoothstep(-1.1, -0.2, wp.y);
 
-	// Large-scale tonal variation (breaks up tiling, organic reef/sand zoning)
+	// large-scale variation: no two places look the same, no tiling to be seen
 	float m1 = texture(macro, wp.xz * 0.011).r;
 	float m2 = texture(macro, wp.xz * 0.048 + vec2(0.31, 0.7)).r;
 	float m3 = texture(macro, wp.xz * 0.14 + vec2(0.73, 0.19)).r;
-	base *= mix(0.78, 1.15, m1) * mix(0.90, 1.08, m2);
-
-	// Galápagos shallow reef moss / algal-turf mask (underwater 0.8..32 m):
-	// Forms organic emerald-olive reef gardens & mossy rocky shelves with bright
-	// rippled sand valleys winding naturally between them (Photos 5, 7, 8!).
-	float underwater = 1.0 - smoothstep(-1.1, -0.2, wp.y);
-	float reef_depth = underwater * (1.0 - smoothstep(22.0, 48.0, -wp.y));
-	float reef_field = m1 * 0.48 + m2 * 0.38 + m3 * 0.24;
-	// Rockier slopes grow moss readily; flat sandy areas form lush organic reef patches
-	float slope_moss = (1.0 - sandm) * smoothstep(0.45, 0.85, wn.y) * smoothstep(0.28, 0.62, reef_field);
-	float flat_moss = sandm * smoothstep(0.58, 0.78, reef_field) * 0.7;
-	float moss_mask = clamp(max(slope_moss * 1.15, flat_moss * 0.92) * reef_depth, 0.0, 0.92);
-	// Subtle olive algal biofilm tint around the edges of moss beds & ripple troughs
-	float algae_rim = smoothstep(0.38, 0.64, reef_field) * reef_depth * (1.0 - moss_mask);
-
-	// Wave ripples on open loose sand (suppressed under thick mossy reef carpets)
-	float flat_k = smoothstep(0.86, 0.97, wn.y);
-	float rfade = sandm * (1.0 - moss_mask * 0.85) * flat_k * (1.0 - smoothstep(14.0, 40.0, dist));
-	float ang = 0.6 + (m1 - 0.5) * 1.6;
-	vec2 d = vec2(cos(ang), sin(ang));
-	float k = 6.2831853 / ripple_len;
-	float warp = texture(macro, wp.xz * 0.045).r * 7.0 + texture(macro, wp.xz * 0.19 + 0.4).r * 3.0 + texture(macro, wp.xz * 0.6 + 0.8).r * 1.2;
-	float breakup = smoothstep(0.25, 0.7, texture(macro, wp.xz * 0.35 + vec2(0.13, 0.57)).r);
-	float ph = dot(wp.xz, d) * k + warp;
-	float h = sin(ph) + 0.35 * sin(2.0 * ph + 1.2);
-	float dh = cos(ph) + 0.7 * cos(2.0 * ph + 1.2);
-	float rip_amt = rfade * mix(0.3, 1.0, m2) * mix(0.35, 1.0, breakup);
+	float field = m1 * 0.42 + m2 * 0.36 + m3 * 0.34;
 	vec3 nw = wn;
-	nw.xz -= d * dh * ripple_slope * rip_amt;
+	float ao = 1.0;
 
-	// Blender 5.3 Cycles-baked tileable stylized PBR sand ripples + coastal grains
-	float trough = 1.0 - (h * 0.5 + 0.5);
-	vec2 suv = wp.xz / 2.6;
-	vec2 suv2 = (mat2(vec2(0.84, 0.54), vec2(-0.54, 0.84)) * wp.xz) / 5.4;
-	float near_k = 1.0 - smoothstep(14.0, 34.0, dist);
-	float mid_k = 1.0 - smoothstep(30.0, 72.0, dist);
-	vec3 sg = clamp(texture(sand_albedo_tex, suv).rgb / SAND_MEAN, 0.55, 1.55);
-	vec3 sg2 = clamp(texture(sand_albedo_tex, suv2).rgb / SAND_MEAN, 0.65, 1.40);
-	vec3 sand_var = mix(mix(vec3(1.0), sg2, 0.55 * mid_k), mix(sg2, sg, 0.78), near_k);
-	vec3 sh_tex = texture(sand_height_tex, suv).rgb;
-	float cav = sh_tex.g;
-	float sand_rgh = use_sand_rough_tex > 0.5 ? texture(sand_roughness_tex, suv).r : 0.88;
-	base *= mix(vec3(1.0), sand_var, sandm);
-	base *= mix(1.0, mix(1.04, 0.90, trough), rip_amt * 0.55);
-	// Soft olive-green algal tint in sheltered troughs near reef patches
-	base = mix(base, base * vec3(0.82, 0.92, 0.70), algae_rim * (0.18 + 0.25 * trough));
-
-	// Basalt slopes (triplanar volcanic rock)
-	vec3 tw = pow(abs(wn), vec3(4.0));
-	tw /= tw.x + tw.y + tw.z;
-	float rk = (1.0 - sandm) * (1.0 - smoothstep(15.0, 48.0, dist));
-	float rl = 1.0;
-	if (rk > 0.01) {
-		vec3 ra = texture(rock_albedo_tex, wp.zy * 0.5).rgb * tw.x + texture(rock_albedo_tex, wp.xz * 0.5).rgb * tw.y
-				+ texture(rock_albedo_tex, wp.xy * 0.5).rgb * tw.z;
-		float crust = texture(rock_height_tex, wp.xz * 0.5).b * tw.y;
-		vec2 big = mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * wp.xz * 0.13;
-		float ra2 = dot(texture(rock_albedo_tex, big).rgb, vec3(0.3, 0.59, 0.11)) / 0.34;
-		rl = mix(dot(ra, vec3(0.3, 0.59, 0.11)) / 0.34, 1.0, crust * 0.6) * mix(1.0, ra2, 0.4);
+	// --- the lava flow: its relief decides how far the sand laps over it
+	float sandm = 1.0;
+	vec3 lava = vec3(0.0);
+	float moss = 0.0;
+	if (COLOR.a < 0.985) {
+		vec3 tw = pow(abs(wn), vec3(4.0));
+		tw /= tw.x + tw.y + tw.z;
+		vec2 luv = (mat2(vec2(0.94, 0.34), vec2(-0.34, 0.94)) * wp.xz) / LAVA_TILE;
+		vec4 la = texture(lava_albedo_tex, luv);
+		vec2 lt = texture(lava_normal_tex, luv).xy * 2.0 - 1.0;
+		vec3 ln = vec3(0.94 * lt.x + 0.34 * lt.y, 0.0, 0.34 * lt.x - 0.94 * lt.y) * tw.y;
+		if (tw.y < 0.93) {
+			// steep ground: the same rock from the sides
+			la = la * tw.y + texture(lava_albedo_tex, wp.zy / LAVA_TILE) * tw.x + texture(lava_albedo_tex, wp.xy / LAVA_TILE) * tw.z;
+			vec2 lx = texture(lava_normal_tex, wp.zy / LAVA_TILE).xy * 2.0 - 1.0;
+			vec2 lz = texture(lava_normal_tex, wp.xy / LAVA_TILE).xy * 2.0 - 1.0;
+			ln += vec3(0.0, -lx.y, lx.x) * tw.x + vec3(lz.x, -lz.y, 0.0) * tw.z;
+		}
+		sandm = smoothstep(0.36, 0.60, COLOR.a + (0.5 - la.a) * 0.6 + (m3 - 0.5) * 0.4);
+		// the flow seen three times larger breaks up the repeats
+		float big = dot(texture(lava_albedo_tex, wp.zx / 17.3 + 0.21).rgb, LUMA) / LAVA_MEAN;
+		vec3 tint = COLOR.rgb / max(dot(COLOR.rgb, LUMA), 0.02);
+		lava = la.rgb * lava_brightness * mix(vec3(1.0), tint, 0.45) * mix(0.72, 1.18, m2) * mix(1.0, clamp(big, 0.55, 1.6), 0.5);
+		// short algal turf on what the light reaches, thinning out with depth
+		moss = underwater * (1.0 - sandm) * smoothstep(0.55, 0.85, wn.y) * (1.0 - smoothstep(16.0, 38.0, depth))
+				* smoothstep(0.46, 0.66, field + (0.5 - la.a) * 0.25) * 0.85;
+		if (moss > 0.01) {
+			vec2 muv = wp.xz * 0.9;
+			float tl = dot(texture(moss_albedo_tex, muv).rgb, LUMA);
+			vec3 tc = mix(turf_olive.rgb, turf_brown.rgb, smoothstep(0.35, 0.65, m3)) * mix(0.5, 1.5, clamp(tl * 2.2, 0.0, 1.0));
+			lava = mix(lava, tc, moss);
+			vec2 mn = texture(moss_normal_tex, muv).xy * 2.0 - 1.0;
+			ln = mix(ln, ln * 0.4 + vec3(mn.x, 0.0, -mn.y), moss);
+		}
+		float lk = (1.0 - sandm) * (1.0 - smoothstep(34.0, 80.0, dist));
+		// the rough skin of the rock at arm's length
+		vec3 skin = texture(grain_tex, wp.xz / 0.62).rgb;
+		float sk = 1.0 - smoothstep(3.0, 11.0, dist);
+		ln.xz -= (skin.rg * 2.0 - 1.0) * 2.2 * sk * tw.y;
+		lava *= mix(1.0, 0.55 + 0.9 * skin.b, sk * tw.y);
+		nw += ln * 1.25 * lk;
+		nw += vec3(texture(detail_nrm, wp.xz * 0.17).xy * 2.0 - 1.0, 0.0).xzy * 0.55 * (1.0 - sandm);
+		ao = mix(1.0, mix(0.5, 1.0, la.a), 1.0 - sandm);
 	}
-	base *= mix(1.0, clamp(rl, 0.3, 2.0), rk * 0.85);
 
-	// Rock relief + sand grain relief
-	nw += tri_perturb(wp, wn, 0.3) * mix(1.0, 0.18, sandm);
-	nw += tri_perturb(wp, wn, 1.4) * mix(0.35, 0.0, sandm);
-	vec3 sn = tn(sand_normal_tex, suv) * near_k + tn(sand_normal_tex, suv2) * 0.45 * mid_k;
-	nw += vec3(sn.x, 0.0, -sn.y) * 1.15 * sandm * (1.0 - moss_mask * 0.8);
-	float rock_n_fade = (1.0 - sandm) * (1.0 - smoothstep(20.0, 48.0, dist));
-	if (rock_n_fade > 0.02) {
-		vec3 rx = tn(rock_normal_tex, wp.zy * 0.5);
-		vec3 ry = tn(rock_normal_tex, wp.xz * 0.5);
-		vec3 rz = tn(rock_normal_tex, wp.xy * 0.5);
-		nw += (vec3(0.0, rx.y, rx.x) * tw.x + vec3(ry.x, 0.0, -ry.y) * tw.y + vec3(rz.x, rz.y, 0.0) * tw.z) * 1.45 * rock_n_fade;
-	}
-
-	// Dual-scale Galápagos green marine moss / algal turf overlay on seabed reef zones
-	float moss_ao = 1.0;
-	float moss_rough = 0.92;
-	if (use_moss_tex > 0.5 && moss_mask > 0.01) {
-		vec2 muv1 = wp.xz * 0.72;
-		vec2 muv2 = (mat2(vec2(0.78, 0.62), vec2(-0.62, 0.78)) * wp.xz) * 0.24;
-		vec3 ma1 = texture(moss_albedo_tex, muv1).rgb;
-		vec3 ma2 = texture(moss_albedo_tex, muv2).rgb;
-		vec3 mrao = texture(moss_rough_ao_tex, muv1).rgb;
-		vec3 mn = tn(moss_normal_tex, muv1) * (1.0 - smoothstep(10.0, 32.0, dist)) + tn(moss_normal_tex, muv2) * 0.45;
-		vec3 moss_col = mix(ma2, ma1, 0.65) * mix(vec3(0.85, 1.08, 0.76), vec3(1.12, 1.05, 0.65), m3) * 0.88;
-		// real turf algae read olive / brown-green under water, not emerald
-		moss_col = mix(vec3(dot(moss_col, vec3(0.3, 0.59, 0.11))), moss_col, 0.62) * vec3(0.95, 0.93, 0.72);
-		base = mix(base, moss_col, moss_mask);
-		nw += vec3(mn.x, 0.0, -mn.y) * 0.95 * moss_mask;
-		moss_ao = mrao.g;
-		moss_rough = mrao.r;
+	// --- the sand
+	vec3 base = lava;
+	if (sandm > 0.004) {
+		vec3 sand = COLOR.rgb * brightness * mix(0.80, 1.14, m1) * mix(0.92, 1.07, m2);
+		// gravel gathers in patches and along the flows that shed it
+		float density = clamp(0.08 + 0.72 * smoothstep(0.53, 0.78, field) + 0.55 * smoothstep(0.98, 0.5, COLOR.a), 0.0, 0.92);
+		// ripples where the ground is level enough, with calm stretches between them
+		float calm = texture(macro, wp.xz * 0.027 + vec2(0.13, 0.57)).r + (m3 - 0.5) * 0.4;
+		float rip = smoothstep(0.84, 0.96, wn.y) * smoothstep(0.34, 0.62, calm) * (1.0 - 0.8 * smoothstep(0.35, 0.8, density))
+				* (1.0 - smoothstep(40.0, 75.0, dist)) * mix(1.0, 0.45, smoothstep(18.0, 45.0, depth)) * underwater;
+		if (rip > 0.01) {
+			vec2 bend = vec2(texture(macro, wp.xz * 0.019).r, texture(macro, wp.xz * 0.019 + vec2(0.5, 0.21)).r) - 0.5;
+			vec2 w = wp.xz + bend * 2.6;
+			vec2 across = vec2(-RIPPLE_DIR.y, RIPPLE_DIR.x);
+			vec2 q = vec2(dot(w, RIPPLE_DIR), dot(w, across));
+			vec3 r = mix(texture(ripple_tex, q / 5.12).rgb, texture(ripple_tex, q / 8.7 + vec2(0.31, 0.62)).rgb, smoothstep(0.42, 0.58, m2));
+			vec2 sl = (r.rg * 2.0 - 1.0) * 0.8;
+			nw.xz -= (RIPPLE_DIR * sl.x + across * sl.y) * rip * sandm;
+			// dark grains and a film of algae settle in the troughs
+			sand *= mix(vec3(1.0), mix(vec3(0.80, 0.82, 0.76), vec3(1.07), r.b), rip * 0.85);
+			ao *= mix(1.0, 0.72 + 0.28 * r.b, rip * sandm);
+		}
+		float near_k = 1.0 - smoothstep(18.0, 38.0, dist);
+		vec3 grit = vec3(1.0 - 0.2 * density);
+		if (near_k > 0.0) {
+			// the sand's own grains, then a layer of small pieces and one of larger ones
+			vec3 gr = texture(grain_tex, wp.xz / 0.9).rgb;
+			float gk = near_k * (1.0 - smoothstep(5.0, 14.0, dist));
+			vec2 gn = (gr.rg * 2.0 - 1.0) * -0.8;
+			gn.y = -gn.y;
+			vec3 lay = vec3(mix(1.0, gr.b * 2.0, near_k));
+			vec2 n1;
+			vec2 n2;
+			vec4 g1 = grit_at(wp.xz / 1.6, density, n1);
+			vec4 g2 = grit_at((mat2(vec2(0.78, 0.62), vec2(-0.62, 0.78)) * wp.xz) / 2.9 + 0.37, max(density - 0.3, 0.0), n2);
+			lay = mix(mix(lay, g1.rgb, g1.a), g2.rgb, g2.a);
+			grit = mix(grit, lay, near_k);
+			gn = mix(mix(gn * gk, n1, g1.a), n2, g2.a);
+			nw += vec3(gn.x, 0.0, -gn.y) * near_k * sandm;
+		}
+		// a faint olive film of diatoms here and there
+		sand = mix(sand, sand * vec3(0.84, 0.93, 0.72), smoothstep(0.5, 0.75, field) * underwater * (1.0 - smoothstep(20.0, 45.0, depth)) * 0.6);
+		base = mix(lava, sand * grit, sandm);
 	}
 
 	nw = normalize(nw);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ALBEDO = base;
-	ROUGHNESS = mix(mix(0.68, sand_rgh, sandm), moss_rough, moss_mask);
-	SPECULAR = mix(0.34, 0.20, moss_mask);
-	AO = mix(1.0, 0.75 + 0.25 * (h * 0.5 + 0.5), rip_amt)
-		* mix(1.0, mix(0.7, 1.0, cav), sandm * near_k * (1.0 - moss_mask))
-		* mix(1.0, moss_ao, moss_mask);
+	ROUGHNESS = mix(mix(0.78, 0.94, moss), 0.88, sandm);
+	SPECULAR = 0.22;
+	AO = ao;
 	AO_LIGHT_AFFECT = 0.42;
-	float c = caustic_at(wp.xz, TIME);
-	caus = c * exp(-max(-wp.y, 0.0) / caustic_fade_depth) * (1.0 - smoothstep(32.0, 75.0, dist)) * (1.0 - smoothstep(-0.6, 0.2, wp.y));
+	caus = caustic_at(wp.xz, TIME) * exp(-depth / caustic_fade_depth) * (1.0 - smoothstep(32.0, 75.0, dist)) * (1.0 - smoothstep(-0.6, 0.2, wp.y));
 }
 
 void light() {

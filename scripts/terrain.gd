@@ -27,6 +27,7 @@ static var TRENCH := Vector2(-300.0, 200.0)
 static var _n1: FastNoiseLite
 static var _n2: FastNoiseLite
 static var _n3: FastNoiseLite
+static var _n4: FastNoiseLite
 
 var _chunks := {}          # Vector2i -> StaticBody3D
 static var _hs_cache := {}  # Vector2i -> the height samples of a loaded chunk (_build_chunk), for height_fast
@@ -73,6 +74,12 @@ static func _init_noise() -> void:
 	_n3.noise_type = FastNoiseLite.TYPE_CELLULAR
 	_n3.frequency = 0.045
 	_n3.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
+	_n4 = FastNoiseLite.new()
+	_n4.seed = 9157
+	_n4.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_n4.frequency = 0.0135
+	_n4.fractal_octaves = 3
+	_n4.fractal_gain = 0.55
 
 
 static func sstep(a: float, b: float, x: float) -> float:
@@ -140,6 +147,15 @@ static func base_height(d: float) -> float:
 	return -0.4 + 1.3 * sstep(0.0, 10.0, l) + 16.0 * (1.0 - exp(-l / 110.0)) + 8.0 * sstep(150.0, 350.0, l)
 
 
+## Where an old lava flow crops out of the sand: 0 = loose sand, 1 = bare
+## pahoehoe rock, over about a third of the seabed of the whole archipelago.
+## The flows lie mostly where life gathers (Seabed.eco_field): they are what
+## it holds on to, and the clearings between them stay sand.
+static func lava_field(x: float, z: float) -> float:
+	_init_noise()
+	return sstep(0.02, 0.17, _n4.get_noise_2d(x, z) * 0.62 + Seabed.eco_raw(x, z) * 0.42)
+
+
 static func height_at(x: float, z: float) -> float:
 	_init_noise()
 	var d := coast_distance(x, z)
@@ -153,6 +169,10 @@ static func height_at(x: float, z: float) -> float:
 		var sea := sstep(25.0, 90.0, d)
 		h -= trench_factor(x, z) * 165.0 * sea
 		h -= vent_factor(x, z) * 30.0 * sea
+		# the flows stand a little over the sand, in swells and hollows
+		var lava := lava_field(x, z) * sstep(8.0, 45.0, d)
+		if lava > 0.0:
+			h += lava * (0.35 + 1.5 * absf(_n2.get_noise_2d(x * 2.6 + 91.0, z * 2.6)))
 	else:
 		var inland := sstep(4.0, 40.0, -d)
 		h += (n1 * 4.0 + n2 * 1.2 + lumps * 0.8) * inland
@@ -227,15 +247,10 @@ func build() -> void:
 	_mat.shader = load("res://shaders/seafloor.gdshader")
 	_mat.set_shader_parameter("detail_nrm", _noise_tex(0.04, 5, true, 10.0, 512))
 	_mat.set_shader_parameter("macro", _noise_tex(0.02, 4, false, 0.0, 256))
-	_mat.set_shader_parameter("grain", _noise_tex(0.35, 2, false, 0.0, 512))
-	if ResourceLoader.exists("res://assets/textures/seafloor/moss_albedo.png"):
-		_mat.set_shader_parameter("moss_albedo_tex", load("res://assets/textures/seafloor/moss_albedo.png"))
-		_mat.set_shader_parameter("moss_normal_tex", load("res://assets/textures/seafloor/moss_normal.png"))
-		_mat.set_shader_parameter("moss_rough_ao_tex", load("res://assets/textures/seafloor/moss_rough_ao.png"))
-		_mat.set_shader_parameter("use_moss_tex", 1.0)
-	if ResourceLoader.exists("res://assets/textures/seafloor/sand_roughness.png"):
-		_mat.set_shader_parameter("sand_roughness_tex", load("res://assets/textures/seafloor/sand_roughness.png"))
-		_mat.set_shader_parameter("use_sand_rough_tex", 1.0)
+	# close-up maps of the open seabed (tools/blender/make_seabed_maps.py); the
+	# shell grit is a global of project.godot, the rocks' sandy foot uses it too
+	for tex: String in ["ripple", "grain", "lava_albedo", "lava_normal", "moss_albedo", "moss_normal"]:
+		_mat.set_shader_parameter(tex + "_tex", load("res://assets/textures/seafloor/%s.png" % tex))
 	_build_far()
 	update_around(Vector3.ZERO, true)
 
@@ -443,6 +458,7 @@ static func color_for(x: float, z: float, h: float, up: float) -> Color:
 	c2 = c2.lerp(basalt, maxf(steep, tf * 0.9))
 	c2 = c2.lerp(ochre, vf * 0.7 * (1.0 - steep * 0.5))
 	var sandy := (1.0 - steep) * (1.0 - tf * 0.9) * (1.0 - vf * 0.6) * (1.0 - depthk * 0.4)
+	sandy *= 1.0 - lava_field(x, z) * sstep(4.0, 14.0, coast_distance(x, z))
 	return Color(c2.r + nn, c2.g + nn, c2.b + nn, clampf(sandy, 0.0, 1.0))
 
 

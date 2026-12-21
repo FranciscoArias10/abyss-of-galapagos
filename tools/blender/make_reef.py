@@ -411,8 +411,8 @@ def generate_caulerpa_texture():
                 a2 = a1 - side * math.radians(22.0)
                 b = (x + math.sin(a1) * length * 0.55, vb + math.cos(a1) * length * 0.55)
                 e = (b[0] + math.sin(a2) * length * 0.45, b[1] + math.cos(a2) * length * 0.45)
-                cv.seg((x, vb), b, 0.0044, 0.0037, (0.22, 0.44, 0.15), (0.32, 0.56, 0.21), f, f + 0.03, z=0.2)
-                cv.seg(b, e, 0.0037, 0.0024, (0.32, 0.56, 0.21), (0.46, 0.70, 0.30), f + 0.03, f + 0.06, z=0.2)
+                cv.seg((x, vb), b, 0.0044, 0.0037, (0.24, 0.36, 0.14), (0.33, 0.46, 0.19), f, f + 0.03, z=0.2)
+                cv.seg(b, e, 0.0037, 0.0024, (0.33, 0.46, 0.19), (0.47, 0.58, 0.27), f + 0.03, f + 0.06, z=0.2)
             v += 0.0185 * rng.uniform(0.92, 1.08)
     for ci, (u0, u1) in enumerate(CAULERPA_COLS[2:]):
         xc = (u0 + u1) * 0.5
@@ -437,7 +437,7 @@ def generate_caulerpa_texture():
                 r = (0.016 + 0.009 * math.sin(math.pi * min(1.0, f * 1.1))) * rng.uniform(0.85, 1.1)
                 c = (x + side * rng.uniform(0.016, 0.032), v + rng.uniform(0.004, 0.018))
                 cv.seg((x, v), c, 0.0034, 0.0028, (0.34, 0.58, 0.22), (0.40, 0.66, 0.26), f, f, z=0.15)
-                cv.ball(c, r, (0.46, 0.72, 0.30), (0.17, 0.38, 0.12), f, z=0.3 + rng.uniform(0.0, 0.3))
+                cv.ball(c, r, (0.47, 0.60, 0.28), (0.18, 0.30, 0.11), f, z=0.3 + rng.uniform(0.0, 0.3))
             v += 0.03 * rng.uniform(0.9, 1.1)
             k += 1
         cv.ball((axis_x(top), top), 0.02, (0.52, 0.84, 0.34), (0.20, 0.44, 0.14), 1.0, z=0.6)
@@ -502,6 +502,64 @@ def generate_sargassum_texture():
     cv.h = np.where(pits, cv.h - 0.05, cv.h)
     cv.fill((0.90, 1.0), (0.44, 0.33, 0.13))
     cv.save("sargassum", [(u0, 0.0, u1, 1.0) for (u0, u1) in SARGASSUM_CELLS], rough=0.48, nrm=3.0, seed=1747)
+
+
+PADINA_ORIGINS = ((0.25, 0.04), (0.75, 0.04))   # the root of each fan in the atlas
+PADINA_R = 0.46                                 # the fans' radius in uv
+PADINA_HALF = 0.5                               # half the angle they open on the texture (rad)
+
+
+def generate_padina_texture():
+    """Two Padina fans: chalky tan with brown hair lines at even distances from
+    the root, whiter zones between them, fine radial streaks, an orange-brown
+    rolled margin, a rim split here and there."""
+    R = 512
+    yy, xx = np.mgrid[0:R, 0:R]
+    gx, gy = xx / float(R - 1), 1.0 - yy / float(R - 1)
+    n1, n2 = tile_fbm(R, 5, 4, seed=1811), tile_fbm(R, 26, 3, seed=1813)
+    rgb = np.ones((R, R, 3)) * np.array([0.60, 0.50, 0.33])
+    alpha, hgt, along = np.zeros((R, R)), np.zeros((R, R)), np.zeros((R, R))
+    for k, (ox, oy) in enumerate(PADINA_ORIGINS):
+        dx, dy = gx - ox, gy - oy
+        r = np.sqrt(dx * dx + dy * dy) / PADINA_R
+        th = np.arctan2(dx, dy) / PADINA_HALF                   # -1 .. 1 across the fan
+        mine = np.abs(dx) < 0.25
+        rim = 0.955 + 0.030 * np.sin(th * 7.0 + k * 1.7) + 0.022 * np.sin(th * 17.0 + k)
+        for c, w, deep in ((-0.52, 0.035, 0.30), (0.10, 0.028, 0.22), (0.61, 0.03, 0.34)) if k == 0 else ((-0.2, 0.03, 0.34), (0.45, 0.03, 0.24)):
+            rim = rim - deep * np.clip(1.0 - np.abs(th - c) / w, 0.0, 1.0) ** 0.7
+        a = mine * np.clip((rim - r) * PADINA_R * R, 0.0, 1.0) * np.clip((1.0 - np.abs(th)) * 26.0 * np.maximum(r, 0.15), 0.0, 1.0)
+        wob = r + 0.018 * (n1 - 0.5) + 0.006 * np.sin(th * 9.0)
+        band = np.abs(((wob * 9.0) % 1.0) - 0.5) * 2.0          # 0 on a hair line
+        line = np.exp(-(band / 0.20) ** 2) * np.clip((r - 0.12) / 0.2, 0.0, 1.0)
+        chalk = (np.sin(wob * 9.0 * math.pi) ** 2) * np.clip((r - 0.2) / 0.3, 0.0, 1.0)
+        streak = 0.5 + 0.5 * np.sin(th * 62.0 + 5.0 * n1)
+        edge = np.clip(1.0 - (rim - r) / 0.05, 0.0, 1.0)
+        c0 = np.array([0.44, 0.33, 0.17]) + (np.array([0.84, 0.77, 0.60]) - np.array([0.44, 0.33, 0.17])) * (0.62 * chalk[..., None])
+        c0 = c0 * (0.90 + 0.10 * streak[..., None]) * (0.86 + 0.28 * n2[..., None])
+        c0 = c0 + (np.array([0.24, 0.15, 0.06]) - c0) * (0.8 * line[..., None])
+        c0 = c0 + (np.array([0.62, 0.40, 0.16]) - c0) * (0.8 * edge[..., None])
+        c0 = c0 * np.clip(0.5 + r[..., None] * 1.4, 0.0, 1.0)   # dark towards the root
+        on = a > 0.02
+        rgb = np.where(on[..., None], c0, rgb)
+        alpha = np.maximum(alpha, a)
+        hgt = np.where(on, 0.45 + 0.25 * chalk - 0.3 * line + 0.12 * streak + 0.3 * edge, hgt)
+        along = np.where(on, np.clip(r, 0.0, 1.0), along)
+    ao = np.where(alpha > 0.02, 0.35 + 0.65 * along ** 0.6, 1.0)
+    save_png(os.path.join(TEX_OUT, "padina_albedo.png"), np.concatenate([np.clip(rgb, 0.0, 1.0), alpha[..., None]], axis=-1))
+    save_png(os.path.join(TEX_OUT, "padina_normal.png"), height_to_normal(hgt, 2.4))
+    save_png(os.path.join(TEX_OUT, "padina_rough_ao.png"), np.stack([np.full((R, R), 0.72), ao, np.zeros((R, R))], axis=-1))
+    print("  baked PBR set: padina (RGBA)")
+
+
+def generate_codium_texture():
+    """Codium: dark green velvet, packed with tiny round utricles."""
+    R = 256
+    n1, n2 = tile_fbm(R, 4, 3, seed=1821), tile_fbm(R, 40, 2, seed=1823)
+    f1, _e = tile_worley(R, 34, seed=1827)
+    dot = np.clip(1.0 - f1 * 1.15, 0.0, 1.0)
+    alb = (np.array([0.235, 0.285, 0.15])[None, None, :] * (1.0 - dot[..., None]) + np.array([0.33, 0.39, 0.21])[None, None, :] * dot[..., None])
+    alb = alb * (0.80 + 0.36 * n1[..., None]) * (0.88 + 0.24 * n2[..., None])
+    save_pbr_set("codium", alb, 0.6 * dot + 0.3 * n2, 0.82 + 0.10 * (1.0 - dot), 0.84 + 0.16 * dot, nrm_strength=1.3)
 
 
 EISENIA_BLADE_U = 0.86          # the blades span u 0 .. 0.86, margin to margin, base at v 0
@@ -597,27 +655,6 @@ def generate_textures():
     ], axis=-1)
     rough_gorg = 0.68 + 0.24 * (1.0 - polyp_dots)
     save_pbr_set("gorgonian", alb_gorg, h_gorg, rough_gorg, ao_gorg, nrm_strength=7.0)
-
-    # 3. KELP_FROND (corrugated Macrocystis/Eisenia blade with midrib & diagonal wrinkles)
-    # UV.x = along blade (0 stem .. 1 tip), UV.y = across blade (0 edge .. 0.5 midrib .. 1 edge)
-    nk = tile_fbm(R, 8, 4, seed=503)
-    nk2 = tile_fbm(R, 20, 3, seed=509)
-    mid_dist = np.abs(v - 0.5) * 2.0                          # 0 at midrib, 1 at edge
-    midrib = np.exp(-mid_dist * mid_dist * 42.0)
-    # diagonal corrugations fanning out from midrib
-    corr = np.sin(((u * 18.0 - mid_dist * 3.5) + nk * 1.4) * math.tau) * 0.5 + 0.5
-    fine_wrink = np.sin((u * 48.0 + mid_dist * 10.0 + nk2 * 2.0) * math.tau) * 0.5 + 0.5
-    h_kelp = midrib * 0.45 + corr * (1.0 - midrib * 0.6) * 0.35 + fine_wrink * 0.12 + nk * 0.12
-    ao_kelp = np.clip(0.62 + 0.25 * corr + 0.15 * midrib, 0.35, 1.0)
-    # natural olive-amber variation, brighter golden translucent edges
-    c_mid = np.array([0.52, 0.46, 0.24])
-    c_blade = np.array([0.76, 0.68, 0.36])
-    c_edge = np.array([0.95, 0.86, 0.46])
-    alb_kelp = c_mid[None, None, :] * midrib[..., None] + c_blade[None, None, :] * (1.0 - midrib[..., None])
-    alb_kelp = alb_kelp * (1.0 - mid_dist[..., None] * 0.45) + c_edge[None, None, :] * (mid_dist[..., None] * 0.45)
-    alb_kelp *= (0.85 + 0.24 * corr[..., None]) * (0.90 + 0.16 * nk2[..., None])
-    rough_kelp = 0.32 + 0.22 * (1.0 - corr) + 0.10 * midrib   # wet glossy kelp tissue
-    save_pbr_set("kelp", alb_kelp, h_kelp, rough_kelp, ao_kelp, nrm_strength=5.5)
 
     # 4. ANEMONE (fleshy striated radial skin with subtle rings & glossy tentacles)
     na = tile_fbm(R, 8, 3, seed=607)
@@ -1365,16 +1402,17 @@ def build_sponge_cluster(variant):
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"sponge_{variant}")
     # 1,500 triangles at most: the holdfast and every tube kept to few rings
     # and sides (the sponge texture's normal map carries the fine relief)
-    # gnarled crimson-tinted encrusting holdfast pad uniting all tubes
+    # the encrusting foot that joins the tubes: it thins out over the surface in
+    # soft lobes and runs on well under it, so no slope shows its underside
     n_hb = 16
     hb_rings = []
-    for k, (rr, zz, sh) in enumerate([(0.52, -0.10, 0.28), (0.48, 0.04, 0.44), (0.36, 0.12, 0.54), (0.08, 0.14, 0.56)]):
+    for k, (rr, zz, sh) in enumerate([(0.50, -0.26, 0.40), (0.47, -0.02, 0.50), (0.38, 0.055, 0.60), (0.24, 0.10, 0.66), (0.05, 0.12, 0.66)]):
         ring = []
         for s in range(n_hb):
             a = math.tau * s / n_hb
-            lump = 1.0 + 0.18 * math.sin(a * 5.0 + variant * 2.1) + 0.09 * math.cos(a * 9.0)
-            pos = Vector((math.cos(a) * rr * lump, math.sin(a) * rr * lump, zz + 0.025 * math.sin(a * 7.0)))
-            ring.append((pos, (s / float(n_hb) * 2.0, k * 0.25), (0.0, 0.04 * k), (sh * 1.05, sh * 0.62, sh * 0.56, 0.0)))
+            lump = 1.0 + (0.10 * math.sin(a * 3.0 + variant * 2.1) + 0.05 * math.cos(a * 5.0 + 1.0)) * (1.0 if k < 3 else 0.4)
+            pos = Vector((math.cos(a) * rr * lump, math.sin(a) * rr * lump, zz + (0.012 * math.sin(a * 4.0) if k else 0.0)))
+            ring.append((pos, (s / float(n_hb) * 2.0, k * 0.25), (0.0, 0.04 * k), (sh, sh * 0.94, sh * 0.88, 0.0)))
         hb_rings.append(ring)
     add_quad_ring_strip(bm, uv1, uv2, col, hb_rings, wrap=True)
 
@@ -1513,118 +1551,164 @@ def build_sea_fan(variant):
 
 
 # ------------------------------------------------------------------------------
-# 3. DENSE SEAGRASS / SARGASSUM TURF CLUMP (Subnautica reef carpet!)
+# 3. PADINA AND CODIUM: two algae of the rocky bottoms of western Isabela
 # ------------------------------------------------------------------------------
-def add_organic_blade(bm, uv1, uv2, col, base, dir_xy, length, width, arch_start, arch_end, base_col, tip_col, ph, segs=6):
-    """Curved ruffled marine frond with raised midrib and natural tip taper."""
-    dir_xy = Vector((dir_xy.x, dir_xy.y, 0.0)).normalized()
-    side = Vector((-dir_xy.y, dir_xy.x, 0.0))
-    rings = []
-    p = base.copy()
-    for k in range(segs + 1):
-        t = k / float(segs)
-        ang = arch_start * (1.0 - t) + arch_end * t
-        d = dir_xy * math.cos(ang) + Vector((0, 0, math.sin(ang)))
-        if k > 0:
-            p = p + d * (length / segs)
-        nrm = side.cross(d).normalized()
-        w = width * (math.sin(math.pi * min(t * 1.04 + 0.04, 1.0)) ** 0.55 + 0.05) * (1.0 - 0.35 * t * t)
-        ruf = math.sin(t * 18.0 + ph) * width * 0.22 * t
-        c = tuple(base_col[i] * (1.0 - t) + tip_col[i] * t for i in range(4))
-        mid_off = nrm * (width * 0.09)
-        rings.append([
-            (p - side * w + nrm * ruf, (t, 0.0), (t, t), c),
-            (p + mid_off,              (t, 0.5), (t * 0.85, t), c),
-            (p + side * w - nrm * ruf, (t, 1.0), (t, t), c),
-        ])
-    add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=False)
-
-
-def build_sea_grass(variant):
+def build_padina(variant):
+    """Padina, the peacock's tail: rosettes of chalky, brown-banded fans half
+    rolled into funnels, each on an alpha-cut card whose texture carries the
+    split, curled rim. Variant 0 is one full rosette, 1 a mat of three."""
     rng = np.random.default_rng(6000 + variant * 61)
-    ob, me, bm, uv1, uv2, col = make_mesh_object(f"sea_grass_{variant}")
-    n_blades = 44 if variant == 0 else 52
-    for i in range(n_blades):
-        a = rng.uniform(0, math.tau)
-        r = math.sqrt(rng.uniform(0.0, 1.0)) * (0.88 if variant == 0 else 1.05)
-        base = Vector((math.cos(a) * r, math.sin(a) * r, -0.06))
-        out_dir = Vector((math.cos(a + rng.uniform(-0.55, 0.55)), math.sin(a + rng.uniform(-0.55, 0.55)), 0.0))
-        L = rng.uniform(0.60, 1.25) * (1.08 - 0.32 * (r / 1.08))
-        W = rng.uniform(0.075, 0.145)
-        # rich olive root -> sunlit golden-amber / emerald tips (matches Subnautica carpet!)
-        hue_mix = rng.uniform(0.0, 1.0)
-        b_col = (0.52 + 0.10 * hue_mix, 0.54 + 0.08 * hue_mix, 0.24, 0.0)
-        t_col = (0.96 + 0.04 * hue_mix, 0.90 - 0.06 * hue_mix, 0.38 + 0.10 * (1.0 - hue_mix), 0.0)
-        add_organic_blade(
-            bm, uv1, uv2, col, base, out_dir, L, W,
-            rng.uniform(0.95, 1.38), rng.uniform(0.05, 0.48),
-            b_col, t_col, rng.uniform(0, 10.0), segs=5
-        )
-    finish_and_export(ob, me, bm, f"sea_grass_{variant}.glb")
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"padina_{variant}")
+    heads = [(0.0, 0.0, 1.0, 17)] if variant == 0 else [(-0.17, -0.06, 0.95, 9), (0.17, -0.10, 0.85, 8), (0.03, 0.19, 0.9, 8)]
+    n_a, z_up = 5, Vector((0.0, 0.0, 1.0))
+    for hx, hy, hs, n in heads:
+        turn = rng.uniform(0.0, math.tau)
+        for i in range(n):
+            # from upright fans in the heart to wide low ones round the edge
+            f = i / (n - 1.0)
+            az = turn + i * 2.39996
+            out = Vector((math.cos(az), math.sin(az), 0.0))
+            lean = 0.12 + 0.95 * f + rng.uniform(-0.12, 0.12)
+            up = (z_up * math.cos(lean) + out * math.sin(lean)).normalized()
+            spin = rng.uniform(-0.6, 0.6)
+            side0 = z_up.cross(out)
+            side = (side0 * math.cos(spin) + up.cross(side0) * math.sin(spin)).normalized()
+            face = side.cross(up).normalized()                  # the hollow of the funnel
+            if face.dot(z_up - out * 0.3) < 0.0:
+                face = -face
+            root = Vector((hx, hy, -0.02)) + out * (0.015 + 0.075 * math.sqrt(f)) * hs
+            R = (0.125 + 0.055 * math.sin(math.pi * min(1.0, f * 0.8 + 0.2))) * hs * rng.uniform(0.85, 1.15)
+            half = rng.uniform(0.95, 1.15)                      # half the angle the fan opens
+            curl, roll = rng.uniform(0.30, 0.55), rng.uniform(0.10, 0.22)
+            ox, oy = PADINA_ORIGINS[int(rng.integers(2))]
+            b = rng.uniform(0.88, 1.06)
+            rows = []
+            for r in (0.06, 0.55, 1.0):
+                row = []
+                for j in range(n_a):
+                    x = 2.0 * j / (n_a - 1.0) - 1.0
+                    th = x * half
+                    p = root + (side * math.sin(th) + up * math.cos(th)) * (r * R)
+                    p += face * (R * (curl * r * x * x - roll * r ** 3))
+                    sh = (0.45 + 0.55 * r) * b
+                    row.append((p, (ox + r * math.sin(x * PADINA_HALF) * PADINA_R, oy + r * math.cos(x * PADINA_HALF) * PADINA_R),
+                                (0.7 * r * r, r), (sh, sh * 0.98, sh * 0.95, 0.0)))
+                rows.append(row)
+            add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
+    finish_and_export(ob, me, bm, f"padina_{variant}.glb", normals=_dome_normals(0.32))
+
+
+CODIUM_V = 13.0      # texture repeats per metre of finger (once round it)
+
+
+def build_codium(variant):
+    """Codium isabelae (described from Tagus Cove): a bush of dark green velvety
+    fingers, round in section, forking in two again and again from a small
+    spongy holdfast, all about as thick as each other, tips paler."""
+    rng = np.random.default_rng(6500 + variant * 53)
+    ob, me, bm, uv1, uv2, col = make_mesh_object(f"codium_{variant}")
+    n_axes = 4 if variant == 0 else 5
+    top = 0.34 if variant == 0 else 0.28
+    z_up = Vector((0.0, 0.0, 1.0))
+
+    def grow(p, d, level, r):
+        seg = top / 3.0 * rng.uniform(0.85, 1.15) * (1.0 if level < 2 else 0.85)
+        out = Vector((p.x, p.y, 0.0)) * 1.4
+        d1 = (d + z_up * 0.35 + out).normalized()
+        last = level == 2
+        pts = _path(p, d, d1, seg, 1 if level else 2)
+        g = [min(1.0, max(0.0, q.z / top)) for q in pts]
+        cols = []
+        for t in g:
+            sh = 0.42 + 0.58 * t
+            cols.append((sh * (0.82 + 0.22 * t), sh, sh * 0.86, 0.0))
+        radii = [r * (1.0 - 0.06 * k) for k in range(len(pts))]
+        sides, end = 6, len(pts) - 1
+        rings = []
+        for i, q in enumerate(pts):
+            tan = (pts[min(i + 1, end)] - pts[max(i - 1, 0)]).normalized()
+            a, b = _frame(tan)
+            rings.append([(q + (a * math.cos(math.tau * s / sides) + b * math.sin(math.tau * s / sides)) * radii[i],
+                           (s / float(sides), q.z * CODIUM_V), (0.55 * g[i] ** 1.5, g[i]), cols[i]) for s in range(sides)])
+        if last:
+            tan = (pts[-1] - pts[-2]).normalized()
+            for k, (lift, w) in enumerate(((0.55, 0.86), (0.92, 0.5), (1.04, 0.004))):   # a round tip, closed
+                a, b = _frame(tan)
+                rings.append([(pts[-1] + tan * (radii[-1] * lift) + (a * math.cos(math.tau * s / sides) + b * math.sin(math.tau * s / sides)) * radii[-1] * w,
+                               (s / float(sides), pts[-1].z * CODIUM_V + 0.08 * (k + 1)), (0.55, 1.0), cols[-1]) for s in range(sides)])
+        add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
+        if last:
+            return
+        yaw = rng.uniform(0.0, math.tau)
+        a, b = _frame(d1)
+        fork = a * math.cos(yaw) + b * math.sin(yaw)
+        for sgn in (1.0, -1.0):
+            grow(pts[-1] - d1 * (r * 0.4), (d1 + fork * (sgn * rng.uniform(0.38, 0.6))).normalized(), level + 1, r * 0.95)
+
+    for i in range(n_axes):
+        az = i * math.tau / n_axes + rng.uniform(-0.35, 0.35)
+        out = Vector((math.cos(az), math.sin(az), 0.0))
+        grow(out * 0.02 - z_up * 0.035, (z_up + out * rng.uniform(0.45, 0.95)).normalized(), 0, rng.uniform(0.0115, 0.014))
+    finish_and_export(ob, me, bm, f"codium_{variant}.glb")
 
 
 # ------------------------------------------------------------------------------
-# 4. REEF ANEMONE (fleshy fluted column, softly glowing oral disc and tentacle crown)
+# 4. REEF ANEMONE (three crowns of slender tentacles over a low column)
 # ------------------------------------------------------------------------------
 def build_anemone(variant):
+    """A sea anemone flat on its rock: the pedal disc spreads flush with the
+    surface and runs on under it, the short column hides under an outer crown
+    of tentacles that droop to the rock, two more crowns stand over the oral
+    disc. Vertex alpha carries the soft glow of the disc and the tips."""
     rng = np.random.default_rng(8000 + variant * 47)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"anemone_{variant}")
-    # 1,500 triangles at most: four-sided tentacles (thin, smooth-shaded)
-    # fluted fleshy basal column opening into a warm glowing oral disc
-    n_seg = 20
     ph = rng.uniform(0, 10.0)
-    prof = [
-        (0.36, -0.06, 0.34, 0.0),    # buried holdfast
-        (0.32,  0.08, 0.48, 0.0),
-        (0.28,  0.22, 0.62, 0.0),    # waist
-        (0.36,  0.34, 0.78, 0.0),    # flared lip
-        (0.30,  0.37, 0.88, 0.15),   # oral rim
-        (0.18,  0.30, 0.96, 0.65),   # glowing inner cup
-        (0.03,  0.27, 1.00, 1.00),   # luminous oral heart (Subnautica 2 rosette look!)
+    n_seg = 14
+    prof = [                         # radius, height, shade, glow
+        (0.250, -0.110, 0.30, 0.0),  # under the surface, whatever its slope
+        (0.235,  0.004, 0.40, 0.0),
+        (0.165,  0.040, 0.46, 0.0),
+        (0.170,  0.105, 0.60, 0.0),
+        (0.205,  0.138, 0.80, 0.0),  # the rim the tentacles stand on
+        (0.110,  0.128, 0.90, 0.18),
+        (0.022,  0.112, 0.98, 0.65),
     ]
     rings = []
     for k, (pr, pz, shade, em) in enumerate(prof):
         ring = []
         for s in range(n_seg):
             a = math.tau * s / n_seg
-            flute = 1.0 + 0.10 * math.sin(a * 7.0 + ph) * (1.0 - em)
-            pos = Vector((math.cos(a) * pr * flute, math.sin(a) * pr * flute, pz))
-            c = (shade, shade * (0.94 + 0.06 * em), shade * (0.90 - 0.10 * em), em)
-            ring.append((pos, (k / float(len(prof) - 1), s / float(n_seg) * 2.0), (0.08 * (k / 6.0), k / 6.0), c))
+            wob = 1.0 + (0.07 * math.sin(a * 3.0 + ph) + 0.04 * math.sin(a * 5.0 - ph)) * (1.0 if k < 2 else 0.35)
+            stripe = 1.0 - 0.14 * (s % 2) * (1.0 if k > 3 else 0.4)
+            sh = shade * stripe
+            ring.append((Vector((math.cos(a) * pr * wob, math.sin(a) * pr * wob, pz)), (k / 6.0, s / float(n_seg) * 2.0),
+                         (0.02 * k, k / 6.0), (sh, sh * 0.95, sh * 0.92, em)))
         rings.append(ring)
     add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
-
-    # double crown of 26 gracefully curving conical tentacles
-    for row, (n_t, r_ring, z_ring, l_rng, tilt_rng) in enumerate([
-        (16, 0.31, 0.35, (0.34, 0.52), (0.55, 0.95)),
-        (12, 0.22, 0.35, (0.26, 0.42), (0.22, 0.52)),
-    ]):
+    # (count, ring radius, ring height, lengths, elevation at the root and at the tip)
+    crowns = [(20, 0.200, 0.122, (0.25, 0.32), 0.35, -1.05), (16, 0.165, 0.140, (0.22, 0.29), 0.85, 0.02), (10, 0.105, 0.136, (0.16, 0.22), 1.25, 0.75)]
+    for row, (n_t, r_ring, z_ring, l_rng, e0, e1) in enumerate(crowns):
         for i in range(n_t):
-            a = (i / float(n_t)) * math.tau + row * 0.25 + rng.uniform(-0.12, 0.12)
-            L = rng.uniform(*l_rng)
-            tilt = rng.uniform(*tilt_rng)
+            a = (i + 0.5 * (row % 2)) / float(n_t) * math.tau + rng.uniform(-0.1, 0.1)
             out = Vector((math.cos(a), math.sin(a), 0.0))
-            p0 = out * r_ring + Vector((0, 0, z_ring))
-            pts = []
-            rads = []
-            cols = []
-            uv2s = []
-            for k in range(6):
-                t = k / 5.0
-                # gracefully arches outward and curls slightly up at tip
-                ang = tilt + 0.35 * math.sin(t * math.pi * 0.85)
-                d = out * math.sin(ang) + Vector((0, 0, math.cos(ang)))
-                if k == 0:
-                    pts.append(p0)
-                else:
-                    pts.append(pts[-1] + d * (L / 5.0))
-                rads.append(0.036 * ((1.0 - t) ** 0.72) + 0.008)
-                tip_glow = max(0.0, (t - 0.65) / 0.35) * 0.85
-                sh = 0.68 + 0.32 * t
-                cols.append((sh, sh * 0.96, sh * 0.95, tip_glow))
-                uv2s.append((0.15 + 0.85 * (t ** 1.3), t))
-            add_tube_chain(bm, uv1, uv2, col, pts, rads, 4, cols, uv2s, u_scale=2.0, cap_tip=True)
-
+            side = Vector((-out.y, out.x, 0.0))
+            L = rng.uniform(*l_rng) * (1.0 if variant == 0 else 1.08)
+            wave, jig = rng.uniform(-0.35, 0.35), rng.uniform(-0.18, 0.18)
+            segs = 4
+            pts, rads, cols, uv2s = [out * r_ring + Vector((0, 0, z_ring))], [], [], []
+            for k in range(segs + 1):
+                t = k / float(segs)
+                if k:
+                    tm = (k - 0.5) / segs
+                    el = e0 + (e1 - e0) * tm ** 0.8 + jig
+                    d = out * math.cos(el) + Vector((0, 0, math.sin(el))) + side * (wave * math.sin(tm * math.pi * 1.4))
+                    pts.append(pts[-1] + d.normalized() * (L / segs))
+                    pts[-1].z = max(pts[-1].z, 0.012)
+                rads.append(0.0185 * (1.0 - t) ** 0.7 + 0.001)
+                sh = 0.62 + 0.38 * t
+                cols.append((sh, sh * 0.97, sh * 0.96, 0.42 if k == segs else 0.0))
+                uv2s.append((0.05 + 0.75 * t ** 1.3, t))
+            add_tube_chain(bm, uv1, uv2, col, pts, rads, 3, cols, uv2s, u_scale=2.0)
     finish_and_export(ob, me, bm, f"anemone_{variant}.glb")
 
 
@@ -2282,62 +2366,59 @@ def build_rock_algae_turf(variant):
 
 
 def build_caulerpa(variant):
-    """Caulerpa: pale stolons creeping over the rock and upright fronds along
-    them, feathers (C. sertularioides, variant 0) or bunches of green grapes
-    (C. racemosa, variant 1, two crossed cards each)."""
+    """Caulerpa: a closed carpet of upright fronds over the pale stolons that
+    creep along the ground, feathers (C. sertularioides, variant 0) or bunches
+    of green grapes (C. racemosa, variant 1). The fronds stand close enough to
+    hide the ground in the heart of the patch and thin out along the runners,
+    which show round its edge."""
     rng = np.random.default_rng(14000 + variant * 73)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"caulerpa_{variant}")
-    R = 0.6
+    R = 0.52
     grapes = variant == 1
 
     def ground(x, y):
-        return 0.012 - 0.06 * (math.hypot(x, y) / R) ** 2
+        return 0.006 - 0.05 * (math.hypot(x, y) / R) ** 2
 
-    def runner(p0, ang, length, turn, segs, draw=True):
-        pts = [Vector((p0.x, p0.y, ground(p0.x, p0.y)))]
-        for _k in range(segs):
-            ang += turn / segs
-            q = pts[-1] + Vector((math.cos(ang), math.sin(ang), 0.0)) * (length / segs)
-            pts.append(Vector((q.x, q.y, ground(q.x, q.y))))
-        m = len(pts)
-        if draw:
-            add_stem(bm, uv1, uv2, col, pts, [0.0085] * m, 3, [(0.62, 0.62, 0.58, 0.0)] * m, [0.0] * m, [0.0] * m, CAULERPA_STOLON)
-        return pts
+    def frond(x, y, h, lean, pair=False):
+        p = Vector((x, y, ground(x, y) - 0.012))
+        up = (Vector((0.0, 0.0, 1.0)) + lean).normalized()
+        b = rng.uniform(0.80, 1.06)
+        cols = ((0.34 * b, 0.36 * b, 0.33 * b, 0.0), (b, b, b * 0.98, 0.0))
+        yaw = rng.uniform(0.0, math.pi)
+        sd = Vector((math.cos(yaw), math.sin(yaw), 0.0))
+        k = 2 if grapes else 0
+        cu0, cu1 = (CAULERPA_COLS[k][0], CAULERPA_COLS[k + 1][1]) if pair else CAULERPA_COLS[k + int(rng.integers(2))]
+        tip_d = (up + lean * 1.3 + sd.cross(up) * rng.uniform(-0.3, 0.3)).normalized()
+        add_card(bm, uv1, uv2, col, _path(p, up, tip_d, h, 1 if grapes else 2), sd,
+                 h * (0.62 if grapes else 0.56) * (cu1 - cu0 - 0.008) / 0.973, (cu0 + 0.004, 0.012, cu1 - 0.004, 0.985), cols)
 
+    # the carpet: fronds packed over a lobed patch, tallest in its heart
+    ph = rng.uniform(0.0, math.tau)
+    n = 140 if grapes else 90
+    for i in range(n):
+        a = i * 2.39996 + rng.uniform(-0.25, 0.25)
+        r = 0.66 * R * math.sqrt((i + 0.5) / n) * (1.0 + 0.22 * math.sin(3.0 * a + ph) + 0.10 * math.sin(5.0 * a - ph))
+        out = Vector((math.cos(a), math.sin(a), 0.0))
+        lean = out * (0.45 * (r / R)) + Vector((rng.uniform(-0.22, 0.22), rng.uniform(-0.22, 0.22), 0.0))
+        h = (rng.uniform(0.11, 0.19) if grapes else rng.uniform(0.17, 0.28)) * (1.0 - 0.35 * r / R)
+        frond(out.x * r, out.y * r, h, lean, True)
+    # the runners leave the patch, a few small fronds along each
     for si in range(4):
         a = si * math.tau / 4 + rng.uniform(-0.35, 0.35)
         turn = rng.uniform(-0.9, 0.9)
-        main = runner(Vector((math.cos(a) * 0.05, math.sin(a) * 0.05, 0.0)), a, rng.uniform(0.38, 0.55), turn, 6)
-        branch = runner(main[3], a + (0.9 if turn < 0.0 else -0.9) + rng.uniform(-0.2, 0.2), rng.uniform(0.18, 0.26), -turn * 0.5, 3, False)
-        for pts in (main, branch):
-            total = sum((pts[i + 1] - pts[i]).length for i in range(len(pts) - 1))
-            s = 0.03
-            while s < total - 0.015:
-                p, _tan = _along(pts, s / total)
-                r = math.hypot(p.x, p.y)
-                la = rng.uniform(0.0, math.tau)
-                lean = Vector((math.cos(la), math.sin(la), 0.0)) * rng.uniform(0.1, 0.5)
-                if r > 1e-3:
-                    lean += Vector((p.x, p.y, 0.0)).normalized() * 0.2
-                up = (Vector((0.0, 0.0, 1.0)) + lean).normalized()
-                b = rng.uniform(0.82, 1.05)
-                cols = ((0.5 * b, 0.52 * b, 0.48 * b, 0.0), (b, b, b, 0.0))
-                yaw = rng.uniform(0.0, math.pi)
-                if grapes:
-                    h = rng.uniform(0.12, 0.22) * (1.0 - 0.3 * r / R)
-                    cu0, cu1 = CAULERPA_COLS[2 + int(rng.integers(2))]
-                    for j in range(2):
-                        sd = Vector((math.cos(yaw + j * math.pi * 0.5), math.sin(yaw + j * math.pi * 0.5), 0.0))
-                        add_card(bm, uv1, uv2, col, _path(p, up, up, h, 1), sd, h * 0.5 * (cu1 - cu0 - 0.008) / 0.973,
-                                 (cu0 + 0.004, 0.012, cu1 - 0.004, 0.985), cols)
-                else:
-                    h = rng.uniform(0.17, 0.30) * (1.0 - 0.3 * r / R)
-                    cu0, cu1 = CAULERPA_COLS[int(rng.integers(2))]
-                    sd = Vector((math.cos(yaw), math.sin(yaw), 0.0))
-                    tip_d = (up + lean * 1.2 + sd.cross(up) * rng.uniform(-0.25, 0.25)).normalized()
-                    add_card(bm, uv1, uv2, col, _path(p, up, tip_d, h, 2), sd, h * 0.5 * (cu1 - cu0 - 0.008) / 0.973,
-                             (cu0 + 0.004, 0.012, cu1 - 0.004, 0.985), cols)
-                s += (0.042 if grapes else 0.045) * rng.uniform(0.85, 1.15)
+        pts = [Vector((math.cos(a) * 0.45 * R, math.sin(a) * 0.45 * R, 0.0))]
+        for _k in range(3):
+            a += turn / 3.0
+            q = pts[-1] + Vector((math.cos(a), math.sin(a), 0.0)) * (R * 0.6 / 3.0)
+            pts.append(q)
+        for q in pts:
+            q.z = ground(q.x, q.y)
+        m = len(pts)
+        add_stem(bm, uv1, uv2, col, pts, [0.0075] * m, 3, [(0.62, 0.62, 0.58, 0.0)] * m, [0.0] * m, [0.0] * m, CAULERPA_STOLON)
+        for f in (0.45, 0.68, 0.9):
+            p, _tan = _along(pts, f)
+            frond(p.x, p.y, rng.uniform(0.07, 0.11) if grapes else rng.uniform(0.09, 0.15),
+                  Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3), 0.0)))
     finish_and_export(ob, me, bm, f"caulerpa_{variant}.glb", normals=_dome_normals(R * 1.2))
 
 
@@ -2783,85 +2864,61 @@ def build_damicornis(variant):
     finish_and_export(ob, me, bm, f"damicornis_{variant}.glb")
 
 
-def _pavona_lamina(bm, uv1, uv2, col, rng, anchor, azim, span, radius, tilt, curl, thick, shade):
-    """One plate of a laminar Pavona: a lobed fan rising from anchor towards
-    azim, tilt above the horizontal and curling up towards its rim, thick at
-    the base and thin at its pale growing edge. Closed cross-sections (top
-    surface out, underside back) from the base to the rounded rim."""
-    na = 13
+def _pavona_bracket(bm, uv1, uv2, col, rng, ax, az, half, deep, tilt, drop, shade):
+    """One tier of a laminar Pavona, built like a bracket fungus: a lobed shelf
+    `half` metres to each side and `deep` metres out of the face (the plane
+    y = 0), level on top, whose underside slopes back to the face `drop` metres
+    lower. Both ends of the fan turn into the rock, so wherever it is seen from
+    there is coral right up to the rock and never a stalk or a cut edge."""
+    na, a_max = 15, 1.86
     ph = rng.uniform(0.0, math.tau)
-    v_top = span * radius
-    z_up = Vector((0.0, 0.0, 1.0))
+    v_len = 2.0 * a_max * (half + deep) * 0.5
 
-    def mid(r, a):
-        x = 2.0 * a / span                            # -1 .. 1 across the fan
-        out = radius * (1.0 + 0.10 * math.sin(3.0 * x * math.pi * 0.5 + ph) + 0.05 * math.sin(5.0 * x * math.pi * 0.5 - ph))
-        out *= 1.0 - 0.35 * abs(x) ** 3
-        rr = r * out
-        el = tilt + curl * r * r
-        h = Vector((math.cos(azim + a), math.sin(azim + a), 0.0))
-        p = anchor + h * (rr * math.cos(el)) + z_up * (rr * math.sin(el))
-        p.z += 0.07 * radius * r ** 1.5 * math.sin(4.0 * x * math.pi * 0.5 + ph * 1.3)
-        return p
+    def outline(a):
+        return 1.0 + 0.10 * math.sin(2.6 * a + ph) + 0.055 * math.sin(6.3 * a - ph * 1.7)
 
-    def normal(r, a):
-        e = 1e-3
-        dr = mid(r + e, a) - mid(r - e, a)
-        da = mid(r, a + e) - mid(r, a - e)
-        nn = dr.cross(da)
-        if nn.z < 0.0:
-            nn = -nn
-        return nn.normalized() if nn.length > 1e-9 else z_up
+    def ruffle(a, r):
+        return 0.045 * half * r * r * math.sin(5.0 * a + ph * 2.3) + 0.02 * half * r * math.sin(2.0 * a + ph)
 
-    rings = []
-    for r, th_k in [(0.06, 1.0), (0.32, 0.9), (0.62, 0.72), (0.88, 0.55), (0.99, 0.45), (1.012, 0.22)]:
-        th = thick * th_k
-        top_c = shade * (0.58 + 0.42 * min(r, 1.0)) * (1.0 + 0.25 * max(0.0, (min(r, 1.0) - 0.8) / 0.2))
-        bot_c = shade * (0.36 + 0.14 * min(r, 1.0))
-        ring = []
-        for j in range(na):
-            a = (j / (na - 1) - 0.5) * span
-            p = mid(r, a)
-            ring.append((p + normal(r, a) * th * 0.5, (min(r, 1.0), (j / (na - 1)) * v_top), (0.0, min(r, 1.0)),
-                         (min(1.0, top_c), min(1.0, top_c * 0.97), min(1.0, top_c * 0.92), 0.0)))
-        for j in reversed(range(na)):
-            a = (j / (na - 1) - 0.5) * span
-            p = mid(r, a)
-            ring.append((p - normal(r, a) * th * 0.5, (min(r, 1.0), v_top + (1.0 - j / (na - 1)) * v_top), (0.0, min(r, 1.0)),
-                         (bot_c, bot_c * 0.96, bot_c * 0.92, 0.0)))
-        ring.append((None, (min(r, 1.0), 2.0 * v_top), (0.0, min(r, 1.0)), ring[0][3]))
-        rings.append(ring)
-    add_ring_grid(bm, uv1, uv2, col, rings)
+    # (reach, height under the top surface, shade): over the top, round the rim, back underneath
+    prof = [(0.12, 0.0, 0.62), (0.52, 0.0, 0.78), (0.86, 0.0, 0.94), (0.985, 0.006, 1.12), (1.0, 0.017, 1.10),
+            (0.95, 0.030, 0.84), (0.58, 0.032 + 0.42 * drop, 0.70), (0.16, 0.032 + drop, 0.58)]
+    rows = []
+    v_across = 0.0
+    last = None
+    for r, down, sh in prof:
+        row = []
+        for k in range(na):
+            a = (2.0 * k / (na - 1.0) - 1.0) * a_max
+            o = outline(a) * r
+            y = -0.05 + deep * math.cos(a) * o
+            q = Vector((ax + half * math.sin(a) * o, y, az + tilt * max(0.0, y) + 0.18 * deep * r ** 3 + ruffle(a, r) - down))
+            row.append((q, a))
+        if last is not None:
+            v_across += (row[na // 2][0] - last[na // 2][0]).length
+        last = row
+        c = min(1.0, sh * shade)
+        rows.append([(q, (v_across, (a / a_max * 0.5 + 0.5) * v_len), (0.0, min(r, 1.0)), (c, c * 0.97, c * 0.92, 0.0)) for q, a in row])
+    add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
 
 
 def build_pavona_plate(variant):
     """Laminar Pavona (Pavona varians) as it grows on the steep rock faces of
-    the Galápagos: leafy plates jutting out level from the rock in
-    overlapping tiers, rooted in a low encrusting crust on the face. The face
-    is the plane y = 0 and the plates point out along +Y (the game turns that
-    out of the rock); thick at the root, thin and pale at the growing edge."""
+    the Galápagos: scalloped shelves in overlapping tiers, each fused to the
+    rock over its whole width. The face is the plane y = 0 and the shelves
+    point out along +Y (the game turns that out of the rock and leans the tiers
+    back with the slope of the face); pale at the growing edge."""
     rng = np.random.default_rng(16000 + variant * 41)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"pavona_plate_{variant}")
-    n_pl = 4 if variant == 0 else 5
-    dz = 0.13
-    top = 0.04 + dz * (n_pl - 1)
-    ph = rng.uniform(0.0, math.tau)
-
-    def crust(th, phi):
-        # a low half-ellipsoid on the face around the plates' roots, its pole out of the rock
-        wob = 1.0 + 0.1 * math.sin(3.0 * phi + ph)
-        pos = Vector((math.sin(th) * math.cos(phi) * 0.2 * wob, math.cos(th) * 0.07 - 0.035,
-                      top * 0.5 + 0.02 + math.sin(th) * math.sin(phi) * (top * 0.5 + 0.1) * wob))
-        sh = 0.45 + 0.2 * max(0.0, math.cos(th))
-        return pos, (0.0, 0.2), (sh, sh * 0.97, sh * 0.92, 0.0)
-
-    add_dome(bm, uv1, uv2, col, crust, 1.65, 5, 14, 0.08)
-    for i in range(n_pl):
-        anchor = Vector((rng.uniform(-0.12, 0.12), -0.02, 0.04 + dz * i + rng.uniform(-0.02, 0.02)))
-        radius = rng.uniform(0.4, 0.56) * (1.08 if i == 0 else 1.0) * (1.1 if variant == 1 else 1.0)
-        _pavona_lamina(bm, uv1, uv2, col, rng, anchor, math.pi * 0.5 + rng.uniform(-0.2, 0.2), rng.uniform(1.9, 2.2),
-                       radius, rng.uniform(0.0, 0.08), rng.uniform(0.12, 0.25), 0.045, 0.86 + 0.14 * i / (n_pl - 1))
-    finish_and_export(ob, me, bm, f"pavona_plate_{variant}.glb")
+    # (x, z, half width, depth): a broad stack with smaller shelves shingled at its sides
+    tiers = ([(0.02, 0.10, 0.27, 0.19), (-0.09, 0.21, 0.31, 0.24), (0.10, 0.32, 0.26, 0.21), (-0.03, 0.43, 0.19, 0.15),
+              (0.30, 0.20, 0.15, 0.11), (-0.31, 0.10, 0.14, 0.10)] if variant == 0 else
+             [(-0.05, 0.08, 0.22, 0.16), (0.12, 0.18, 0.33, 0.25), (-0.14, 0.27, 0.27, 0.22), (0.08, 0.38, 0.29, 0.20),
+              (-0.10, 0.48, 0.18, 0.13), (0.35, 0.31, 0.14, 0.10), (-0.33, 0.16, 0.15, 0.12)])
+    for i, (x, z, half, deep) in enumerate(tiers):
+        _pavona_bracket(bm, uv1, uv2, col, rng, x + rng.uniform(-0.02, 0.02), z + rng.uniform(-0.012, 0.012), half * rng.uniform(0.94, 1.06),
+                        deep * rng.uniform(0.94, 1.08), rng.uniform(0.02, 0.22), 0.55 * deep * rng.uniform(0.85, 1.1), rng.uniform(0.88, 1.0))
+    finish_and_export(ob, me, bm, f"pavona_plate_{variant}.glb", facing=(0.0, 0.0, 1.0))
 
 
 # ------------------------------------------------------------------------------
@@ -3232,7 +3289,9 @@ def _crust_sheet(bm, uv1, uv2, col, rng, R0, T, lobes, bumps, colour, rim_colour
     thins onto the rock, with low bumps, draped (_drape); its rings crowd
     towards the margin. Its colour turns to rim_colour there. Returns rim(phi)
     and height(x, y) of its top."""
-    lob = [(k, rng.uniform(0.3, 1.0) * lobes / k ** 0.6, rng.uniform(0.0, math.tau)) for k in (2, 3, 5, 8)]
+    # few broad lobes and many small ones: with the broad ones alone it reads as a polygon
+    lob = [(k, rng.uniform(0.5, 1.0) * lobes * w, rng.uniform(0.0, math.tau))
+           for k, w in ((2, 0.62), (3, 0.5), (5, 0.42), (7, 0.36), (11, 0.24), (14, 0.17))]
     seed = int(rng.integers(1, 1 << 20))
 
     def rim(phi):
@@ -3266,7 +3325,7 @@ def build_encrusting_sponge(variant):
     R0 = 0.2 if variant == 0 else 0.27
     T = 0.026 if variant == 0 else 0.032
     rim, height = _crust_sheet(bm, uv1, uv2, col, rng, R0, T, 0.16 if variant == 0 else 0.22, 0.8,
-                               (0.78, 0.74, 0.72, 0.0), (1.0, 0.95, 0.9, 0.0), 8, 36, 0.62)
+                               (0.78, 0.74, 0.72, 0.0), (1.0, 0.95, 0.9, 0.0), 5, 52, 0.62)
     n_os = 3 if variant == 0 else 5
     spots = []
     for _ in range(600):
@@ -3277,7 +3336,7 @@ def build_encrusting_sponge(variant):
         p = (rim(a) * f * math.cos(a), rim(a) * f * math.sin(a))
         if all(math.hypot(p[0] - q[0], p[1] - q[1]) > 0.075 for q in spots):
             spots.append(p)
-    n_s = 8
+    n_s = 6
     for px, py in spots:
         ro = rng.uniform(0.011, 0.016) * (1.0 if variant == 0 else 1.15)
         hc = rng.uniform(0.008, 0.016)
@@ -3310,7 +3369,7 @@ def build_coralline_crust(variant):
     R0 = 0.22 if variant == 0 else 0.26
     T = 0.012 if variant == 0 else 0.015
     rim, height = _crust_sheet(bm, uv1, uv2, col, rng, R0, T, 0.2, 0.6,
-                               (0.72, 0.66, 0.7, 0.0), (1.0, 0.97, 0.97, 0.0), 7, 34, 0.55)
+                               (0.72, 0.66, 0.7, 0.0), (1.0, 0.97, 0.97, 0.0), 5, 52, 0.55)
     n_k = 6 if variant == 0 else 16
     knobs = []
     for _ in range(2000):
@@ -3345,7 +3404,7 @@ BUILDERS = [
     ("porites", build_porites, 2), ("pavona_plate", build_pavona_plate, 2),
     ("pocillopora", build_pocillopora, 2), ("damicornis", build_damicornis, 2),
     ("tubastraea", build_tubastraea, 2), ("sea_fan", build_sea_fan, 2), ("black_coral", build_black_coral, 2),
-    ("sponge", build_sponge_cluster, 2), ("sea_grass", build_sea_grass, 2),
+    ("sponge", build_sponge_cluster, 2), ("padina", build_padina, 2), ("codium", build_codium, 2),
     ("eisenia", build_eisenia, 2), ("anemone", build_anemone, 2),
     ("spondylus", build_spondylus, 2),
     ("reef_mound", build_reef_mound, 2), ("urchin_cluster", build_urchin_cluster, 2), ("caulerpa", build_caulerpa, 2),
@@ -3355,7 +3414,7 @@ BUILDERS = [
     ("pearl_oyster", build_pearl_oyster, 1), ("ulva", build_ulva, 1),
     ("oyster_held", build_oyster_held, 1), ("oyster_meat", build_oyster_meat, 1), ("ulva_held", build_ulva_held, 1),
 ]
-# texture sets of their own (the shared coral, sponge and seagrass sets come
+# texture sets of their own (the shared coral, sponge and anemone sets come
 # from generate_textures)
 OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "pearl_oyster": generate_pearl_oyster_texture,
                 "ulva": generate_ulva_texture, "rock_algae_turf": generate_turf_texture,
@@ -3364,7 +3423,8 @@ OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "pearl_oyster": generat
                 "pocillopora": generate_pocillopora_texture, "pavona_plate": generate_pavona_plate_texture,
                 "sea_fan": generate_pacifigorgia_texture, "tubastraea": generate_tubastraea_texture,
                 "black_coral": generate_antipathes_texture, "pencil_urchin": generate_eucidaris_texture,
-                "barnacle": generate_barnacle_texture, "coralline_crust": generate_coralline_texture}
+                "barnacle": generate_barnacle_texture, "coralline_crust": generate_coralline_texture,
+                "padina": generate_padina_texture, "codium": generate_codium_texture}
 
 if __name__ == "__main__":
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
