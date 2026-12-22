@@ -27,6 +27,7 @@ uniform float sheen = 0.25;
 uniform float brightness = 1.38;
 uniform float caustic_strength = 1.85;
 uniform float water_ceiling = -0.35;       // fronds bend flat below this world Y
+uniform float burrow = 0.0;                // garden eels: metres they slip back into the sand when the diver comes near
 
 global uniform vec3 player_pos;
 global uniform vec3 water_current;
@@ -86,6 +87,11 @@ void vertex() {
 	}
 
 	VERTEX += inverse(mat3(MODEL_MATRIX)) * push;
+	if (burrow > 0.0) {
+		// each eel has its own idea of how near is too near
+		float away = length(origin_w - player_pos) - colony_var * 1.3;
+		VERTEX.y -= burrow * (1.0 - smoothstep(1.5, 3.6, away));
+	}
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }

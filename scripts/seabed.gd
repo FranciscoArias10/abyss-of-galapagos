@@ -285,6 +285,19 @@ static func layout(key: Vector2i) -> Array:
 	return out
 
 
+## No rock of the layouts within r of p, going by their footprints (for what
+## appears after its chunk was filled: the precise probes are gone by then).
+static func clear_of_rocks(p: Vector2, r: float) -> bool:
+	var key := Vector2i((p / Terrain.CHUNK).floor())
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			for e: Dictionary in layout(key + Vector2i(dx, dz)):
+				var o: Vector3 = (e["xf"] as Transform3D).origin
+				if Vector2(o.x, o.z).distance_to(p) < float(e["foot"]) + r:
+					return false
+	return true
+
+
 static func _crowded(list: Array, p: Vector2, r: float) -> bool:
 	# the landmarks reach across chunk borders: keep every chunk's rocks off them
 	for e: Dictionary in list + landmarks():

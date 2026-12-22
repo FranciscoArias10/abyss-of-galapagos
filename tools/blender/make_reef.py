@@ -2069,8 +2069,8 @@ def build_ulva(variant):
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"ulva_{variant}")
     for k in range(8):
         a = k * math.tau / 8 + rng.uniform(-0.25, 0.25)
-        _ulva_sheet(bm, uv1, uv2, col, a, rng.uniform(0.24, 0.38), rng.uniform(0.14, 0.22), rng.uniform(0.35, 0.85),
-                    rng.uniform(0.0, math.tau), 6, 6)
+        _ulva_sheet(bm, uv1, uv2, col, a, rng.uniform(0.22, 0.36), rng.uniform(0.13, 0.20), rng.uniform(0.35, 0.95),
+                    rng.uniform(0.0, math.tau), 8, 14, stalk=0.02)
     finish_and_export(ob, me, bm, f"ulva_{variant}.glb")
 
 

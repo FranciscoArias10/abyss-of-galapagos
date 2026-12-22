@@ -18,6 +18,7 @@ uniform float detail_strength = 0.5;
 uniform float brightness = 1.0;
 uniform vec4 skirt_color : source_color = vec4(0.40, 0.38, 0.31, 1.0);
 uniform float skirt_height = 0.16;     // how far up the rock the sand reaches (m)
+uniform float dust = 1.0;              // sand settled in the hollows of the lowest tops
 // the algal turf carpet: the seafloor moss maps (tools/blender/make_reef_rocks.py)
 // laid in world space, tinted to the olive-brown turf grazed short by urchins
 uniform sampler2D turf_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -128,7 +129,7 @@ void fragment() {
 	float ragged = vnoise(wp.xz * 1.9) * 0.6 + vnoise(wp.xz * 6.5 + 3.7) * 0.4;
 	float lies = smoothstep(0.35, 0.75, wn.y);
 	float skirt = (1.0 - smoothstep(0.0, skirt_height, above + (ragged - 0.62) * 0.42)) * mix(0.12, 1.0, lies);
-	skirt = max(skirt, smoothstep(0.80, 0.95, wn.y) * (1.0 - smoothstep(0.35, 1.1, above)) * smoothstep(0.55, 0.72, ragged + (0.75 - orm.r) * 0.5) * 0.85);
+	skirt = max(skirt, smoothstep(0.80, 0.95, wn.y) * (1.0 - smoothstep(0.35, 1.1, above)) * smoothstep(0.55, 0.72, ragged + (0.75 - orm.r) * 0.5) * 0.85 * dust);
 	skirt *= underwater;
 	alb *= mix(1.0, mix(0.55, 1.0, smoothstep(-0.05, 0.5, above)), underwater);
 	if (skirt > 0.01) {

@@ -47,6 +47,7 @@ uniform float body_length = 14.5;
 uniform float wave_len = 7.0;
 uniform float amp = 0.55;
 uniform float time_freq = 0.0;        // >0: animate from TIME (multimesh fish)
+uniform float roam = 0.0;             // 1: a resident fish (WorldDecor), see vertex()
 uniform float flap = 0.0;             // >0: ray wing beat amplitude (m at the tip)
 uniform float wing_span = 1.0;
 
@@ -56,6 +57,8 @@ uniform float jaw_max = 0.65;         // radians
 uniform vec3 mouth_min = vec3(-0.75, -1.0, -2.1);
 uniform vec3 mouth_max = vec3(0.75, -0.3, 0.3);
 uniform float mouth_mask = 0.0;       // +1 jaw floor (faces up), -1 mouth roof (faces down)
+
+global uniform vec3 player_pos;
 
 instance uniform float swim_phase = 0.0;
 instance uniform float swim_amount = 1.0;
@@ -126,6 +129,12 @@ vec3 cells2(vec2 p) {
 	return vec3(d1, d2, id);
 }
 
+// The round of a resident fish: an oval that breathes, never quite the same.
+vec3 roam_path(float a, float r, float bob, float seed) {
+	float e = r * (1.0 + 0.24 * sin(a * 2.0 + seed * 19.0) + 0.12 * sin(TIME * 0.13 + seed * 31.0));
+	return vec3(cos(a) * e, bob * sin(a * 1.5 + seed * 23.0 + TIME * 0.21), sin(a) * e * 0.8);
+}
+
 void vertex() {
 	// jaw hinge (before the body wave so the open jaw follows the swim)
 	if (jaw_part > 0.5) {
@@ -163,6 +172,25 @@ void vertex() {
 		float d = sin(ph) * a * denv - cos(ph) * k * a * env + turn * 2.0 * t * 0.12;
 		VERTEX.x += off;
 		NORMAL = normalize(vec3(NORMAL.x, NORMAL.y, NORMAL.z - d * NORMAL.x));
+	}
+	if (roam > 0.5) {
+		// a fish of a small group that lives round one rock: it swims a wandering
+		// oval round its instance's origin, all on the GPU, and gives way to the
+		// diver. INSTANCE_CUSTOM: radius (m), speed (m/s, signed), place on the
+		// round (0..1), how far it rises and sinks (m)
+		float r = max(INSTANCE_CUSTOM.x, 0.1);
+		float seed = INSTANCE_CUSTOM.z;
+		float a = seed * 6.2831853 + TIME * INSTANCE_CUSTOM.y / r;
+		float da = 0.03 * sign(INSTANCE_CUSTOM.y);
+		vec3 at = roam_path(a, r, INSTANCE_CUSTOM.w, seed);
+		vec3 fwd = normalize(roam_path(a + da, r, INSTANCE_CUSTOM.w, seed) - at);
+		vec3 side = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+		mat3 rot = mat3(side, cross(side, fwd), -fwd);
+		vec3 off = o + at - player_pos;
+		float near = length(off);
+		at += normalize(off * vec3(1.0, 0.35, 1.0) + vec3(0.0001)) * max(0.0, 2.0 - near) * 0.8;
+		VERTEX = rot * VERTEX + at / length(MODEL_MATRIX[0].xyz);
+		NORMAL = rot * NORMAL;
 	}
 }
 

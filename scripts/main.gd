@@ -416,12 +416,12 @@ func _spawn_resource(kind: String, region: String) -> void:
 				var ha := Terrain.height_at(p.x, p.y)
 				if ha < -120.0 or ha > -3.0:
 					continue
-		if Terrain.normal_at(p.x, p.y).y > 0.55:
+		if Terrain.normal_at(p.x, p.y).y > 0.55 and (_frame < 10 or Seabed.clear_of_rocks(p, 0.6)):
 			break
 	var n := ResourceNode.new()
 	n.setup(kind, rng.randi_range(0, 3), rng)
 	var h := Terrain.height_at(p.x, p.y)
-	n.position = Vector3(p.x, h + 0.1, p.y)
+	n.position = Vector3(p.x, h, p.y)   # WorldDecor settles it between the rocks as its chunk fills
 	n.rotation.y = rng.randf() * TAU
 	n.set_meta("region", region)
 	_resource_root.add_child(n)
@@ -765,7 +765,7 @@ func _apply_test_args() -> void:
 	if args.has("near"):
 		# --near=<mesh name>: camera in front of the model of that kind nearest
 		# to the spawn (or to --pos), far enough back to frame all of it, on
-		# the side it faces when it grows from a wall
+		# the side it faces when it grows from a wall; --near_dist=<m> sets how far
 		var from := player.global_position
 		var best := Vector3.INF
 		var box := AABB()
@@ -791,6 +791,7 @@ func _apply_test_args() -> void:
 		if best != Vector3.INF:
 			var c := box.get_center()
 			var back := maxf(box.size.x, box.size.z) * 0.5 + clampf(maxf(box.size.x, box.size.y) * 2.2, 0.8, 2.5) + box.size.y * 0.35
+			back = float(args.get("near_dist", str(back)))
 			var eye := c + face * back + Vector3(0, box.size.y * 0.2 + 0.25, 0)
 			player.global_position = eye
 			player.set_look(atan2(face.x, face.z), -atan2(eye.y - c.y, back))

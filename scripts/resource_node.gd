@@ -13,6 +13,7 @@ const NAMES := {
 var kind := "titanium"
 var amount := 1
 var variant := 0
+var settled := false
 
 
 func setup(k: String, v: int, rng: RandomNumberGenerator) -> void:
@@ -32,10 +33,28 @@ func _ready() -> void:
 	add_child(mi)
 	var cs := CollisionShape3D.new()
 	var sh := SphereShape3D.new()
-	sh.radius = 0.9
+	sh.radius = 0.7
 	cs.shape = sh
 	cs.position = Vector3(0, 0.3, 0)
 	add_child(cs)
+
+
+## Stands the outcrop on free seabed, where it was spawned or a few metres from there:
+## clear of the rocks, leaning a little with the ground. WorldDecor calls it as it
+## fills the chunk, while Seabed's probes are those of that chunk.
+func settle() -> void:
+	settled = true
+	var at := Vector2(position.x, position.z)
+	var home := (at / Terrain.CHUNK).floor()
+	var r := 0.18 if kind == "edible_clam" else 0.42
+	for k in 40:
+		var q := at + Vector2.from_angle(k * 2.4) * sqrt(k) * 1.1
+		if (q / Terrain.CHUNK).floor() != home or Terrain.normal_at(q.x, q.y).y < 0.7:
+			continue
+		var spot := Seabed.ground_anchor(q.x, q.y, r, 0.6, 3.0, 0.0)
+		if not spot.is_empty():
+			transform = Transform3D(Seabed.basis_up(spot["up"], rotation.y, 1.0), spot["pos"])
+			return
 
 
 func display_name() -> String:

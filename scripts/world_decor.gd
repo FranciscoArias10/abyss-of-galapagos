@@ -145,11 +145,13 @@ const FOOT := {
 	"tubastraea": [0.15, 0.012, 1.0, 0.12], "pencil_urchin": [0.1, 0.01, 0.9, 0.12],
 	"barnacle": [0.12, 0.006, 1.0, 0.07], "encrusting_sponge": [0.22, 0.008, 1.0, 0.05],
 	"coralline_crust": [0.24, 0.006, 1.0, 0.04],
+	"sea_star": [0.07, 0.006, 1.0, 0.04], "sea_cucumber": [0.09, 0.008, 1.0, 0.07], "garden_eel": [0.02, 0.0, 0.3, 0.38],
+	"slipper_lobster": [0.09, 0.004, 1.0, 0.07],
 }
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
 ## Mesh families whose bodies bend and interleave (algae, grass, sea palms): they
 ## may crowd each other, never a rigid coral, sponge or shell.
-const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "padina", "codium"]
+const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "padina", "codium", "garden_eel"]
 ## Families whose lowest parts hang free over the surface (an anemone's outer
 ## tentacles, the wide low fans of a Padina): only the foot in FOOT has to hold.
 const FREE_RIM := ["anemone", "padina"]
@@ -239,6 +241,20 @@ static func _populate(job: Dictionary, key: Vector2i, size: float, hs: PackedFlo
 	var o := Vector2(key.x * size, key.y * size)
 	var rp := func() -> Vector2: return o + Vector2(rng.randf() * size, rng.randf() * size)
 	await _populate_reef_flora(job, _chunk_meshes(), rng, rp, rocks)
+	if not await _slice(job):
+		return
+	rng.seed = hash(Vector2i(key.x * 6151 + 5, key.y * 98317 + 3))
+	if not await _resident_fish(job, rng, rocks) or not chunk_in_tree(job):
+		return
+	# what there is to harvest here takes its place between the rocks
+	for n in (job["chunk"] as Node).get_tree().get_nodes_in_group("harvestable"):
+		var res := n as ResourceNode
+		if res and not res.settled and floori(res.position.x / size) == key.x and floori(res.position.z / size) == key.y:
+			res.settle()
+
+
+static func chunk_in_tree(job: Dictionary) -> bool:
+	return is_instance_valid(job["chunk"]) and (job["chunk"] as Node).is_inside_tree()
 
 
 ## In a sliced job: once this frame's share is spent, waits for the next frame
@@ -378,6 +394,11 @@ static var _shapes := {}
 static var keep_transforms := false
 
 
+static func _burrowing(m: ShaderMaterial) -> ShaderMaterial:
+	m.set_shader_parameter("burrow", 0.5)
+	return m
+
+
 static func _flora_mat(color: Color, color_alt: Color, sway: float, flutter: float, translucency: float,
 		emission := Color(0, 0, 0), strength := 0.0, from_alpha := false, rough := 0.6) -> ShaderMaterial:
 	var m := AssetFactory.sway_material(color, sway, emission, strength, translucency, flutter)
@@ -403,7 +424,8 @@ static func _chunk_meshes() -> Dictionary:
 		"black_coral", "sponge", "padina", "codium", "eisenia", "anemone",
 		"spondylus", "reef_mound", "urchin_cluster", "pencil_urchin", "barnacle",
 		"encrusting_sponge", "coralline_crust",
-		"caulerpa", "sargassum", "rock_algae_turf"
+		"caulerpa", "sargassum", "rock_algae_turf",
+		"sea_star", "sea_cucumber", "garden_eel", "slipper_lobster"   # tools/blender/make_bottom_life.py
 	]:
 		for v in 2:
 			var id := "%s_%d" % [base_id, v]
@@ -466,6 +488,10 @@ static func _chunk_meshes() -> Dictionary:
 		# Padina's chalky banded fans and the dark green velvet fingers of Codium isabelae
 		"padina": _foliage(AssetFactory.reef_material("padina", Color(1.0, 0.97, 0.90), Color(0.90, 0.90, 0.78), 0.16, 0.5, 0.7, 0.45, 0.9, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.4)),
 		"codium": AssetFactory.reef_material("codium", Color(0.94, 0.96, 0.80), Color(0.78, 0.86, 0.72), 0.30, 0.4, 0.8, 0.2, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
+		# Animals of the bottom, their colours in the vertices: sea stars, sea cucumbers and
+		# slipper lobsters; the garden eels sway and slip into the sand as the diver comes near
+		"bottom_life": AssetFactory.reef_material("bottom_skin", Color(1.0, 1.0, 1.0), Color(0.84, 0.88, 0.90), 0.0, 0.0, 0.6, 0.10, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
+		"garden_eel": _burrowing(AssetFactory.reef_material("bottom_skin", Color(1.0, 1.0, 1.0), Color(0.88, 0.90, 0.92), 1.5, 0.0, 0.45, 0.10, 0.6, 1.0, Color(0, 0, 0), 0.0, false, 0.4)),
 		# Eisenia galapagensis sea palms: corrugated golden-brown blades, translucent against the light
 		"eisenia": AssetFactory.reef_material("eisenia", Color(1.0, 0.96, 0.88), Color(0.88, 0.92, 0.80), 0.42, 0.7, 0.42, 0.7, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
 		# Shallow reef anemones: teal-coral flesh, a soft warm glow in the oral disc and tentacle tips
@@ -840,6 +866,8 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 				_plant(add, "padina_%d|padina" % v, "padina", p, nrm, rng.randf_range(0.9, 1.5), yaw)
 			elif depth < 26.0 and roll < 0.21:
 				_plant(add, "codium_%d|codium" % v, "codium", p, nrm, rng.randf_range(0.8, 1.3), yaw)
+			elif roll < 0.235:
+				_plant(add, _bottom_animal(rng, 0.8), "sea_star", p, nrm, rng.randf_range(1.0, 1.5), yaw)
 			elif depth < 30.0 and roll < 0.33:
 				var s2 := rng.randf_range(0.7, 1.15)
 				_plant(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", p, nrm, s2, yaw, s2 * rng.randf_range(0.9, 1.3))
@@ -946,8 +974,10 @@ static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerat
 					_plant_ground(add, "codium_%d|codium" % v, "codium", x, z, rng.randf_range(0.9, 1.5), yaw)
 				else:
 					_plant_ground(add, "padina_%d|padina" % v, "padina", x, z, rng.randf_range(1.0, 1.6), yaw)
-			elif roll < 0.15:
+			elif roll < 0.12:
 				_plant_ground(add, "caulerpa_%d|caulerpa" % v, "caulerpa", x, z, rng.randf_range(0.9, 1.4), yaw)
+			elif roll < 0.15:
+				_plant_ground(add, _bottom_animal(rng, 0.6), "sea_star", x, z, rng.randf_range(1.0, 1.5), yaw)
 			elif roll < 0.27:
 				var s := rng.randf_range(0.7, 1.3)
 				_plant_ground(add, "reef_mound_%d|%s" % [v, "pavona_ochre" if v == 0 else "pavona_olive"], "reef_mound", x, z, s, yaw, s * rng.randf_range(0.85, 1.2))
@@ -1036,6 +1066,17 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		var spread := 2.2 + 2.0 * eco
 		var want := rng.randi_range(4, 6) + int(eco * 4.0)
 		var goal: int = job["placed"] + want
+		if Terrain.lava_field(p.x, p.y) < 0.35:
+			# loose sand: only Caulerpa creeps over it, in close carpets
+			if rng.randf() < 0.5:
+				for _cl in want * 2:
+					if job["placed"] >= goal:
+						break
+					var a := rng.randf() * TAU
+					var d := sqrt(rng.randf()) * 1.7
+					_plant_ground(add, "caulerpa_%d|caulerpa" % (rng.randi() % 2), "caulerpa", p.x + cos(a) * d, p.y + sin(a) * d,
+							rng.randf_range(0.9, 1.5), rng.randf() * TAU)
+			continue
 		for _cl in want * 2:
 			if job["placed"] >= goal:
 				break
@@ -1048,13 +1089,13 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			var r := rng.randf()
 			if sargassum_bed and r < 0.5:
 				_plant_ground(add, "sargassum_%d|sargassum" % v, "sargassum", gx, gz, rng.randf_range(0.85, 1.3), rng.randf() * TAU)
-			elif r < 0.42:
+			elif r < 0.18:
 				_plant_ground(add, "caulerpa_%d|caulerpa" % v, "caulerpa", gx, gz, s * 0.9, rng.randf() * TAU)
-			elif r < 0.7:
+			elif r < 0.52:
 				_plant_ground(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", gx, gz, s * 0.8, rng.randf() * TAU, s * 0.8 * rng.randf_range(0.8, 1.2))
-			elif r < 0.84:
+			elif r < 0.70:
 				_plant_ground(add, "sargassum_%d|sargassum" % v, "sargassum", gx, gz, rng.randf_range(0.8, 1.2), rng.randf() * TAU)
-			elif r < 0.93:
+			elif r < 0.83:
 				_plant_ground(add, "codium_%d|codium" % v, "codium", gx, gz, rng.randf_range(0.9, 1.5), rng.randf() * TAU)
 			else:
 				_plant_ground(add, "padina_%d|padina" % v, "padina", gx, gz, rng.randf_range(1.0, 1.7), rng.randf() * TAU)
@@ -1080,10 +1121,30 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			else:
 				_plant_ground(add, _porites(rng, v), "porites", ax, az, rng.randf_range(0.6, 1.0), yaw)
 
+	# --- 2b. gardens on the old lava flows (Terrain.lava_field), all over the archipelago:
+	#     small groups of whatever holds on to rock at that depth
+	for _g in _count(rng, 3400):
+		if not await _slice(job):
+			return
+		var p: Vector2 = rp.call()
+		if rng.randf() >= Terrain.lava_field(p.x, p.y):
+			continue
+		var h := Terrain.height_at(p.x, p.y)
+		if h > -1.6 or h < -95.0:
+			continue
+		var want := rng.randi_range(3, 6)
+		var goal: int = job["placed"] + want
+		for _cl in want * 2:
+			if job["placed"] >= goal:
+				break
+			var a := rng.randf() * TAU
+			var d := rng.randf_range(0.0, 2.6)
+			_lava_growth(add, rng, p.x + cos(a) * d, p.y + sin(a) * d, -h)
+
 	# --- 3. sea-palm forests (Eisenia galapagensis): dense stands, Sargassum and
 	#     Caulerpa between them, in the dense zones (Seabed.eco_field, kept like the
 	#     meadows) where a broad patch field makes forests of them
-	for _b in _count(rng, 1600):
+	for _b in _count(rng, 2300):
 		if not await _slice(job):
 			return
 		var p: Vector2 = rp.call()
@@ -1091,8 +1152,8 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		if p.length() < 9.0 or rng.randf() >= eco * eco or _patch_field(p.x, p.y, 0.042, 7.2) < 0.0:
 			continue
 		var h := Terrain.height_at(p.x, p.y)
-		if h > -6.0 or h < -36.0 or Terrain.normal_at(p.x, p.y).y < 0.76:
-			continue
+		if h > -6.0 or h < -36.0 or Terrain.normal_at(p.x, p.y).y < 0.76 or Terrain.lava_field(p.x, p.y) < 0.3:
+			continue   # their holdfasts need rock
 		var want := rng.randi_range(7, 12)
 		var goal: int = job["placed"] + want
 		for _st in want * 2:
@@ -1116,7 +1177,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 	# --- 4. deep thickets of sea fans and black coral and beds of glowing anemones,
 	#     gathered like the meadows (Seabed.eco_field: as many as before, in groups of
 	#     three to five), and abyssal crystals
-	for _t in _count(rng, 240):
+	for _t in _count(rng, 420):
 		if not await _slice(job):
 			return
 		var p: Vector2 = rp.call()
@@ -1124,7 +1185,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		if rng.randf() >= eco * eco:
 			continue
 		var h := Terrain.height_at(p.x, p.y)
-		if h > -16.0 or h < -95.0:
+		if h > -16.0 or h < -95.0 or (Terrain.lava_field(p.x, p.y) < 0.3 and rng.randf() < 0.75):
 			continue
 		for _f in rng.randi_range(3, 5):
 			var a := rng.randf() * TAU
@@ -1149,6 +1210,16 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			var d := rng.randf_range(0.0, 3.0)
 			_plant_ground(add, "anemone_%d|anemone_deep" % (rng.randi() % 2), "anemone", p.x + cos(a) * d, p.y + sin(a) * d, rng.randf_range(0.8, 1.75), rng.randf() * TAU)
 
+	# --- 5. the open sand: gardens of eels in the clearings, a sea star or a sea cucumber
+	#     crossing it now and then
+	if not await _eel_garden(job, rng, rp, add):
+		return
+	for _i in _count(rng, 330):
+		var p: Vector2 = rp.call()
+		var h := Terrain.height_at(p.x, p.y)
+		if h < -2.5 and h > -70.0:
+			_plant_ground(add, _bottom_animal(rng, 0.62, 1), "sea_star", p.x, p.y, rng.randf_range(1.0, 1.7), rng.randf() * TAU)
+
 	var crystals := []
 	for _i in _count(rng, 180):
 		if not await _slice(job):
@@ -1170,13 +1241,210 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		var parts := bkey.split("|")
 		var mesh_id := parts[0]
 		var mat_id := parts[1]
-		var is_micro := mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
+		var is_micro := mat_id == "bottom_life" or mesh_id.begins_with("garden_eel") or mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
 		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa") or mesh_id.begins_with("padina")
 		var is_grass := mesh_id.begins_with("codium") or is_algae_cutout
 		var is_low_coral := mesh_id.begins_with("coralline_") or mesh_id.begins_with("encrusting_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
 		var is_palm := mesh_id.begins_with("eisenia")
 		var vis := 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (70.0 if is_palm else (46.0 if mesh_id.begins_with("sargassum") else 60.0)))))
 		_emit_multimesh(chunk, m.get(mesh_id), mats.get(mat_id), buckets[bkey], vis, is_palm)
+
+
+## Bucket key of a sea star (share of them `stars`) or a sea cucumber; only_star
+## picks the kind of star: 0 Nidorellia, 1 Pentaceraster, -1 either.
+static func _bottom_animal(rng: RandomNumberGenerator, stars: float, only_star := -1) -> String:
+	if rng.randf() < stars:
+		return "sea_star_%d|bottom_life" % (only_star if only_star >= 0 else rng.randi() % 2)
+	return "sea_cucumber_%d|bottom_life" % (rng.randi() % 2)
+
+
+## One plant or animal of the lava flows at (x, z), as its depth has them.
+static func _lava_growth(add: Callable, rng: RandomNumberGenerator, x: float, z: float, depth: float) -> void:
+	var v := rng.randi() % 2
+	var yaw := rng.randf() * TAU
+	var roll := rng.randf()
+	if depth < 14.0:
+		# sunlit: algae above all, grazed by pencil urchins, coral heads between them
+		if roll < 0.20:
+			var s := rng.randf_range(0.7, 1.3)
+			_plant_ground(add, "rock_algae_turf_%d|%s" % [v, "algae_turf_green" if v == 0 else "algae_turf_olive"], "rock_algae_turf", x, z, s, yaw, s * rng.randf_range(0.8, 1.2))
+		elif roll < 0.36:
+			_plant_ground(add, "padina_%d|padina" % v, "padina", x, z, rng.randf_range(1.0, 1.8), yaw)
+		elif roll < 0.46:
+			_plant_ground(add, "codium_%d|codium" % v, "codium", x, z, rng.randf_range(0.9, 1.6), yaw)
+		elif roll < 0.58:
+			_plant_ground(add, "sargassum_%d|sargassum" % v, "sargassum", x, z, rng.randf_range(0.7, 1.2), yaw)
+		elif roll < 0.74:
+			_plant_ground(add, "pencil_urchin_%d|urchin_pencil" % v, "pencil_urchin", x, z, rng.randf_range(0.85, 1.3), yaw)
+		elif roll < 0.84:
+			var bc := _branching_coral(rng, v)
+			_plant_ground(add, bc[0], bc[1], x, z, bc[2], yaw)
+		elif roll < 0.91:
+			_plant_ground(add, _porites(rng, v), "porites", x, z, rng.randf_range(0.5, 1.1), yaw)
+		elif roll < 0.96:
+			_plant_ground(add, "anemone_%d|anemone_sun" % v, "anemone", x, z, rng.randf_range(0.6, 1.0), yaw)
+		else:
+			_plant_ground(add, _bottom_animal(rng, 0.75), "sea_star", x, z, rng.randf_range(1.0, 1.6), yaw)
+	elif depth < 34.0:
+		if roll < 0.12:
+			var s := rng.randf_range(0.6, 1.1)
+			_plant_ground(add, "rock_algae_turf_%d|algae_turf_olive" % v, "rock_algae_turf", x, z, s, yaw)
+		elif roll < 0.20:
+			_plant_ground(add, "codium_%d|codium" % v, "codium", x, z, rng.randf_range(0.9, 1.5), yaw)
+		elif roll < 0.38:
+			_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.7, 1.5), yaw)
+		elif roll < 0.50:
+			_plant_ground(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", x, z, rng.randf_range(0.5, 1.0), yaw)
+		elif roll < 0.62:
+			var bc := _branching_coral(rng, v)
+			_plant_ground(add, bc[0], bc[1], x, z, bc[2], yaw)
+		elif roll < 0.70:
+			_plant_ground(add, _porites(rng, v), "porites", x, z, rng.randf_range(0.6, 1.2), yaw)
+		elif roll < 0.76:
+			_plant_ground(add, "reef_mound_%d|%s" % [v, "pavona_ochre" if v == 0 else "pavona_olive"], "reef_mound", x, z, rng.randf_range(0.6, 1.1), yaw)
+		elif roll < 0.88:
+			_plant_ground(add, "pencil_urchin_%d|urchin_pencil" % v, "pencil_urchin", x, z, rng.randf_range(0.85, 1.3), yaw)
+		elif roll < 0.93:
+			_plant_ground(add, "anemone_%d|anemone_sun" % v, "anemone", x, z, rng.randf_range(0.6, 1.1), yaw)
+		else:
+			_plant_ground(add, _bottom_animal(rng, 0.75), "sea_star", x, z, rng.randf_range(1.0, 1.7), yaw)
+	else:
+		if roll < 0.42:
+			_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.8, 1.8), yaw)
+		elif roll < 0.64:
+			_plant_ground(add, _black_coral(rng, v), "black_coral", x, z, rng.randf_range(0.6, 1.2), yaw)
+		elif roll < 0.86:
+			_plant_ground(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", x, z, rng.randf_range(0.5, 1.1), yaw)
+		else:
+			_plant_ground(add, _bottom_animal(rng, 0.8, 1), "sea_star", x, z, rng.randf_range(1.0, 1.8), yaw)
+
+
+## A garden of eels on the open sand of about half the chunks: a few dozen, each
+## in its own burrow, all facing the current that brings their food.
+static func _eel_garden(job: Dictionary, rng: RandomNumberGenerator, rp: Callable, add: Callable) -> bool:
+	if rng.randf() < 0.45:
+		return true
+	for _try in 14:
+		if not await _slice(job):
+			return false
+		var c: Vector2 = rp.call()
+		var h := Terrain.height_at(c.x, c.y)
+		if h > -8.0 or h < -36.0 or c.length() < 20.0 or Terrain.lava_field(c.x, c.y) > 0.02 or Seabed.eco_field(c.x, c.y) > 0.35:
+			continue
+		if Terrain.normal_at(c.x, c.y).y < 0.88:
+			continue
+		var r := rng.randf_range(3.5, 6.5)
+		var burrows: Array[Vector2] = []
+		for k in int(r * r * 1.9):
+			if (k & 7) == 7 and not await _slice(job):
+				return false
+			var a := rng.randf() * TAU
+			var q := c + Vector2(cos(a), sin(a) * 0.75) * r * sqrt(rng.randf())
+			var free := true
+			for b: Vector2 in burrows:
+				if b.distance_squared_to(q) < 0.12:
+					free = false
+					break
+			if free and Terrain.lava_field(q.x, q.y) < 0.1:
+				burrows.append(q)
+				_plant_ground(add, "garden_eel_%d|garden_eel" % (rng.randi() % 2), "garden_eel", q.x, q.y,
+						rng.randf_range(0.85, 1.35), PI + rng.randf_range(-0.35, 0.35))
+		return true
+	return true
+
+
+# ------------------------------------------------------------------ resident fish
+
+## The fish that live round the rocks of a chunk, in small groups that circle over
+## and beside them (creature.gdshader, roam: no script runs for them):
+## [mesh key, CreatureMeshes builder, how many (min, max), radius of their round,
+## metres over the rock, speed m/s, how often, deepest water]
+const RESIDENTS := [
+	["sl_angel", "king_angelfish", 1, 3, 1.2, 2.6, 0.5, 1.6, 0.45, 0.30, 45.0],
+	["sl_idol", "moorish_idol", 2, 4, 1.2, 2.4, 0.5, 1.8, 0.45, 0.18, 40.0],
+	["sl_parrot", "bluechin_parrotfish", 2, 4, 1.6, 3.2, 0.5, 1.5, 0.55, 0.16, 30.0],
+	["sl_surgeon", "yellowtail_surgeonfish", 5, 12, 1.8, 3.4, 0.6, 2.0, 0.60, 0.16, 26.0],
+	["sl_creole", "creolefish", 8, 18, 1.4, 3.0, 1.4, 3.4, 0.60, 0.20, 70.0],
+]
+
+
+static func _resident_fish(job: Dictionary, rng: RandomNumberGenerator, rocks: Array) -> bool:
+	var groups := {}      # RESIDENTS index -> [transforms, custom data]
+	var homes := rocks.filter(func(e: Dictionary) -> bool: return e["kind"] != "rubble" and float(e["foot"]) > 0.9)
+	for _i in mini(homes.size(), 9):
+		if not await _slice(job):
+			return false
+		var e: Dictionary = homes[rng.randi() % homes.size()]
+		var at: Vector3 = (e["xf"] as Transform3D).origin
+		var roll := rng.randf()
+		var ki := 0
+		while ki < RESIDENTS.size() - 1 and roll >= float(RESIDENTS[ki][9]):
+			roll -= float(RESIDENTS[ki][9])
+			ki += 1
+		var k: Array = RESIDENTS[ki]
+		var r := rng.randf_range(k[4], k[5])
+		var a := rng.randf() * TAU
+		var c := Vector3(at.x + cos(a) * float(e["foot"]) * rng.randf_range(0.2, 1.1), 0.0, at.z + sin(a) * float(e["foot"]) * rng.randf_range(0.2, 1.1))
+		var under := Seabed.ground_y(c.x, c.z)
+		if -under > float(k[10]) or under > -3.0:
+			continue
+		var top := Seabed.rock_below(c.x, c.z, under + 14.0, under)
+		var y := maxf(under, (top["position"] as Vector3).y if not top.is_empty() else under)
+		c.y = y + rng.randf_range(k[6], k[7])
+		if c.y > -1.6 or not _round_free(c, r):
+			continue
+		if not groups.has(ki):
+			groups[ki] = [[], []]
+		var way := 1.0 if rng.randf() < 0.5 else -1.0
+		var n := rng.randi_range(k[2], k[3])
+		var first := rng.randf()
+		for j in n:
+			# strung out along the round, a little inside or outside of each other's track
+			var place := fposmod(first + (j + rng.randf() * 0.7) * minf(0.11, 0.7 / n), 1.0)
+			var t := Transform3D(Basis.from_scale(Vector3.ONE * rng.randf_range(0.8, 1.2)), c + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.35, 0.35), rng.randf_range(-0.3, 0.3)))
+			groups[ki][0].append(t)
+			groups[ki][1].append(Color(r * rng.randf_range(0.82, 1.1), way * float(k[8]) * rng.randf_range(0.92, 1.08), place, rng.randf_range(0.1, 0.35)))
+	for ki: int in groups:
+		var k: Array = RESIDENTS[ki]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = AssetFactory.get_mesh(k[0], Callable(CreatureMeshes, k[1]))
+		mm.instance_count = (groups[ki][0] as Array).size()
+		for i in mm.instance_count:
+			mm.set_instance_transform(i, groups[ki][0][i])
+			mm.set_instance_custom_data(i, groups[ki][1][i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Residents_" + String(k[0])
+		mmi.multimesh = mm
+		mmi.material_override = _roaming(k[0], mm.mesh)
+		mmi.extra_cull_margin = 5.0
+		mmi.visibility_range_end = 48.0
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		(job["chunk"] as Node3D).add_child(mmi)
+	return true
+
+
+## Water all along a fish's round of radius r about c (its oval, 24% wider at most).
+static func _round_free(c: Vector3, r: float) -> bool:
+	for i in 10:
+		var a := i * TAU / 10.0
+		var d := Vector3(cos(a), 0.0, sin(a) * 0.8)
+		for q: Vector3 in [c + d * r * 1.35, c + d * r * 0.8 + Vector3.DOWN * 0.45]:
+			if q.y > -1.0 or Seabed.solid(q):
+				return false
+	return true
+
+
+static var _roam_mats := {}
+
+
+static func _roaming(key: String, mesh: Mesh) -> ShaderMaterial:
+	if not _roam_mats.has(key):
+		var m := mesh.surface_get_material(0).duplicate() as ShaderMaterial
+		m.set_shader_parameter("roam", 1.0)
+		_roam_mats[key] = m
+	return _roam_mats[key]
 
 
 # ------------------------------------------------------------------ landmarks

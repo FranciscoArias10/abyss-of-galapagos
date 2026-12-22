@@ -17,11 +17,14 @@ extends SceneTree
 ##    coloured by its group (algae green, sea palms olive, corals orange,
 ##    sponges purple, fans and black coral red, anemones pink, urchins black,
 ##    crusts and shells white), to see where life gathers and the sand is bare.
+## 4. --list=garden_eel (or rock_cave_1, any family or rock id) prints where its
+##    groups are, chunk by chunk, for --pos in the game.
 
 const FLOAT_TOL := 0.05     # m the base may sit above the surface
 
 var verbose := false
 var overlaps := {}         # "fam + fam" -> pairs of plants standing inside each other
+var list_fam := ""         # --list: the family or rock whose places are printed
 var map_on := false        # --map: collect what the top view draws
 var map_plants := []       # [position, radius, rigid, family] of every plant
 var map_rocks := []        # [position, radius] of every rock
@@ -37,6 +40,7 @@ func _init() -> void:
 	var cz := int(args.get("cz", "0"))
 	verbose = args.has("verbose")
 	map_on = args.has("map")
+	list_fam = args.get("list", "")
 	WorldDecor.keep_transforms = true
 	WorldDecor.count_rejects = true
 	var ok := _check_inside()
@@ -52,6 +56,8 @@ func _init() -> void:
 			WorldDecor.populate_chunk(root, key, Terrain.CHUNK)
 			var ms := (Time.get_ticks_usec() - t0) / 1000.0
 			worst_ms = maxf(worst_ms, ms)
+			if list_fam != "":
+				_list(root, key)
 			var r := _check_chunk(root, per_fam)
 			total += r[0]
 			fails += r[1]
@@ -107,6 +113,24 @@ func _check_inside() -> bool:
 	print("inside test: %d of %d skin samples have rock under them and water over them (worst %s %.1f%%) -> %s" % [
 		good, n, worst, worst_rate * 100.0, "ok" if ok else "BROKEN"])
 	return ok
+
+
+## Prints where --list's family or rock is in one chunk: each rock, or the middle of the plants.
+func _list(root: Node3D, key: Vector2i) -> void:
+	for e: Dictionary in Seabed.layout(key):
+		if String(e["id"]).begins_with(list_fam):
+			var xf: Transform3D = e["xf"]
+			print("  %s at %.1f,%.1f,%.1f  yaw %.0f  foot %.1f  top %.1f" % [e["id"], xf.origin.x, xf.origin.y, xf.origin.z,
+				rad_to_deg(atan2(-xf.basis.x.z, xf.basis.x.x)), e["foot"], e["top"]])
+	var mid := Vector3.ZERO
+	var n := 0
+	for c in root.get_children():
+		if c is MultiMeshInstance3D and c.has_meta("xforms") and _family((c as MultiMeshInstance3D).multimesh.mesh) == list_fam:
+			for t: Transform3D in c.get_meta("xforms"):
+				mid += t.origin
+				n += 1
+	if n > 0:
+		print("  %d %s round %.1f,%.1f,%.1f" % [n, list_fam, mid.x / n, mid.y / n, mid.z / n])
 
 
 ## [instances, failures, rocks] for one populated chunk (its probes are still live).

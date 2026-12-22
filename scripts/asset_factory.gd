@@ -1006,42 +1006,82 @@ static func glow_anemone(seed: int) -> ArrayMesh:
 
 # ---------------------------------------------------------------- resources
 
+## What the harvestable outcrops grow on: rubble_<v>, a loose stone of the volcanic
+## set, at this scale, its height cut to ORE_FLAT and sunk ORE_SINK metres in the
+## sand (tools/blender/make_ores.py, HOST_*: keep both alike).
+const ORE_HOST := {"quartz": 2.1, "copper": 2.3, "titanium": 2.4, "sea_lettuce": 1.7}
+const ORE_FLAT := 0.52
+const ORE_SINK := 0.12
+
+
+## A harvestable outcrop standing on y = 0. The minerals are modelled in
+## tools/blender/make_ores.py, the foods in make_reef.py.
 static func ore_mesh(kind: String, seed: int) -> ArrayMesh:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
+	var v := seed % 3
 	var parts := []
+	if ORE_HOST.has(kind):
+		var stone := volcanic_rock_mesh("rubble_%d" % v)
+		if stone:
+			var hs: float = ORE_HOST[kind]
+			var key := "orehost:%d" % v
+			if not _cache.has(key):
+				_cache[key] = stone.surface_get_material(0).duplicate()
+				(_cache[key] as ShaderMaterial).set_shader_parameter("dust", 0.0)
+				(_cache[key] as ShaderMaterial).set_shader_parameter("skirt_height", 0.05)
+			parts.append([stone, Transform3D(Basis.from_scale(Vector3(hs, hs * ORE_FLAT, hs)), Vector3(0, -ORE_SINK, 0)), _cache[key]])
 	match kind:
-		"titanium":
-			parts.append([rock_mesh(seed, 0.9, 0.8, 0.35), Transform3D(), shared("basalt")])
-			for i in 6:
-				var b := Basis.from_euler(Vector3(rng.randf() * 3, rng.randf() * 3, rng.randf() * 3))
-				parts.append([box(Vector3(0.5, 0.12, 0.25)), Transform3D(b, b.y * 0.65), shared("titanium")])
-		"copper":
-			parts.append([rock_mesh(seed, 0.85, 0.9, 0.4, shared("sulfide")), Transform3D(), shared("sulfide")])
-			for i in 5:
-				var d := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.0, 1), rng.randf_range(-1, 1)).normalized()
-				parts.append([sphere(rng.randf_range(0.16, 0.3), 8, 5), xf(d * 0.7), shared("malachite")])
-			for i in 3:
-				var b := Basis.from_euler(Vector3(rng.randf() * 3, rng.randf() * 3, rng.randf() * 3))
-				parts.append([box(Vector3(0.35, 0.1, 0.2)), Transform3D(b, b.y * 0.7), shared("copper")])
-		"quartz":
-			parts.append([rock_mesh(seed, 0.6, 0.5, 0.3), Transform3D(), shared("basalt")])
-			parts.append([crystal_cluster(seed, shared("quartz"), 0.9), xf(Vector3(0, 0.1, 0)), shared("quartz")])
+		"titanium", "copper", "quartz":
+			var path := "res://assets/ores/%s_%d.glb" % [kind, v]
+			var crystals: ArrayMesh = mesh_from_scene(load(path), kind) if ResourceLoader.exists(path) else null
+			if crystals:
+				parts.append([crystals, Transform3D(), ore_material(kind)])
 		"sea_lettuce":
-			# sea lettuce sheets modelled in make_reef.py (ulva_0) on a basalt pebble
-			var pebble := rock_mesh(seed, 0.3, 0.5, 0.3)
-			parts.append([pebble, Transform3D(), shared("basalt")])
 			var ulva := reef_mesh("ulva_0")
-			if ulva:
-				parts.append([ulva, xf(Vector3(0, pebble.get_aabb().end.y - 0.05, 0), Vector3(0, rng.randf() * TAU, 0), Vector3.ONE * 1.2), food_material("ulva")])
+			if ulva and not parts.is_empty():
+				# its holdfast on the top of the stone
+				var top := Vector3.ZERO
+				for q: Vector3 in (parts[0][0] as Mesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+					if q.y > top.y:
+						top = q
+				parts.append([ulva, xf((parts[0][1] as Transform3D) * top - Vector3(0, 0.02, 0), Vector3(0, seed * 1.7, 0), Vector3.ONE * 1.2), food_material("ulva")])
 		"edible_clam":
-			# pearl oyster modelled in make_reef.py (pearl_oyster_0), a little open
+			# pearl oyster, a little open
 			var oyster := reef_mesh("pearl_oyster_0")
 			if oyster:
-				parts.append([oyster, xf(Vector3.ZERO, Vector3(0, rng.randf() * TAU, 0), Vector3.ONE * 1.2), food_material("pearl_oyster")])
+				parts.append([oyster, xf(Vector3.ZERO, Vector3(0, seed * 1.7, 0), Vector3.ONE * 1.2), food_material("pearl_oyster")])
 	var out := merge(parts)
+	if kind == "sea_lettuce":
+		out = with_lods(out)
 	out.resource_name = "ore_" + kind   # --near=ore_<kind> finds it
 	return out
+
+
+## The crystals of the minerals (shaders/ore.gdshader).
+static func ore_material(kind: String) -> ShaderMaterial:
+	var key := "oremat:" + kind
+	if _cache.has(key):
+		return _cache[key]
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/ore.gdshader")
+	match kind:
+		"quartz":
+			m.set_shader_parameter("clarity", 0.8)
+			m.set_shader_parameter("roughness", 0.12)
+			m.set_shader_parameter("matte", 0.0)
+			m.set_shader_parameter("brightness", 0.50)
+			m.set_shader_parameter("glint", Color(0.78, 0.94, 1.0))
+			m.set_shader_parameter("glint_strength", 0.7)
+		"copper":
+			m.set_shader_parameter("roughness", 0.34)
+			m.set_shader_parameter("glint", Color(1.0, 0.86, 0.60))
+			m.set_shader_parameter("glint_strength", 0.7)
+		_:
+			m.set_shader_parameter("roughness", 0.28)
+			m.set_shader_parameter("brightness", 0.85)
+			m.set_shader_parameter("glint", Color(0.92, 0.96, 1.0))
+			m.set_shader_parameter("glint_strength", 0.7)
+	_cache[key] = m
+	return m
 
 
 ## Materials of the food resources modelled in make_reef.py: the flora shader
@@ -1056,7 +1096,7 @@ static func food_material(id: String) -> Material:
 	if id == "pearl_oyster":
 		m = reef_material("pearl_oyster", Color(1, 1, 1), Color(0.96, 0.98, 1.0), 0.0, 0.0, 0.5, 0.02, 1.0, 1.0, Color(0.80, 0.92, 1.0), 0.45, false, 0.45, true)
 	else:
-		m = reef_material("ulva", Color(0.30, 0.60, 0.24), Color(0.37, 0.66, 0.26), 0.45, 1.1, 0.55, 0.55, 0.8, 1.0)
+		m = reef_material("ulva", Color(0.24, 0.34, 0.12), Color(0.29, 0.37, 0.13), 0.45, 0.8, 0.45, 0.22, 0.6, 1.0)
 	m.set_shader_parameter("water_ceiling", 1.0e6)
 	_cache[key] = m
 	return m
