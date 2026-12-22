@@ -87,7 +87,7 @@ static func _find(k: Vector2i) -> Dictionary:
 		var roll := rng.randf()
 		var spin := rng.randf() * TAU
 		var depth := -Terrain.raw_height(p.x, p.y)
-		if depth < 6.0 or depth > 60.0 or Caves.rim_distance(p.x, p.y) < 34.0:
+		if depth < 6.0 or depth > 60.0 or Caves.rim_distance(p.x, p.y) < 34.0 or not Camano.clear(p.x, p.y, 16.0):
 			continue
 		var g := Vector2(Terrain.raw_height(p.x + 9.0, p.y) - Terrain.raw_height(p.x - 9.0, p.y),
 				Terrain.raw_height(p.x, p.y + 9.0) - Terrain.raw_height(p.x, p.y - 9.0)) / 18.0

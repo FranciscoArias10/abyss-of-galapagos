@@ -41,6 +41,7 @@ global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 instance uniform float swim_phase = 0.0;
 instance uniform float swim_amount = 1.0;
 instance uniform float turn = 0.0;
+instance uniform vec3 dye = vec3(1.0);     // no two seahorses have the same colour
 
 varying vec3 wp;
 varying float thin;
@@ -173,7 +174,7 @@ void fragment() {
 	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float dark = cave_dark(at);
 	lit_sea = smoothstep(0.015, 0.09, cave_sea.g) * (1.0 - dark);
-	vec3 col = skin.rgb * brightness;
+	vec3 col = skin.rgb * brightness * dye;
 	// the torch of an eye used to the dark is set for the rock further on: what swims in
 	// front of it would burn white
 	col *= mix(1.0, clamp(0.16 + 0.055 * length(VERTEX), 0.20, 0.62), dark);

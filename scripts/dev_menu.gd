@@ -32,7 +32,7 @@ func _build() -> void:
 	panel.offset_left = -390
 	panel.offset_right = -24
 	panel.offset_top = 72
-	panel.offset_bottom = 650
+	panel.offset_bottom = 692
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.06, 0.04, 0.02, 0.90)
 	sb.border_color = Color(1.0, 0.72, 0.22, 0.85)
@@ -119,6 +119,13 @@ func _build() -> void:
 		var pl := Game.instance.player
 		pl.global_position = Game.SPAWN
 		pl.velocity = Vector3.ZERO
+		close()
+	)
+	_add_btn(vb, "TP: Islote Camaño (jardín de algas)", func():
+		var pl := Game.instance.player
+		pl.global_position = Camano.DOOR
+		pl.velocity = Vector3.ZERO
+		pl.set_look(Camano.DOOR_YAW, -0.14)
 		close()
 	)
 	_add_btn(vb, "TP: Cerca del Vent Wraith", func():

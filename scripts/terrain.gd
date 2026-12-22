@@ -152,6 +152,10 @@ static func base_height(d: float) -> float:
 ## The flows lie mostly where life gathers (Seabed.eco_field): they are what
 ## it holds on to, and the clearings between them stay sand.
 static func lava_field(x: float, z: float) -> float:
+	return maxf(_flows(x, z), Camano.lava(x, z))
+
+
+static func _flows(x: float, z: float) -> float:
 	_init_noise()
 	return sstep(0.02, 0.17, _n4.get_noise_2d(x, z) * 0.62 + Seabed.eco_raw(x, z) * 0.42)
 
@@ -175,13 +179,13 @@ static func raw_height(x: float, z: float) -> float:
 		h -= trench_factor(x, z) * 165.0 * sea
 		h -= vent_factor(x, z) * 30.0 * sea
 		# the flows stand a little over the sand, in swells and hollows
-		var lava := lava_field(x, z) * sstep(8.0, 45.0, d)
+		var lava := _flows(x, z) * sstep(8.0, 45.0, d)
 		if lava > 0.0:
 			h += lava * (0.35 + 1.5 * absf(_n2.get_noise_2d(x * 2.6 + 91.0, z * 2.6)))
 	else:
 		var inland := sstep(4.0, 40.0, -d)
 		h += (n1 * 4.0 + n2 * 1.2 + lumps * 0.8) * inland
-	return h
+	return Camano.level(x, z, h)
 
 
 ## Gentle swells of the sand, about -1 .. 1.
@@ -235,6 +239,8 @@ static func biome_at(p: Vector3) -> String:
 	var cave := Caves.near(p, 0.5)
 	if not cave.is_empty() and Caves.where(cave, p)["inside"]:
 		return cave["name"]
+	if Camano.at(p):
+		return Camano.NAME
 	if d < 0.0:
 		return "Isla %s" % isl
 	if trench_factor(p.x, p.z) > 0.35 and p.y < -60.0:
@@ -252,6 +258,19 @@ static func biome_at(p: Vector3) -> String:
 	return "Océano · cerca de %s" % isl
 
 
+## What the ground is drawn with.
+func material() -> ShaderMaterial:
+	return _mat
+
+
+## The seabed in the garden of Camaño is painted with its carpet (tex: the pictures of
+## assets/camano by name).
+func paint_garden(tex: Dictionary) -> void:
+	for t: Array in [["garden_map", "garden"], ["carpet_green_tex", "carpet_green_albedo"], ["carpet_green_nrm", "carpet_green_normal"],
+			["carpet_rust_tex", "carpet_rust_albedo"], ["carpet_rust_nrm", "carpet_rust_normal"], ["silt_tex", "silt_albedo"], ["silt_nrm", "silt_normal"]]:
+		_mat.set_shader_parameter(t[0], tex[t[1]])
+
+
 # ------------------------------------------------------------------ streaming
 
 func build() -> void:
@@ -260,6 +279,7 @@ func build() -> void:
 	_mat.shader = load("res://shaders/seafloor.gdshader")
 	_mat.set_shader_parameter("detail_nrm", _noise_tex(0.04, 5, true, 10.0, 512))
 	_mat.set_shader_parameter("macro", macro_tex())
+	_mat.set_shader_parameter("garden_rect", Vector4(Camano.RECT.position.x, Camano.RECT.position.y, 1.0 / Camano.RECT.size.x, 1.0 / Camano.RECT.size.y))
 	# close-up maps of the open seabed (tools/blender/make_seabed_maps.py); the
 	# shell grit is a global of project.godot, the rocks' sandy foot uses it too
 	for tex: String in ["ripple", "grain", "lava_albedo", "lava_normal", "moss_albedo", "moss_normal"]:
@@ -478,10 +498,11 @@ static func color_for(x: float, z: float, h: float, up: float) -> Color:
 		var green := Color(0.16, 0.26, 0.09)
 		var flows := sstep(-0.3, 0.3, _n2.get_noise_2d(x * 0.5, z * 0.5))
 		var veg := sstep(0.0, 0.45, _n1.get_noise_2d(x * 4.0, z * 4.0)) * sstep(2.5, 6.0, h) * (1.0 - steep)
-		var c := sand.lightened(0.25).lerp(lava.lerp(old_lava, flows * 0.7), sstep(0.6, 2.2, h))
+		var rock := Camano.lava(x, z)
+		var c := sand.lightened(0.25).lerp(lava.lerp(old_lava, flows * 0.7), maxf(sstep(0.6, 2.2, h), rock))
 		c = c.lerp(scrub, veg * 0.55)
 		c = c.lerp(green, sstep(11.0, 17.0, h) * (0.6 + 0.4 * veg))
-		var beach := (1.0 - sstep(0.6, 2.0, h)) * (1.0 - steep)
+		var beach := (1.0 - sstep(0.6, 2.0, h)) * (1.0 - steep) * (1.0 - rock)
 		return Color(c.r + nn, c.g + nn, c.b + nn, beach)
 	var depthk := sstep(-30.0, -90.0, h)
 	var reef_zone := (1.0 - sstep(-22.0, -45.0, h)) * sstep(-0.3, -1.5, h)
@@ -492,7 +513,7 @@ static func color_for(x: float, z: float, h: float, up: float) -> Color:
 	c2 = c2.lerp(basalt, maxf(steep, tf * 0.9))
 	c2 = c2.lerp(ochre, vf * 0.7 * (1.0 - steep * 0.5))
 	var sandy := (1.0 - steep) * (1.0 - tf * 0.9) * (1.0 - vf * 0.6) * (1.0 - depthk * 0.4)
-	sandy *= 1.0 - lava_field(x, z) * sstep(4.0, 14.0, coast_distance(x, z))
+	sandy *= 1.0 - maxf(_flows(x, z) * sstep(4.0, 14.0, coast_distance(x, z)), Camano.lava(x, z))
 	# round the mouth of a cave the lava that roofs it lies bare
 	sandy *= 1.0 - 0.85 * Caves.bare(x, z)
 	return Color(c2.r + nn, c2.g + nn, c2.b + nn, clampf(sandy, 0.0, 1.0))

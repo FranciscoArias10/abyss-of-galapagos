@@ -97,6 +97,9 @@ func _ready() -> void:
 	caves = Caves.new()
 	caves.name = "Caves"
 	add_child(caves)
+	var camano := Camano.new()
+	camano.name = "Camano"
+	add_child(camano)
 	for w: Array in Formations.WILD:
 		Seabed.info(w[0])   # loaded now, not in the frame the diver comes near one
 		Formations.vault_light(w[0])
@@ -518,6 +521,8 @@ func _process(delta: float) -> void:
 		var by := Caves.near(player.global_position, 230.0)
 		print("[Test] hitch frame %d: %.1f ms at %s, %d chunks%s" % [_frame, delta * 1000.0, player.global_position.snappedf(0.1), terrain.loaded_chunk_count(),
 				"" if by.is_empty() else ", %s %s at %.0f m, %.1f ms" % [by["name"], ["out", "asked", "coming", "here"][by["state"]], Caves.distance_to(by, player.global_position), caves.last_ms]])
+	if args.has("hover") and player:       # its physics, which are off, tell the shaders where the diver is
+		RenderingServer.global_shader_parameter_set("player_pos", player.global_position)
 	if (args.has("spin") or args.has("drift")) and player and _frame > 30:
 		# test: a moving view (turn and glide) without the real mouse or keys
 		player.set_look(player.rotation.y + deg_to_rad(float(args.get("spin", "0"))) * delta, player._pitch)
@@ -635,11 +640,14 @@ func _update_atmosphere(delta: float) -> void:
 	var mid := Color(0.008, 0.10, 0.18)
 	var deep := Color(0.0, 0.008, 0.020)
 	var c := shallow.lerp(mid, k / 0.35) if k < 0.35 else mid.lerp(deep, (k - 0.35) / 0.65)
+	var green := Camano.water(cp)
+	if green > 0.0:
+		c = c.lerp(Camano.SEA, green)
 	# the sea gets dark at night (a little moonlight stays in the shallows)
 	var lum := lerpf(0.12, 1.0, daylight)
 	c = Color(c.r * lum, c.g * lum, c.b * lum)
 	var skyc := sky_colors()
-	var density := lerpf(0.024, 0.052, k)
+	var density := lerpf(lerpf(0.024, 0.052, k), Camano.HAZE, green)
 	# above water the whole archipelago is visible; below, cull right past opaque fog for high FPS
 	player.camera.far = 6000.0 if cam_y > 0.0 else lerpf(135.0, 82.0, k)
 	if terrain and terrain._far:
@@ -669,14 +677,14 @@ func _update_atmosphere(delta: float) -> void:
 	# and the eyes get used to it little by little
 	_cave_eyes = lerpf(_cave_eyes, _cave_in, 1.0 - exp(-0.9 * delta))
 	env.tonemap_exposure = 1.15 * lerpf(1.0, 1.9, _cave_eyes)
-	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0))
+	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0)) * lerpf(1.0, Camano.SUN, green)
 	player.sunlit = clampf(sun.light_energy / 1.3, 0.0, 1.0) * daylight * (1.0 - _cave_in)
 	if god_rays:
 		# sunbeams: by day, under water, fading in the habitat and with the sun low
 		var want := daylight * smoothstep(0.04, 0.45, sun_dir.y) * (1.0 - smoothstep(-0.3, 0.25, cam_y))
 		if player.in_base:
 			want = 0.0
-		_ray_fade = move_toward(_ray_fade, want, delta * 1.5)
+		_ray_fade = move_toward(_ray_fade, want * lerpf(1.0, 0.35, green), delta * 1.5)
 		god_rays.update(cp, sun_dir, _ray_fade, env.fog_density, sun.global_transform.basis.z)
 	if water_mat:
 		var under := c if cam_y <= 0.0 else Color(0.04 * lum, 0.3 * lum, 0.38 * lum)

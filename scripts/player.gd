@@ -153,7 +153,7 @@ var camera: Camera3D
 var flashlight: SpotLight3D
 var _glow: OmniLight3D
 var way_out := -1.0           # metres to the open sea when inside a submarine cave, else -1 (Game._update_cave)
-var _stretched := 0.0         # 1 while swimming in the galleries of a cave (_update_crouch_shape)
+var _stretched := 0.0         # 1 while swimming in a cave or in the garden of Camaño (_update_crouch_shape)
 var _squint := 1.0            # what the eye leaves of the torch's light when the rock is close (_shine)
 var in_the_dark := 0.0        # how deep in the dark of a cave the eyes are, 0 .. 1 (Game._update_cave)
 var sunlit := 0.0             # how much of the noon sun gets down here, 0 .. 1 (Game._update_atmosphere)
@@ -673,8 +673,10 @@ func _update_crouch_shape(delta: float) -> void:
 		# Keep capsule feet pinned at BODY_BOTTOM_Y (-0.80) so crouching never sinks/floats
 		var low := BODY_BOTTOM_Y
 		# in the galleries of a cave the diver swims stretched out: no legs hang under the
-		# head to catch on the floor, and there is room over it for the roof not to touch the eyes
-		_stretched = move_toward(_stretched, 1.0 if way_out > 0.0 and not allow else 0.0, delta * 2.5)
+		# head to catch on the floor, and there is room over it for the roof not to touch the
+		# eyes; and over the garden of Camaño, to get down to the seahorses
+		var flat := way_out > 0.0 or Camano.edge(global_position.x, global_position.z) < 1.5
+		_stretched = move_toward(_stretched, 1.0 if flat and not allow else 0.0, delta * 2.5)
 		if _stretched > 0.0:
 			h = lerpf(h, SWIM_HEIGHT, _stretched)
 			low = lerpf(low, EYE_Y - SWIM_HEIGHT * 0.68, _stretched)

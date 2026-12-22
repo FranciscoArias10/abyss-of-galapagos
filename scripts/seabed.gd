@@ -286,6 +286,10 @@ static func layout(key: Vector2i) -> Array:
 		if p.length() < 6.0 or rng.randf() >= 0.15 + 0.85 * eco_field(p.x, p.y) or Terrain.height_at(p.x, p.y) > -1.2:
 			continue
 		_place(out, RUBBLE[rng.randi() % RUBBLE.size()], p, rng.randf_range(0.6, 1.5), rng.randf() * TAU, 0.9, "rubble")
+	# none of them lies in the garden of Camaño
+	out = out.filter(func(e: Dictionary) -> bool:
+		var at: Vector3 = (e["xf"] as Transform3D).origin
+		return Camano.clear(at.x, at.z, float(e["foot"]) + 0.6))
 	_layouts[key] = out
 	return out
 
@@ -764,8 +768,8 @@ static func skirt_data(e: Dictionary) -> Color:
 ## or {} when rock covers the spot or presses into the footprint, or an
 ## overhang hangs lower than `height` above it.
 static func ground_anchor(x: float, z: float, r: float, align: float, height := 0.5, sink := 0.03) -> Dictionary:
-	if Caves.rim_distance(x, z) < WorldDecor.CAVE_RIM:
-		return {}                # there is no ground over the opening of a cave
+	if Caves.rim_distance(x, z) < WorldDecor.CAVE_RIM or not Camano.clear(x, z, r):
+		return {}                # there is no ground over the opening of a cave, no room in the garden
 	var y := ground_y(x, z)
 	if inside_rock(Vector3(x, y + 0.12, z)):
 		return {}

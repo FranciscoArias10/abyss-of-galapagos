@@ -48,6 +48,15 @@ ISLANDS = [
     ("Bainbridge", "Rocas Bainbridge, Galapagos", "islet"),
 ]
 
+# Islets drawn by hand: (name, where [lon, lat], outline in metres of the game, east and south
+# of there). At 1:100 Camaño, off Academy Bay, would be a rock two metres long 16 m from the
+# coast: it is drawn larger, like every islet, and a little farther out, so that there is a
+# dive between the two.
+BY_HAND = [
+    ("Camaño", [-90.2782, -0.7764], [(-10, -1), (-6, -5), (1, -6), (8, -4), (11, 1), (6, 5), (-2, 6), (-8, 4), (-10, -1)]),
+]
+M_LON, M_LAT = 1113.2, 1105.74      # metres of the game per degree (tools/gen_world.py)
+
 UA = "abyss-galapagos-mapgen/1.0 (game map builder)"
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "data", "galapagos.json")
 
@@ -63,6 +72,11 @@ def query(q):
 
 def rnd(ring):
     return [[round(p[0], 5), round(p[1], 5)] for p in ring]
+
+
+def by_hand():
+    return [{"name": name, "kind": "islet", "polys": [rnd([(c[0] + x / M_LON, c[1] - z / M_LAT) for x, z in ring])], "center": c}
+            for name, c, ring in BY_HAND]
 
 
 out = []
@@ -91,6 +105,8 @@ for name, q, kind in ISLANDS:
     center = [round(float(r["lon"]), 5), round(float(r["lat"]), 5)]
     out.append({"name": name, "kind": kind, "polys": polys, "center": center})
     print("%-18s %-12s parts=%d pts=%d  (%s)" % (name, g.get("type"), len(polys), sum(len(p) for p in polys), r.get("display_name", "")[:60]))
+
+out += by_hand()
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 with open(OUT, "w", encoding="utf-8") as f:

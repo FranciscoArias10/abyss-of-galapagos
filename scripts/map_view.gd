@@ -197,6 +197,12 @@ class _Arch extends Control:
 		for s in Caves.sites():
 			var mouth := MapView.world_to_geo((s["xf"] as Transform3D).origin)
 			_Local.cave_mark(self, view.geo_to_px(mouth.x, mouth.y, r), 0.62)
+		# the garden of the seahorses, with the name of its islet
+		var gm := MapView.world_to_geo(Vector3(Camano.MIDDLE.x, 0.0, Camano.MIDDLE.y))
+		var gp := view.geo_to_px(gm.x, gm.y, r) + Vector2(0, 7)
+		_Local.garden_mark(self, gp, 0.72)
+		draw_string_outline(font, gp + Vector2(-21, 20), "Camaño", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 4, Color(0.02, 0.08, 0.14, 0.8))
+		draw_string(font, gp + Vector2(-21, 20), "Camaño", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.80, 0.95, 0.70))
 		for isl: Dictionary in view.islands:
 			var poly_count: int = isl.get("polys", []).size()
 			var c: Array = isl.get("center", [0, 0])
@@ -243,6 +249,9 @@ class _Arch extends Control:
 		var key := sb + Vector2(km50 + 46, -3)
 		_Local.cave_mark(self, key, 0.8)
 		draw_string(font, key + Vector2(13, 5), "Cueva submarina", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.9, 0.95, 1.0))
+		key.x += 132.0
+		_Local.garden_mark(self, key, 0.8)
+		draw_string(font, key + Vector2(13, 5), "Jardín de algas", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.9, 0.95, 1.0))
 		# north arrow
 		var na := r.position + Vector2(r.size.x - 34, 46)
 		draw_colored_polygon(PackedVector2Array([na + Vector2(0, -20), na + Vector2(9, 8), na + Vector2(0, 2), na + Vector2(-9, 8)]), Color(0.9, 0.95, 1.0, 0.9))
@@ -264,6 +273,21 @@ class _Local extends Control:
 			hole.append(p + Vector2(-cos(i * PI / 8.0) * 4.6, 1.5 - sin(i * PI / 8.0) * 5.0) * s)
 		hole.append(p + Vector2(4.6, 6) * s)
 		on.draw_colored_polygon(hole, Color(0.01, 0.03, 0.06))
+
+	## The sign of the garden of Camaño: a seahorse on algae green.
+	static func garden_mark(on: CanvasItem, p: Vector2, s: float) -> void:
+		on.draw_circle(p, 10.5 * s, Color(0.80, 0.95, 0.70), true, -1.0, true)
+		on.draw_circle(p, 9.3 * s, Color(0.13, 0.30, 0.15), true, -1.0, true)
+		var ink := Color(1.0, 0.82, 0.52)
+		var line := func(at: Array, w: float) -> void:
+			var pts := PackedVector2Array()
+			for q: Vector2 in at:
+				pts.append(p + q * s)
+			on.draw_polyline(pts, ink, w * s, true)
+		line.call([Vector2(-4.6, -3.6), Vector2(-1.6, -5.0)], 1.5)                          # snout
+		line.call([Vector2(-1.8, -5.0), Vector2(0.4, -5.4), Vector2(1.4, -3.6)], 2.8)       # head
+		line.call([Vector2(1.2, -4.2), Vector2(0.2, -1.6), Vector2(0.4, 1.0), Vector2(1.6, 2.8)], 3.6)
+		line.call([Vector2(1.5, 2.4), Vector2(2.4, 4.4), Vector2(1.4, 6.2), Vector2(-0.6, 6.0), Vector2(-0.8, 4.6), Vector2(0.3, 4.3)], 1.5)
 
 	func _draw() -> void:
 		var font := ThemeDB.fallback_font
@@ -322,6 +346,11 @@ class _Local extends Control:
 					draw_string_outline(font, at, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, small, 4, Color(0.02, 0.08, 0.14, 0.8))
 					draw_string(font, at, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.75, 0.9, 1.0))
 					break
+		var gp := view.world_to_local(Vector3(Camano.MIDDLE.x, 0, Camano.MIDDLE.y), r)
+		if inside.call(gp):
+			garden_mark(self, gp, 1.0)
+			draw_string_outline(font, gp + Vector2(14, 5), "Jardín de algas", HORIZONTAL_ALIGNMENT_LEFT, -1, small, 4, Color(0.02, 0.08, 0.14, 0.8))
+			draw_string(font, gp + Vector2(14, 5), "Jardín de algas", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.80, 0.95, 0.70))
 		# beacon (dive start)
 		if inside.call(bp):
 			draw_circle(bp, 5.0, Color(1.0, 0.85, 0.3))

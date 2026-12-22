@@ -43,6 +43,9 @@ SETS = [
     ("assets/fauna/*_albedo.png", 2, DATA),
     ("assets/fauna/*_look.png", 2),
     ("assets/fauna/*_normal.png", 1),
+    # the garden of Camaño (make_camano.py): heights and ranks in the alphas
+    ("assets/camano/*_albedo.png", 2, DATA),
+    ("assets/camano/*_normal.png", 1),
 ]
 
 PARAMS = """compress/mode=2

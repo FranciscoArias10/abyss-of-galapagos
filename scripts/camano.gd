@@ -1,0 +1,492 @@
+class_name Camano
+extends Node3D
+## The islet of Camaño, off the south coast of Santa Cruz, and the garden at its foot: a
+## terrace 10 - 13 m deep under a carpet of low algae, sea grapes, green plumes and rusty
+## bushes, with bare silt between them and mangroves the sea tore off the shore lying about,
+## where seahorses hold on (tools/blender/make_camano.py makes all of it and says where
+## every piece stands).
+## - level(): the ground, the islet that breaks the surface and the terrace; edge() and
+##   clear(): keep the rocks and the flora of the open seabed out of the garden.
+## - The seabed is painted by shaders/seafloor.gdshader with the same carpet; the clumps
+##   themselves are planted in the background as the diver comes near, in squares of a few
+##   metres, and stand only as far as the eye can tell them from the painting.
+## - water(): the sea is greener and thicker there.
+
+const NAME := "Islote Camaño"
+const DIR := "res://assets/camano/"
+const MIDDLE := Vector2(1238.0, 637.0)     # of the garden
+const HALF := Vector2(26.5, 17.5)
+const RECT := Rect2(1206.0, 613.0, 64.0, 48.0)       # the ground garden.png covers, round the middle
+const ISLET := Vector2(1288.0, 612.0)
+const FLOOR := -11.6         # the terrace in its middle
+const DOOR := Vector3(1231.6, -10.6, 630.6)          # before the forked tree of the photo, looking at it
+const DOOR_YAW := -2.72
+const COME := 88.0           # metres from the middle at which the garden is planted...
+const IN := 36.0             # ...at once, if one is already in it (a saved game)...
+const LEAVE := 150.0         # ...and cleared
+const NEAR_END := 8.0        # metres to which the clumps are whole; beyond, a few cards each
+const FAR_END := 17.0
+const SLICE_USEC := 2000
+const SEA := Color(0.175, 0.225, 0.165)    # the water over the garden: green with fine algae
+const HAZE := 0.14
+const SUN := 0.62            # what is left of the sun under it
+
+# brown and orange as in the photo, golden, grey, wine red
+const DYES := [Vector3(1.0, 1.0, 1.0), Vector3(1.45, 1.25, 0.62), Vector3(0.70, 0.80, 0.86), Vector3(1.0, 0.58, 0.55)]
+
+static var instance: Camano
+static var _known := false           # the fish know of its trunks (WorldDecor.add_obstacle)
+
+var holds: Array[Array] = []         # of each tree, the twigs a seahorse can sit on: [where, which way it runs]
+var horses: Array[Dictionary] = []
+var here := false
+var _root: Node3D
+var _asked := false
+var _planting := false
+var _facts := {}
+var _t := 0.0
+var _slice_t0 := 0
+var last_ms := 0.0
+var worst_ms := 0.0
+var _dust: GPUParticles3D
+var _low := PackedFloat32Array()     # the ground of RECT every Terrain.STEP metres
+var _swell := PackedByteArray()      # how high the carpet stands over it (garden_swell.bin)
+var _fine := 0.2                     # metres between its points
+
+
+# ----------------------------------------------------------------- the place
+
+## How far (x, z) is from the middle of the garden: 0, 1 at its edge, 2 twice as far.
+static func edge(x: float, z: float) -> float:
+	if absf(x - MIDDLE.x) > 120.0 or absf(z - MIDDLE.y) > 120.0:
+		return 9.0
+	return Vector2((x - MIDDLE.x) / HALF.x, (z - MIDDLE.y) / HALF.y).length()
+
+
+## Whether something r wide that does not belong to the garden may stand at (x, z).
+static func clear(x: float, z: float, r: float) -> bool:
+	return edge(x, z) > 1.0 + r / HALF.y
+
+
+## The height of the ground at (x, z), h without the islet and its terrace.
+static func level(x: float, z: float, h: float) -> float:
+	if x < 1190.0 or x > 1312.0 or z < 588.0 or z > 682.0:
+		return h
+	var e := edge(x, z)
+	if e < 1.7:
+		var y := FLOOR - (z - MIDDLE.y) * 0.07 + Terrain.ripple(x * 0.8, z * 0.8) * 0.2
+		h = lerpf(y, h, Terrain.sstep(0.85, 1.7, e))
+	# the islet: a low hump of lava, just high enough for the sea lions
+	var q := Vector2((x - ISLET.x) / 13.0, (z - ISLET.y) / 8.0).length()
+	if q < 1.25:
+		h += (2.6 + 1.5 * Terrain.ripple(x * 2.0 + 31.0, z * 2.0)) * (1.0 - Terrain.sstep(0.15, 1.25, q))
+	return h
+
+
+## How much of the ground at (x, z) is the bare lava of the islet, 0 .. 1.
+static func lava(x: float, z: float) -> float:
+	if absf(x - ISLET.x) > 27.0 or absf(z - ISLET.y) > 18.0:
+		return 0.0
+	var q := Vector2((x - ISLET.x) / 13.0, (z - ISLET.y) / 8.0).length()
+	return 1.0 - Terrain.sstep(1.2, 1.7, q + 0.35 * Terrain.ripple(x * 1.7 + 9.0, z * 1.7))
+
+
+## Whether p is at the islet, for the name of the place.
+static func at(p: Vector3) -> bool:
+	return edge(p.x, p.z) < 1.5 or Vector2(p.x, p.z).distance_to(ISLET) < 26.0
+
+
+## How much of the green water of the garden there is at p, 0 .. 1.
+static func water(p: Vector3) -> float:
+	return (1.0 - Terrain.sstep(1.15, 3.2, edge(p.x, p.z))) * (1.0 - Terrain.sstep(20.0, 34.0, -p.y))
+
+
+static func facts() -> Dictionary:
+	var got: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIR + "garden.json"))
+	return got if got is Dictionary else {}
+
+
+# ----------------------------------------------------------------- it comes and goes
+
+func _ready() -> void:
+	instance = self
+	_dust = AssetFactory.make_particles(240, 11.0, 0.028, Color(0.86, 0.80, 0.56, 0.75), Vector3(5.5, 3.0, 5.5),
+			Vector2(0.01, 0.07), Vector3(0.0, -0.006, 0.0), Vector3.UP, 180.0)
+	_dust.name = "Dust"
+	_dust.emitting = false
+	add_child(_dust)
+
+
+func _process(delta: float) -> void:
+	var g := Game.instance
+	if g == null or g.player == null:
+		return
+	var eye := g.player.camera.global_position
+	_dust.global_position = eye
+	if here and edge(eye.x, eye.z) < 2.0:
+		_rock(delta, eye)
+	_t -= delta
+	if _t > 0.0:
+		return
+	_t = 0.25
+	var in_garden := water(eye) > 0.35 and eye.y < -0.5 and Settings.quality > 0
+	if _dust.emitting != in_garden:
+		_dust.emitting = in_garden
+	var d := Vector2(eye.x, eye.z).distance_to(MIDDLE)
+	if not _asked and d < COME + 60.0:
+		_asked = true
+		for path in _files():
+			ResourceLoader.load_threaded_request(path)
+	if _root == null and d < COME and not _planting:
+		_plant(d < IN)
+	elif _root != null and d > LEAVE and not _planting:
+		_root.queue_free()
+		_root = null
+		holds.clear()
+		horses.clear()
+		here = false
+
+
+static func _files() -> PackedStringArray:
+	var out := PackedStringArray()
+	for t in ["algae_albedo", "algae_normal", "wood_albedo", "wood_normal", "carpet_green_albedo", "carpet_green_normal",
+			"carpet_rust_albedo", "carpet_rust_normal", "silt_albedo", "silt_normal", "garden"]:
+		out.append(DIR + t + ".png")
+	return out
+
+
+func _fetch(path: String) -> Resource:
+	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		return load(path)
+	return ResourceLoader.load_threaded_get(path)
+
+
+## Waits for the next frame when this one has had its share.
+func _breath(now: bool) -> void:
+	var spent := Time.get_ticks_usec() - _slice_t0
+	if now or spent < SLICE_USEC:
+		return
+	last_ms = spent / 1000.0
+	worst_ms = maxf(worst_ms, last_ms)
+	await get_tree().process_frame
+	_slice_t0 = Time.get_ticks_usec()
+
+
+## Plants the garden, a little every frame or all of it `now`.
+func _plant(now: bool) -> void:
+	_planting = true
+	_slice_t0 = Time.get_ticks_usec()
+	_facts = facts()
+	_root = Node3D.new()
+	_root.name = "Garden"
+	add_child(_root)
+	var tex := {}
+	for path in _files():
+		tex[path.get_file().get_basename()] = _fetch(path)
+		await _breath(now)
+	Game.instance.terrain.paint_garden(tex)
+	await _survey(now)
+	await _pad(now)
+	var carpet := _algae_material(tex, FAR_END)
+	var soft := _algae_material(tex, 0.0)
+	var wood := ShaderMaterial.new()
+	wood.shader = load("res://shaders/wood.gdshader")
+	wood.set_shader_parameter("albedo_tex", tex["wood_albedo"])
+	wood.set_shader_parameter("normal_tex", tex["wood_normal"])
+	wood.set_shader_parameter("silt_tex", tex["silt_albedo"])
+	# the trees first: they are what one sees from afar
+	var about: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "wood.json"))
+	var body := StaticBody3D.new()
+	body.name = "Wood"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	_root.add_child(body)
+	for t: Dictionary in _facts["trees"]:
+		if _root == null:
+			break
+		_stand(t, about[t["id"]], body, wood, soft)
+		await _breath(now)
+	_known = true
+	if _root:
+		_house()
+	await _sow(carpet, now)
+	here = _root != null
+	_planting = false
+
+
+static func _algae_material(tex: Dictionary, range_end: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/carpet.gdshader")
+	m.set_shader_parameter("albedo_tex", tex["algae_albedo"])
+	m.set_shader_parameter("normal_tex", tex["algae_normal"])
+	m.set_shader_parameter("range_end", range_end)
+	var cut := PackedVector4Array()
+	for c: Array in JSON.parse_string(FileAccess.get_file_as_string(DIR + "algae.json"))["cut"]:
+		cut.append(Vector4(c[0], c[1], c[2], c[3]))
+	m.set_shader_parameter("cut", cut)
+	return m
+
+
+## As it was made: the importer's levels of detail would leave a card out here and there.
+static func _mesh(id: String) -> Mesh:
+	var m := AssetFactory.mesh_from_scene(load(DIR + id + ".glb"), id)
+	m.resource_name = id
+	return m
+
+
+# ----------------------------------------------------------------- the ground
+
+## Takes the height of the ground at the corners of the squares it is drawn with.
+func _survey(now: bool) -> void:
+	_swell = FileAccess.get_file_as_bytes(DIR + "garden_swell.bin")
+	_fine = _facts["swell"][0]
+	var nx := int(RECT.size.x / Terrain.STEP) + 2
+	var nz := int(RECT.size.y / Terrain.STEP) + 2
+	_low.resize(nx * nz)
+	for j in nz:
+		for i in nx:
+			_low[j * nx + i] = Terrain.height_at(RECT.position.x + i * Terrain.STEP, _z0() + j * Terrain.STEP)
+		await _breath(now)
+
+
+## The squares of the ground start at even metres, RECT at an odd one.
+static func _z0() -> float:
+	return floorf(RECT.position.y / Terrain.STEP) * Terrain.STEP
+
+
+## The ground as it is drawn (Terrain.height_fast, without its chunks) at (x, z).
+func _ground(x: float, z: float) -> float:
+	var nx := int(RECT.size.x / Terrain.STEP) + 2
+	var fx := (x - RECT.position.x) / Terrain.STEP
+	var fz := (z - _z0()) / Terrain.STEP
+	var i := clampi(int(fx), 0, nx - 2)
+	var j := clampi(int(fz), 0, int(RECT.size.y / Terrain.STEP))
+	var tx := fx - i
+	var tz := fz - j
+	var a := j * nx + i
+	if tx + tz <= 1.0:
+		return _low[a] + (_low[a + 1] - _low[a]) * tx + (_low[a + nx] - _low[a]) * tz
+	var d := _low[a + nx + 1]
+	return d + (_low[a + nx] - d) * (1.0 - tx) + (_low[a + 1] - d) * (1.0 - tz)
+
+
+## The top of the carpet at (x, z).
+func _carpet(x: float, z: float) -> float:
+	var nx := roundi(RECT.size.x / _fine) + 1
+	var fx := (x - RECT.position.x) / _fine
+	var fz := (z - RECT.position.y) / _fine
+	var i := clampi(int(fx), 0, nx - 2)
+	var j := clampi(int(fz), 0, roundi(RECT.size.y / _fine) - 1)
+	var a := j * nx + i
+	var tx := clampf(fx - i, 0.0, 1.0)
+	var up := lerpf(lerpf(_swell[a], _swell[a + 1], tx), lerpf(_swell[a + nx], _swell[a + nx + 1], tx), clampf(fz - j, 0.0, 1.0))
+	return _ground(x, z) + up / 255.0 * float(_facts["swell"][1]) - float(_facts["swell"][2])
+
+
+## The carpet lies on the ground in swells that the ground, drawn every two metres, has not:
+## a mesh of its own over it, painted alike, which dips under it where the silt is bare.
+func _pad(now: bool) -> void:
+	const SIDE := 40             # squares along a piece: 8 m
+	var nx := roundi(RECT.size.x / _fine)
+	var nz := roundi(RECT.size.y / _fine)
+	var m := SIDE + 1
+	var order := PackedInt32Array()
+	for j in SIDE:
+		for i in SIDE:
+			var a := j * m + i
+			order.append_array([a, a + 1, a + m, a + 1, a + m + 1, a + m])
+	for cz in nz / SIDE:
+		for cx in nx / SIDE:
+			var high := false
+			for j in range(0, m, 4):
+				for i in range(0, m, 4):
+					high = high or _swell[(cz * SIDE + j) * (nx + 1) + cx * SIDE + i] > 18
+			if not high:
+				continue
+			# a row more on each side, for the normals
+			var hs := PackedFloat32Array()
+			hs.resize((m + 2) * (m + 2))
+			for j in m + 2:
+				for i in m + 2:
+					hs[j * (m + 2) + i] = _carpet(RECT.position.x + (cx * SIDE + i - 1) * _fine, RECT.position.y + (cz * SIDE + j - 1) * _fine)
+				await _breath(now)
+			var at := PackedVector3Array()
+			var up := PackedVector3Array()
+			var tint := PackedColorArray()
+			at.resize(m * m)
+			up.resize(m * m)
+			tint.resize(m * m)
+			tint.fill(Color(0.42, 0.36, 0.25, 1.0))
+			for j in m:
+				for i in m:
+					var b := (j + 1) * (m + 2) + i + 1
+					at[j * m + i] = Vector3(RECT.position.x + (cx * SIDE + i) * _fine, hs[b], RECT.position.y + (cz * SIDE + j) * _fine)
+					up[j * m + i] = Vector3(hs[b - 1] - hs[b + 1], 2.0 * _fine, hs[b - m - 2] - hs[b + m + 2]).normalized()
+				await _breath(now)
+			if _root == null:
+				return
+			var arrays := []
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX] = at
+			arrays[Mesh.ARRAY_NORMAL] = up
+			arrays[Mesh.ARRAY_COLOR] = tint
+			arrays[Mesh.ARRAY_INDEX] = order
+			var mesh := ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			mesh.surface_set_material(0, Game.instance.terrain.material())
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			mi.visibility_range_end = 38.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Settings.quality >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_root.add_child(mi)
+			await _breath(now)
+
+
+# ----------------------------------------------------------------- the trees
+
+func _stand(t: Dictionary, about: Dictionary, body: StaticBody3D, wood: Material, soft: Material) -> void:
+	var c := Vector2(t["at"][0], t["at"][1])
+	var k := float(t["scale"])
+	# across the ground it lies on
+	var lie := 2.2
+	var up := Vector3(_ground(c.x - lie, c.y) - _ground(c.x + lie, c.y), 2.0 * lie, _ground(c.x, c.y - lie) - _ground(c.x, c.y + lie)).normalized()
+	var turn := Seabed.basis_up(up, deg_to_rad(float(t["yaw"])), 1.0)
+	var xf := Transform3D(turn, Vector3(c.x, _ground(c.x, c.y), c.y))
+	for part in ["", "_fur"]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = _mesh(t["id"] + part)
+		mi.material_override = wood if part == "" else soft
+		mi.transform = Transform3D(turn.scaled(Vector3.ONE * k), xf.origin)
+		mi.visibility_range_end = 75.0 if part == "" else 15.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part == "" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_root.add_child(mi)
+	for s: Array in about["solid"]:
+		var a := xf * (Vector3(s[0], s[1], s[2]) * k)
+		var b := xf * (Vector3(s[3], s[4], s[5]) * k)
+		var shape := CapsuleShape3D.new()
+		shape.radius = float(s[6]) * k
+		shape.height = a.distance_to(b) + 2.0 * shape.radius
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		var along := (b - a).normalized()
+		cs.transform = Transform3D(Basis(Quaternion(Vector3.UP, along)), (a + b) * 0.5)
+		body.add_child(cs)
+		# what is thick and rises from the ground: the fish swim round it
+		if not _known and shape.radius > 0.07 and minf(a.y, b.y) < _ground(a.x, a.z) + 0.8:
+			var m := (a + b) * 0.5
+			WorldDecor.add_obstacle(m.x, m.z, shape.radius + Vector2(a.x - b.x, a.z - b.z).length() * 0.5, maxf(a.y, b.y) + shape.radius)
+	var twigs := []
+	for h: Array in about["holds"]:
+		twigs.append([xf * (Vector3(h[0], h[1], h[2]) * k), (turn * Vector3(h[3], h[4], h[5])).normalized()])
+	holds.append(twigs)
+
+
+# ----------------------------------------------------------------- the seahorses
+
+## Each holds on to its twig, which goes through the ring of its tail (the model's x axis),
+## and keeps upright whichever way the twig slopes.
+func _house() -> void:
+	for h: Array in _facts["horses"]:
+		var twig: Array = holds[int(h[0])][int(h[1])]
+		var along: Vector3 = twig[1] * float(h[4])
+		var x := along.lerp(Vector3(along.x, 0.0, along.z).normalized(), 0.6).normalized()
+		var y := (Vector3.UP - x * x.y).normalized()
+		var mi := MeshInstance3D.new()
+		mi.mesh = Fauna.mesh("seahorse")
+		mi.set_instance_shader_parameter("dye", DYES[int(h[3])])
+		mi.visibility_range_end = 16.0
+		mi.basis = Basis(x, y, x.cross(y)).scaled(Vector3.ONE * float(h[2]))
+		mi.position = twig[0]
+		_root.add_child(mi)
+		horses.append({"node": mi, "rest": Basis(x, y, x.cross(y)), "size": float(h[2]), "shy": 0.0})
+
+
+## They rock with the same swell as the algae, and lean away behind their twig from a diver
+## who comes close.
+func _rock(delta: float, eye: Vector3) -> void:
+	var t := Time.get_ticks_msec() / 1000.0
+	for h: Dictionary in horses:
+		var mi: MeshInstance3D = h["node"]
+		var at := mi.position
+		var off := eye - at
+		var far := off.length()
+		if far > 16.0:
+			continue
+		var rest: Basis = h["rest"]
+		var shy := 1.0 - smoothstep(0.7, 1.7, far)
+		h["shy"] = lerpf(h["shy"], -signf(off.dot(rest.z)) * shy, 1.0 - exp(-0.8 * delta))
+		var ph := t * 1.15 - at.x * 0.21 - at.z * 0.13
+		var swell := sin(ph) + 0.35 * sin(ph * 2.3 + 1.0)
+		# the swell runs to the south-east; what of it crosses the twig rocks them about it
+		var push := Vector3(0.86, 0.0, 0.50)
+		var rock := 0.11 * swell * push.dot(rest.z) + 0.03 * sin(t * 0.7 + at.x * 3.0) + 0.34 * float(h["shy"])
+		var roll := -0.045 * swell * push.dot(rest.x) + 0.02 * sin(t * 0.9 + at.z * 5.0)
+		mi.basis = (rest * Basis(Vector3.RIGHT, rock) * Basis(Vector3.BACK, roll)).scaled(Vector3.ONE * float(h["size"]))
+
+
+# ----------------------------------------------------------------- the carpet
+
+## Every clump stands on the swells of the carpet, leaning with them; the squares of a few
+## metres are drawn whole near the diver and with a few cards beyond.
+func _sow(mat: Material, now: bool) -> void:
+	var rows := FileAccess.get_file_as_bytes(DIR + "garden.bin").to_float32_array()
+	var kinds: Array = _facts["kinds"]
+	var whole: Array[Mesh] = []
+	var few: Array[Mesh] = []
+	for id: String in kinds:
+		whole.append(_mesh(id))
+		few.append(_mesh(id + "_far"))
+		await _breath(now)
+	for run: Array in _facts["runs"]:
+		var first := int(run[3])
+		var n := int(run[4])
+		var buf := PackedFloat32Array()
+		buf.resize(n * 12)
+		for i in n:
+			var r := (first + i) * 4
+			var x := rows[r]
+			var z := rows[r + 1]
+			var s := rows[r + 3]
+			var y := _carpet(x, z)
+			var dx := clampf((_carpet(x + 0.25, z) - y) * 3.0, -0.6, 0.6)
+			var dz := clampf((_carpet(x, z + 0.25) - y) * 3.0, -0.6, 0.6)
+			y -= 0.02
+			var c := cos(rows[r + 2]) * s
+			var d := sin(rows[r + 2]) * s
+			# sheared to the slope rather than tilted: the sprigs keep upright
+			var o := i * 12
+			buf[o] = c
+			buf[o + 1] = 0.0
+			buf[o + 2] = d
+			buf[o + 3] = x
+			buf[o + 4] = c * dx - d * dz
+			buf[o + 5] = s
+			buf[o + 6] = d * dx + c * dz
+			buf[o + 7] = y
+			buf[o + 8] = -d
+			buf[o + 9] = 0.0
+			buf[o + 10] = c
+			buf[o + 11] = z
+			if (i & 31) == 31:
+				await _breath(now)
+		if _root == null:
+			return
+		var kind := int(run[2])
+		_group(whole[kind], buf, n, mat, 0.0, NEAR_END)
+		_group(few[kind], buf, n, mat, NEAR_END, FAR_END + 4.0)
+		await _breath(now)
+
+
+func _group(mesh: Mesh, buf: PackedFloat32Array, n: int, mat: Material, from: float, to: float) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = n
+	mm.buffer = buf
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.visibility_range_begin = from
+	mi.visibility_range_end = to
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if from == 0.0 and Settings.quality >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root.add_child(mi)
