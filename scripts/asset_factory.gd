@@ -450,11 +450,16 @@ static func make_bubbles(amount: int, lifetime: float, size: float, box: Vector3
 	pm.turbulence_noise_scale = 2.4
 	pm.turbulence_influence_min = 0.02
 	pm.turbulence_influence_max = 0.07
+	((p.draw_pass_1 as QuadMesh).material as StandardMaterial3D).albedo_texture = bubble_texture()
+	return fade_near(p, 0.16, 0.42)
+
+
+## The particles nearer to the eye than `to` metres fade, those within `from` are gone.
+static func fade_near(p: GPUParticles3D, from: float, to: float) -> GPUParticles3D:
 	var m := (p.draw_pass_1 as QuadMesh).material as StandardMaterial3D
-	m.albedo_texture = bubble_texture()
 	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
-	m.distance_fade_min_distance = 0.16
-	m.distance_fade_max_distance = 0.42
+	m.distance_fade_min_distance = from
+	m.distance_fade_max_distance = to
 	return p
 
 

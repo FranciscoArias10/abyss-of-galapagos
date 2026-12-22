@@ -36,14 +36,15 @@ static func near_obstacles(p: Vector3, r: float) -> bool:
 	return false
 
 
-static func is_blocked(x: float, z: float, margin := 0.0) -> bool:
+## Whether (x, z) is in the footprint of a rock or, given y, whether one stands as high there.
+static func is_blocked(x: float, z: float, margin := 0.0, y := -INF) -> bool:
 	var k := Vector2i(floori(x / OB_CELL), floori(z / OB_CELL))
 	if _obstacles.has(k):
 		for o: Vector4 in _obstacles[k]:
 			var dx := x - o.x
 			var dz := z - o.y
 			var rr := o.z + margin
-			if dx * dx + dz * dz < rr * rr:
+			if dx * dx + dz * dz < rr * rr and y < o.w + margin:
 				return true
 	return false
 
@@ -265,7 +266,7 @@ static func chunk_in_tree(job: Dictionary) -> bool:
 static func _slice(job: Dictionary) -> bool:
 	var spent := Time.get_ticks_usec() - _slice_t0
 	if not job["sliced"] or spent < SLICE_USEC:
-		return true
+		return is_instance_valid(job["chunk"])      # it may have gone in a step that stopped half way
 	worst_slice_ms = maxf(worst_slice_ms, spent / 1000.0)
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	_slice_t0 = Time.get_ticks_usec()
@@ -1690,6 +1691,23 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 			var c2 := Vector2(spots[1][0], spots[1][1])
 			if c2.length() > 220.0:
 				_sharks(root, rng, sea_point(rng, c2, 40.0, 25.0))
+	# groupers and sea lions all along the coasts, and the garden of Camaño has its own
+	rng = RandomNumberGenerator.new()
+	rng.seed = 1535
+	for i in 3:
+		_creature(root, rng, "grouper", sea_point(rng, Vector2.ZERO, 90.0), 14.0)
+	_creature(root, rng, "sea_lion", sea_point(rng, Vector2.ZERO, 60.0), 45.0)
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() < 220.0:
+				continue
+			if si % 2 == 1:
+				_creature(root, rng, "grouper", sea_point(rng, c, 18.0), 14.0)
+			if si % 3 == 0:
+				_creature(root, rng, "sea_lion", sea_point(rng, c, 20.0), 40.0)
+	Camano.animals(root, rng)
 
 
 static func _school(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, p: Vector2, nmin: int, nmax: int,

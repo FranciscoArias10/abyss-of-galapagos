@@ -42,6 +42,8 @@ instance uniform float swim_phase = 0.0;
 instance uniform float swim_amount = 1.0;
 instance uniform float turn = 0.0;
 instance uniform vec3 dye = vec3(1.0);     // no two seahorses have the same colour
+// the whole body bent like a bow, head and tail alike: to its right and up, radians from snout to tail
+instance uniform vec2 curl = vec2(0.0);
 
 varying vec3 wp;
 varying float thin;
@@ -120,6 +122,18 @@ void vertex() {
 		}
 		VERTEX.x += turn * t * t * L * 0.12;
 		NORMAL = normalize(vec3(NORMAL.x, NORMAL.y, NORMAL.z - turn * 2.0 * t * 0.12 * NORMAL.x));
+	}
+	float bow = length(curl);
+	if (bow > 0.001) {
+		vec2 side = curl / bow;
+		float a = (0.5 - (VERTEX.z - z_head) / L) * bow;
+		float r = L / bow;
+		float h = dot(VERTEX.xy, side);
+		VERTEX = vec3(VERTEX.xy + side * (r - (r - h) * cos(a) - h), z_head + 0.5 * L - (r - h) * sin(a));
+		h = dot(NORMAL.xy, side);
+		NORMAL = vec3(NORMAL.xy + side * (h * cos(a) - NORMAL.z * sin(a) - h), NORMAL.z * cos(a) + h * sin(a));
+		h = dot(T.xy, side);
+		T = vec3(T.xy + side * (h * cos(a) - T.z * sin(a) - h), T.z * cos(a) + h * sin(a));
 	}
 	if (time_freq > 0.0) {
 		// no two fish of a school are the same size, nor point quite the same way

@@ -18,6 +18,8 @@ extends Node3D
 ##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
 ##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
 ##   those frames too: checks that nothing pops or vanishes while you move
+##   --track=sea_lion (any of SeaCreature.KINDS) keeps the nearest one in view and
+##   prints how far it is every second
 ##   --site=cave_gruta[,N] --dive=far (or all) swims through a cave by itself and
 ##   says where it got stuck (tools/cave_pilot.gd)
 ##   --hitch=MS prints every frame slower than that; --fauna_check
@@ -550,6 +552,17 @@ func _process(delta: float) -> void:
 		Input.action_press("move_back")      # test: swim backward
 	if args.has("press") and player:
 		_press_test()
+	if args.has("track") and player and _frame > 30:
+		var c: SeaCreature = null
+		for n: Node in get_tree().get_nodes_in_group("sea_creatures"):
+			var s := n as SeaCreature
+			if s.kind == args["track"] and (c == null or s.global_position.distance_to(player.global_position) < c.global_position.distance_to(player.global_position)):
+				c = s
+		if c:
+			var to := c.global_position - player.camera.global_position
+			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
+			if _frame % 60 == 0:
+				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, c.kind, to.length(), -c.global_position.y, c.vel.length(), c._mood])
 	if args.has("near_t") and player and _t >= float(args["near_t"]) and not has_meta("near_done"):
 		set_meta("near_done", true)
 		_stand_near()
@@ -686,12 +699,15 @@ func _update_atmosphere(delta: float) -> void:
 			want = 0.0
 		_ray_fade = move_toward(_ray_fade, want * lerpf(1.0, 0.35, green), delta * 1.5)
 		god_rays.update(cp, sun_dir, _ray_fade, env.fog_density, sun.global_transform.basis.z)
+		god_rays.tint(green)
 	if water_mat:
 		var under := c if cam_y <= 0.0 else Color(0.04 * lum, 0.3 * lum, 0.38 * lum)
 		var sd := sun.global_transform.basis.z
 		for m in [water_mat, far_sea_mat]:
 			if m:
 				m.set_shader_parameter("underwater_color", under)
+				# green water lets the green through, not the blue: the surface seen from under it
+				m.set_shader_parameter("absorb", Vector3(0.32, 0.065, 0.05).lerp(Vector3(0.14, 0.11, 0.50), green if cam_y <= 0.0 else 0.0))
 				m.set_shader_parameter("sun_dir", sd)
 				m.set_shader_parameter("sky_horizon", skyc[0])
 				m.set_shader_parameter("sky_zenith", skyc[1])

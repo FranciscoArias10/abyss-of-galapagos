@@ -256,6 +256,7 @@ func _ready() -> void:
 	# marine snow drifting through the water column around the diver
 	_snow = AssetFactory.make_particles(700, 9.0, 0.05, Color(0.85, 0.92, 1.0, 0.45),
 			Vector3(14, 8, 14), Vector2(0.0, 0.15), Vector3(0, -0.05, 0), Vector3.DOWN, 180.0)
+	AssetFactory.fade_near(_snow, 0.7, 2.6)      # up against the glass a flake would look like a snowball
 	add_child(_snow)
 	_breath = AssetFactory.make_bubbles(16, 2.8, 0.036, Vector3(0.05, 0.04, 0.04), 0.6)
 	_breath.position = Vector3(0, -0.45, -0.7)

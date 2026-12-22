@@ -471,8 +471,8 @@ def make_ground(only=()):
             p = rng.uniform(-0.05, tile + 0.05, (n, 2))
             r = 0.0010 + 0.0055 * rng.uniform(0.0, 1.0, n) ** 6
             c = algae.ramp(rng.uniform(0.0, 1.0, n), stops) * rng.uniform(0.5, 1.4, (n, 1))
-            pale = rng.uniform(0.0, 1.0, n) < 0.010
-            c[pale] = np.array([0.46, 0.40, 0.30])
+            pale = rng.uniform(0.0, 1.0, n) < 0.007
+            c[pale] = np.array([0.24, 0.185, 0.105])
             s.beads(np.concatenate([p, (lift(p[:, 0], p[:, 1]) + r * 0.25)[:, None]], axis=1), rng.normal(0.0, 1.0, (n, 3)), r, c * 0.8, c, 0.1, 4, 6)
             sc.collection.objects.link(bpy.data.objects.new("crumbs", s.mesh("crumbs")))
             sow(sc, rng, lots(rng, "fluff", 2), 420, 0.04, tile, lift, 1.4, where(5, -0.1, 0.8))

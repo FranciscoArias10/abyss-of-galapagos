@@ -1,4 +1,4 @@
-"""Godot import settings for the baked PBR texture sets.
+"""Godot import settings for the baked PBR texture sets, and for the models made of cards.
 
     python tools/texture_imports.py [--dry]
 
@@ -13,6 +13,10 @@ it samples, so the fronds neither shimmer nor thin out in the distance. The
 script writes the [params] of each <png>.import file and deletes the stale
 imported copy, so the next `godot --headless --import` re-imports exactly the
 textures it changed.
+
+The importer also makes levels of detail for every model, which for tufts of
+cards means leaving a card out here and there: the ones in CARDS go without
+(their far versions are models of their own).
 """
 import glob
 import os
@@ -47,6 +51,9 @@ SETS = [
     ("assets/camano/*_albedo.png", 2, DATA),
     ("assets/camano/*_normal.png", 1),
 ]
+
+CARDS = ["assets/camano/*_fur.glb", "assets/camano/*_far.glb", "assets/camano/*_[0-9].glb"]
+WOOD = ("tree", "branch")          # but the trunks themselves, solid, may be simplified
 
 PARAMS = """compress/mode=2
 compress/high_quality={hq}
@@ -99,14 +106,37 @@ def write_import(png, normal, data=False):
         return False
     if not DRY:
         open(imp, "w", encoding="utf-8", newline="\n").write(new)
-        # drop the stale imported copy so `godot --import` rebuilds it
-        name = os.path.basename(png)
-        for f in glob.glob(os.path.join(ROOT, ".godot", "imported", glob.escape(name) + "-*")):
-            os.remove(f)
+        drop_imported(png)
+    return True
+
+
+def drop_imported(path):
+    """The stale imported copy goes, so `godot --import` rebuilds it."""
+    for f in glob.glob(os.path.join(ROOT, ".godot", "imported", glob.escape(os.path.basename(path)) + "-*")):
+        os.remove(f)
+
+
+def write_model(glb):
+    imp = glb + ".import"
+    if not os.path.exists(imp):
+        print("  not imported yet, run this again afterwards:", os.path.relpath(glb, ROOT))
+        return False
+    text = open(imp, encoding="utf-8").read()
+    new = text.replace("meshes/generate_lods=true", "meshes/generate_lods=false")
+    if new == text:
+        return False
+    if not DRY:
+        open(imp, "w", encoding="utf-8", newline="\n").write(new)
+        drop_imported(glb)
     return True
 
 
 def main():
+    models = sorted({f for p in CARDS for f in glob.glob(os.path.join(ROOT, p))
+                     if f.endswith("_fur.glb") or not os.path.basename(f).startswith(WOOD)})
+    for glb in models:
+        if write_model(glb):
+            print("updated", os.path.relpath(glb, ROOT))
     changed = 0
     total = 0
     for pattern, normal, *data in SETS:

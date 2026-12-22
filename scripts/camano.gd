@@ -11,6 +11,7 @@ extends Node3D
 ##   themselves are planted in the background as the diver comes near, in squares of a few
 ##   metres, and stand only as far as the eye can tell them from the painting.
 ## - water(): the sea is greener and thicker there.
+## - GardenLife: its seahorses and batfish; animals(): the larger ones, that come and go.
 
 const NAME := "Islote Camaño"
 const DIR := "res://assets/camano/"
@@ -31,19 +32,17 @@ const SEA := Color(0.175, 0.225, 0.165)    # the water over the garden: green wi
 const HAZE := 0.14
 const SUN := 0.62            # what is left of the sun under it
 
-# brown and orange as in the photo, golden, grey, wine red
-const DYES := [Vector3(1.0, 1.0, 1.0), Vector3(1.45, 1.25, 0.62), Vector3(0.70, 0.80, 0.86), Vector3(1.0, 0.58, 0.55)]
-
 static var instance: Camano
 static var _known := false           # the fish know of its trunks (WorldDecor.add_obstacle)
 
 var holds: Array[Array] = []         # of each tree, the twigs a seahorse can sit on: [where, which way it runs]
-var horses: Array[Dictionary] = []
+var life: GardenLife
 var here := false
 var _root: Node3D
 var _asked := false
 var _planting := false
 var _facts := {}
+var _models := {}                    # id -> its mesh, while the garden is there
 var _t := 0.0
 var _slice_t0 := 0
 var last_ms := 0.0
@@ -101,6 +100,18 @@ static func water(p: Vector3) -> float:
 	return (1.0 - Terrain.sstep(1.15, 3.2, edge(p.x, p.z))) * (1.0 - Terrain.sstep(20.0, 34.0, -p.y))
 
 
+## The animals that swim about the garden, there from the start like all the larger ones.
+static func animals(root: Node3D, rng: RandomNumberGenerator) -> void:
+	for p: Vector2 in [Vector2(1229.0, 640.0), Vector2(1247.0, 637.0)]:
+		WorldDecor._creature(root, rng, "grouper", p, 9.0)
+	for i in 2:
+		WorldDecor._creature(root, rng, "sea_lion", MIDDLE + Vector2(14.0 - 16.0 * i, -6.0), 22.0)
+	WorldDecor._creature(root, rng, "turtle", MIDDLE + Vector2(-12.0, 4.0), 24.0)
+	WorldDecor._school(root, rng, Fauna.mesh("salema"), MIDDLE + Vector2(6.0, -2.0), 40, 40, Vector3(2.8, 1.0, 2.8), 0.5, 0.42)
+	WorldDecor._school(root, rng, Fauna.mesh("angelfish"), MIDDLE + Vector2(-6.0, 1.0), 4, 4, Vector3(2.0, 0.6, 2.0), 0.3, 0.16)
+	WorldDecor._school(root, rng, Fauna.mesh("snapper"), MIDDLE + Vector2(10.0, 6.0), 16, 16, Vector3(2.2, 0.8, 2.2), 0.3, 0.2)
+
+
 static func facts() -> Dictionary:
 	var got: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIR + "garden.json"))
 	return got if got is Dictionary else {}
@@ -110,8 +121,9 @@ static func facts() -> Dictionary:
 
 func _ready() -> void:
 	instance = self
-	_dust = AssetFactory.make_particles(240, 11.0, 0.028, Color(0.86, 0.80, 0.56, 0.75), Vector3(5.5, 3.0, 5.5),
+	_dust = AssetFactory.make_particles(420, 11.0, 0.020, Color(0.80, 0.80, 0.52, 0.70), Vector3(5.5, 3.0, 5.5),
 			Vector2(0.01, 0.07), Vector3(0.0, -0.006, 0.0), Vector3.UP, 180.0)
+	AssetFactory.fade_near(_dust, 0.3, 1.3)
 	_dust.name = "Dust"
 	_dust.emitting = false
 	add_child(_dust)
@@ -123,8 +135,8 @@ func _process(delta: float) -> void:
 		return
 	var eye := g.player.camera.global_position
 	_dust.global_position = eye
-	if here and edge(eye.x, eye.z) < 2.0:
-		_rock(delta, eye)
+	if life and edge(eye.x, eye.z) < 2.0:
+		life.live(delta, eye)
 	_t -= delta
 	if _t > 0.0:
 		return
@@ -135,15 +147,18 @@ func _process(delta: float) -> void:
 	var d := Vector2(eye.x, eye.z).distance_to(MIDDLE)
 	if not _asked and d < COME + 60.0:
 		_asked = true
-		for path in _files():
+		_facts = facts()
+		for path in _files() + _scenes():
 			ResourceLoader.load_threaded_request(path)
 	if _root == null and d < COME and not _planting:
 		_plant(d < IN)
 	elif _root != null and d > LEAVE and not _planting:
 		_root.queue_free()
 		_root = null
+		_models.clear()
+		_asked = false
+		life = null
 		holds.clear()
-		horses.clear()
 		here = false
 
 
@@ -152,6 +167,18 @@ static func _files() -> PackedStringArray:
 	for t in ["algae_albedo", "algae_normal", "wood_albedo", "wood_normal", "carpet_green_albedo", "carpet_green_normal",
 			"carpet_rust_albedo", "carpet_rust_normal", "silt_albedo", "silt_normal", "garden"]:
 		out.append(DIR + t + ".png")
+	return out
+
+
+## The models of everything that grows or lies in the garden.
+func _scenes() -> PackedStringArray:
+	var out := PackedStringArray()
+	for t: Dictionary in _facts["trees"]:
+		for part in ["", "_fur"]:
+			if not out.has(DIR + t["id"] + part + ".glb"):
+				out.append(DIR + t["id"] + part + ".glb")
+	for id: String in _facts["kinds"]:
+		out.append_array([DIR + id + ".glb", DIR + id + "_far.glb"])
 	return out
 
 
@@ -176,7 +203,6 @@ func _breath(now: bool) -> void:
 func _plant(now: bool) -> void:
 	_planting = true
 	_slice_t0 = Time.get_ticks_usec()
-	_facts = facts()
 	_root = Node3D.new()
 	_root.name = "Garden"
 	add_child(_root)
@@ -188,27 +214,31 @@ func _plant(now: bool) -> void:
 	await _survey(now)
 	await _pad(now)
 	var carpet := _algae_material(tex, FAR_END)
+	await _breath(now)
 	var soft := _algae_material(tex, 0.0)
 	var wood := ShaderMaterial.new()
 	wood.shader = load("res://shaders/wood.gdshader")
 	wood.set_shader_parameter("albedo_tex", tex["wood_albedo"])
 	wood.set_shader_parameter("normal_tex", tex["wood_normal"])
 	wood.set_shader_parameter("silt_tex", tex["silt_albedo"])
+	await _breath(now)
 	# the trees first: they are what one sees from afar
 	var about: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DIR + "wood.json"))
-	var body := StaticBody3D.new()
-	body.name = "Wood"
-	body.collision_layer = 1
-	body.collision_mask = 0
-	_root.add_child(body)
+	await _breath(now)
 	for t: Dictionary in _facts["trees"]:
+		for part in ["", "_fur"]:
+			_mesh(t["id"] + part)
+			await _breath(now)
 		if _root == null:
 			break
-		_stand(t, about[t["id"]], body, wood, soft)
+		_stand(t, about[t["id"]], wood, soft)
 		await _breath(now)
 	_known = true
 	if _root:
-		_house()
+		life = GardenLife.new()
+		_root.add_child(life)
+		life.setup(self, _facts["horses"], holds, _facts["bare"])
+	await _breath(now)
 	await _sow(carpet, now)
 	here = _root != null
 	_planting = false
@@ -227,11 +257,14 @@ static func _algae_material(tex: Dictionary, range_end: float) -> ShaderMaterial
 	return m
 
 
-## As it was made: the importer's levels of detail would leave a card out here and there.
-static func _mesh(id: String) -> Mesh:
-	var m := AssetFactory.mesh_from_scene(load(DIR + id + ".glb"), id)
-	m.resource_name = id
-	return m
+## The mesh of a model just as it was imported: nothing is read back from the graphics card.
+## (tools/texture_imports.py keeps the importer from thinning the cards out with distance.)
+func _mesh(id: String) -> Mesh:
+	if not _models.has(id):
+		var scene := (_fetch(DIR + id + ".glb") as PackedScene).instantiate()
+		_models[id] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		scene.free()
+	return _models[id]
 
 
 # ----------------------------------------------------------------- the ground
@@ -281,6 +314,11 @@ func _carpet(x: float, z: float) -> float:
 	var tx := clampf(fx - i, 0.0, 1.0)
 	var up := lerpf(lerpf(_swell[a], _swell[a + 1], tx), lerpf(_swell[a + nx], _swell[a + nx + 1], tx), clampf(fz - j, 0.0, 1.0))
 	return _ground(x, z) + up / 255.0 * float(_facts["swell"][1]) - float(_facts["swell"][2])
+
+
+## What one can rest on at (x, z): the ground, or the carpet where it stands over it.
+func top(x: float, z: float) -> float:
+	return maxf(_ground(x, z), _carpet(x, z))
 
 
 ## The carpet lies on the ground in swells that the ground, drawn every two metres, has not:
@@ -344,7 +382,7 @@ func _pad(now: bool) -> void:
 
 # ----------------------------------------------------------------- the trees
 
-func _stand(t: Dictionary, about: Dictionary, body: StaticBody3D, wood: Material, soft: Material) -> void:
+func _stand(t: Dictionary, about: Dictionary, wood: Material, soft: Material) -> void:
 	var c := Vector2(t["at"][0], t["at"][1])
 	var k := float(t["scale"])
 	# across the ground it lies on
@@ -360,6 +398,10 @@ func _stand(t: Dictionary, about: Dictionary, body: StaticBody3D, wood: Material
 		mi.visibility_range_end = 75.0 if part == "" else 15.0
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if part == "" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_root.add_child(mi)
+	var body := StaticBody3D.new()
+	body.name = "Wood"
+	body.collision_layer = 1
+	body.collision_mask = 0
 	for s: Array in about["solid"]:
 		var a := xf * (Vector3(s[0], s[1], s[2]) * k)
 		var b := xf * (Vector3(s[3], s[4], s[5]) * k)
@@ -375,53 +417,11 @@ func _stand(t: Dictionary, about: Dictionary, body: StaticBody3D, wood: Material
 		if not _known and shape.radius > 0.07 and minf(a.y, b.y) < _ground(a.x, a.z) + 0.8:
 			var m := (a + b) * 0.5
 			WorldDecor.add_obstacle(m.x, m.z, shape.radius + Vector2(a.x - b.x, a.z - b.z).length() * 0.5, maxf(a.y, b.y) + shape.radius)
+	_root.add_child(body, true)     # with all its shapes: the engine puts them together once
 	var twigs := []
 	for h: Array in about["holds"]:
 		twigs.append([xf * (Vector3(h[0], h[1], h[2]) * k), (turn * Vector3(h[3], h[4], h[5])).normalized()])
 	holds.append(twigs)
-
-
-# ----------------------------------------------------------------- the seahorses
-
-## Each holds on to its twig, which goes through the ring of its tail (the model's x axis),
-## and keeps upright whichever way the twig slopes.
-func _house() -> void:
-	for h: Array in _facts["horses"]:
-		var twig: Array = holds[int(h[0])][int(h[1])]
-		var along: Vector3 = twig[1] * float(h[4])
-		var x := along.lerp(Vector3(along.x, 0.0, along.z).normalized(), 0.6).normalized()
-		var y := (Vector3.UP - x * x.y).normalized()
-		var mi := MeshInstance3D.new()
-		mi.mesh = Fauna.mesh("seahorse")
-		mi.set_instance_shader_parameter("dye", DYES[int(h[3])])
-		mi.visibility_range_end = 16.0
-		mi.basis = Basis(x, y, x.cross(y)).scaled(Vector3.ONE * float(h[2]))
-		mi.position = twig[0]
-		_root.add_child(mi)
-		horses.append({"node": mi, "rest": Basis(x, y, x.cross(y)), "size": float(h[2]), "shy": 0.0})
-
-
-## They rock with the same swell as the algae, and lean away behind their twig from a diver
-## who comes close.
-func _rock(delta: float, eye: Vector3) -> void:
-	var t := Time.get_ticks_msec() / 1000.0
-	for h: Dictionary in horses:
-		var mi: MeshInstance3D = h["node"]
-		var at := mi.position
-		var off := eye - at
-		var far := off.length()
-		if far > 16.0:
-			continue
-		var rest: Basis = h["rest"]
-		var shy := 1.0 - smoothstep(0.7, 1.7, far)
-		h["shy"] = lerpf(h["shy"], -signf(off.dot(rest.z)) * shy, 1.0 - exp(-0.8 * delta))
-		var ph := t * 1.15 - at.x * 0.21 - at.z * 0.13
-		var swell := sin(ph) + 0.35 * sin(ph * 2.3 + 1.0)
-		# the swell runs to the south-east; what of it crosses the twig rocks them about it
-		var push := Vector3(0.86, 0.0, 0.50)
-		var rock := 0.11 * swell * push.dot(rest.z) + 0.03 * sin(t * 0.7 + at.x * 3.0) + 0.34 * float(h["shy"])
-		var roll := -0.045 * swell * push.dot(rest.x) + 0.02 * sin(t * 0.9 + at.z * 5.0)
-		mi.basis = (rest * Basis(Vector3.RIGHT, rock) * Basis(Vector3.BACK, roll)).scaled(Vector3.ONE * float(h["size"]))
 
 
 # ----------------------------------------------------------------- the carpet
@@ -433,8 +433,10 @@ func _sow(mat: Material, now: bool) -> void:
 	var kinds: Array = _facts["kinds"]
 	var whole: Array[Mesh] = []
 	var few: Array[Mesh] = []
+	await _breath(now)
 	for id: String in kinds:
 		whole.append(_mesh(id))
+		await _breath(now)
 		few.append(_mesh(id + "_far"))
 		await _breath(now)
 	for run: Array in _facts["runs"]:

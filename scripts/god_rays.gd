@@ -99,6 +99,12 @@ static func ray_direction(sun_dir: Vector3) -> Vector3:
 
 ## strength: 0 hides them (night, above water, inside the habitat).
 ## light: where the light comes from (the shadows' direction, not refracted).
+## The colour of the beams: the open sea's or, over the garden of Camaño, its green water's.
+func tint(green: float) -> void:
+	mat.set_shader_parameter("color_top", Color(0.80, 0.97, 1.0).lerp(Color(0.88, 0.96, 0.60), green))
+	mat.set_shader_parameter("color_deep", Color(0.32, 0.80, 0.94).lerp(Color(0.48, 0.66, 0.30), green))
+
+
 func update(cam: Vector3, sun_dir: Vector3, strength: float, fog_density: float, light: Vector3) -> void:
 	Caves.shine(-light, strength if light.y > 0.3 else 0.0)
 	visible = strength > 0.003 and cam.y < 4.0
