@@ -1,7 +1,7 @@
 class_name SpeciesData
 extends RefCounted
 ## Complete marine species encyclopedia for Abyss of Galápagos.
-## Clearly indicates conservation status (endangered / protected / hostile monster)
+## Clearly indicates conservation status (endangered / vulnerable / protected / hostile monster)
 ## and whether each species is edible or must NOT be eaten.
 
 const ENTRIES := [
@@ -46,6 +46,16 @@ const ENTRIES := [
 		"desc": "Pez rojo salmón con manchas claras en el lomo que patrulla a media agua en grupos compactos junto a paredes volcánicas.",
 	},
 	{
+		"id": "snapper",
+		"name": "Pargo Azul y Dorado",
+		"sci": "Lutjanus viridis",
+		"status": "edible",
+		"badge": "COMESTIBLE",
+		"edible_text": "Sí — Pez de cardumen abundante (pesca/cocina planeada).",
+		"depth": "3 – 30 m (Arrecife rocoso)",
+		"desc": "Pez amarillo vivo con cinco líneas azul pálido bordeadas de negro. De día descansa en grupos apretados junto a las rocas y de noche se dispersa a cazar.",
+	},
+	{
 		"id": "hammerhead",
 		"name": "Tiburón Martillo Festoneado",
 		"sci": "Sphyrna lewini",
@@ -66,14 +76,74 @@ const ENTRIES := [
 		"desc": "Reptil marino pacífico que pasta algas sobre las rocas volcánicas y anida en las playas del archipiélago. Totalmente protegida por ley.",
 	},
 	{
-		"id": "eagle_ray",
-		"name": "Raya Águila Moteada",
-		"sci": "Aetobatus narinari",
+		"id": "sea_lion",
+		"name": "Lobo Marino de Galápagos",
+		"sci": "Zalophus wollebaeki",
 		"status": "endangered",
 		"badge": "EN PELIGRO · NO COMER",
-		"edible_text": "PROHIBIDO — Especie vulnerable/en peligro. No comestible.",
+		"edible_text": "PROHIBIDO — Especie en peligro, propia de estas islas. Se mira, no se toca.",
+		"depth": "0 – 50 m (Costas, bahías e islotes)",
+		"desc": "Bajo el agua es puro juego: da vueltas alrededor del buzo, se pone panza arriba y suelta burbujas. Respira aire, así que cada pocos minutos sube a la superficie. Suele haber en el Islote Camaño.",
+	},
+	{
+		"id": "seahorse",
+		"name": "Caballito de Mar del Pacífico",
+		"sci": "Hippocampus ingens",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Especie vulnerable. No lo toques ni lo sueltes de su rama.",
+		"depth": "1 – 60 m (Algas, raíces y ramas hundidas)",
+		"desc": "Uno de los caballitos más grandes del mundo: llega a 30 cm. Se sujeta con la cola a ramas y raíces, y cambia de color para parecerse a ellas. Es el macho quien lleva las crías en su bolsa. Búscalo en los mangles hundidos del Islote Camaño.",
+	},
+	{
+		"id": "grouper",
+		"name": "Bacalao de Galápagos (Mero)",
+		"sci": "Mycteroperca olfax",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Vulnerable por la sobrepesca: quedan muchos menos que antes.",
+		"depth": "5 – 60 m (Fondos y paredes de roca)",
+		"desc": "Mero de hasta 1,2 m con la aleta dorsal alta como una vela, pardo y moteado. Vive casi solo en Galápagos y las islas Cocos y Malpelo. Caza al acecho, parado junto a las rocas, y es curioso: se acerca a mirar a los buzos.",
+	},
+	{
+		"id": "whitetip",
+		"name": "Tintorera (Punta Blanca)",
+		"sci": "Triaenodon obesus",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Tiburón protegido en la reserva.",
+		"depth": "3 – 40 m (Cuevas y cornisas)",
+		"desc": "Tiburón delgado de aletas con la punta blanca. De día duerme en la arena de las cuevas, a menudo varios juntos, porque puede respirar quieto; de noche caza entre las grietas. Inofensivo si no se le molesta.",
+	},
+	{
+		"id": "eagle_ray",
+		"name": "Raya Águila Moteada",
+		"sci": "Aetobatus laticeps",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Especie vulnerable. No comestible.",
 		"depth": "3 – 45 m (Arrecifes y canales)",
 		"desc": "Raya elegante de dorso negro moteado de blanco que planea en grupos silenciosos sobre la arena. Muy tímida ante los buzos.",
+	},
+	{
+		"id": "batfish",
+		"name": "Pez Murciélago de Labios Rojos",
+		"sci": "Ogcocephalus darwini",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · PROTEGIDO",
+		"edible_text": "No comestible — Rareza de estas islas.",
+		"depth": "3 – 76 m (Arena y limo)",
+		"desc": "Nada mal y camina: se apoya en las aletas para arrastrarse por el fondo. Bajo el cuerno esconde un señuelo con el que atrae a los camarones que come. Si te acercas demasiado sale disparado entre una nube de limo.",
+	},
+	{
+		"id": "soldierfish",
+		"name": "Pez Soldado Panámico",
+		"sci": "Myripristis leiognathus",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — Pez nocturno de las cuevas.",
+		"depth": "1 – 30 m (Cuevas y grietas)",
+		"desc": "Rojo y de ojos enormes. Pasa el día en grupos quietos en la penumbra de las cuevas y sale de noche a comer plancton.",
 	},
 	{
 		"id": "angelfish",
@@ -134,6 +204,8 @@ static func status_color(status: String) -> Color:
 			return Color(0.38, 0.98, 0.56)
 		"endangered":
 			return Color(1.0, 0.34, 0.30)
+		"vulnerable":
+			return Color(1.0, 0.55, 0.28)
 		"monster":
 			return Color(0.95, 0.25, 0.72)
 		_:

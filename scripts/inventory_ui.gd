@@ -463,7 +463,7 @@ func _populate_species_grid() -> void:
 		var sid: String = sp["id"]
 		var status: String = sp["status"]
 		var col := SpeciesData.status_color(status)
-		var tag := "COMESTIBLE" if status == "edible" else ("EN PELIGRO" if status == "endangered" else ("HOSTIL" if status == "monster" else "PROTEGIDA"))
+		var tag: String = {"edible": "COMESTIBLE", "endangered": "EN PELIGRO", "vulnerable": "VULNERABLE", "monster": "HOSTIL"}.get(status, "PROTEGIDA")
 		_new_card(sid, tag, col, "", String(sp["name"]), SpeciesData.preview_mesh(sid), 0, col)
 
 

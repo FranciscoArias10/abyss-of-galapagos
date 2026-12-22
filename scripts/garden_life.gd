@@ -97,7 +97,7 @@ func _rock(h: Dictionary, delta: float, eye: Vector3) -> void:
 # ----------------------------------------------------------------- the batfish
 
 func _lay(home: Vector2, r: float) -> void:
-	var size := _rng.randf_range(1.25, 1.5)
+	var size := _rng.randf_range(1.15, 1.35)
 	var mi := _animal("batfish", size)
 	mi.set_instance_shader_parameter("dye", Vector3(1.18, 1.0, 0.80) * _rng.randf_range(0.95, 1.2))
 	var at := home + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf() * r * 0.4
