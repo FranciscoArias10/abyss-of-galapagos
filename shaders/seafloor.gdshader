@@ -155,6 +155,7 @@ void fragment() {
 	float sandm = 1.0;
 	vec3 lava = vec3(0.0);
 	float moss = 0.0;
+	float dry = 0.0;
 	if (COLOR.a < 0.985 && grown < 0.995) {
 		vec3 tw = pow(abs(wn), vec3(4.0));
 		tw /= tw.x + tw.y + tw.z;
@@ -184,6 +185,15 @@ void fragment() {
 			lava = mix(lava, tc, moss);
 			vec2 mn = texture(moss_normal_tex, muv).xy * 2.0 - 1.0;
 			ln = mix(ln, ln * 0.4 + vec3(mn.x, 0.0, -mn.y), moss);
+		}
+		// out of the water neither coralline nor turf covers it: land of its own colour
+		// (Terrain.color_for), wet and slimy as far as the tide comes up
+		dry = smoothstep(-0.3, 0.6, wp.y + (m3 - 0.5) * 0.7);
+		if (dry > 0.0) {
+			float l = dot(la.rgb, LUMA) / LAVA_MEAN;
+			vec3 land = COLOR.rgb * mix(0.35, 1.0, l / (0.62 + 0.38 * l)) * mix(0.85, 1.15, m2);
+			land *= mix(vec3(0.62, 0.66, 0.42), vec3(1.0), smoothstep(0.3, 1.1, wp.y + (m2 - 0.5) * 0.6));
+			lava = mix(lava, land, dry);
 		}
 		float lk = (1.0 - sandm) * (1.0 - smoothstep(34.0, 80.0, dist));
 		// the rough skin of the rock at arm's length
@@ -251,7 +261,7 @@ void fragment() {
 	nw = normalize(nw);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	ALBEDO = base;
-	ROUGHNESS = mix(mix(mix(0.78, 0.94, moss), 0.88, sandm), 1.0, grown);
+	ROUGHNESS = mix(mix(mix(mix(0.78, 0.94, moss), 1.0, dry), 0.88, sandm), 1.0, grown);
 	SPECULAR = 0.22;
 	dark = cave_k.y > 0.0 ? cave_dark(wp) : 0.0;     // the caves lie under it
 	AO = ao * (1.0 - 0.66 * dark);

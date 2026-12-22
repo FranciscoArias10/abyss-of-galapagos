@@ -290,6 +290,12 @@ static func layout(key: Vector2i) -> Array:
 	out = out.filter(func(e: Dictionary) -> bool:
 		var at: Vector3 = (e["xf"] as Transform3D).origin
 		return Camano.clear(at.x, at.z, float(e["foot"]) + 0.6))
+	# and its islet has stones of its own, out of the water
+	if o.distance_to(Camano.ISLET) < size * 1.7:
+		for st in Camano.stones():
+			var at: Vector2 = st[1]
+			if floori(at.x / size) == key.x and floori(at.y / size) == key.y:
+				_place(out, st[0], at, st[2], st[3], 0.5, st[4])
 	_layouts[key] = out
 	return out
 

@@ -19,6 +19,7 @@ const MIDDLE := Vector2(1238.0, 637.0)     # of the garden
 const HALF := Vector2(26.5, 17.5)
 const RECT := Rect2(1206.0, 613.0, 64.0, 48.0)       # the ground garden.png covers, round the middle
 const ISLET := Vector2(1288.0, 612.0)
+const PASTURES: Array[Vector3] = [Vector3(1271.5, 615.5, 4.6), Vector3(1279.5, 622.0, 4.6), Vector3(1271.5, 607.0, 4.2), Vector3(1289.0, 624.5, 4.2)]   # x, z, radius: rock the iguanas keep cropped (scripts/marine_iguana.gd)
 const FLOOR := -11.6         # the terrace in its middle
 const DOOR := Vector3(1231.6, -10.6, 630.6)          # before the forked tree of the photo, looking at it
 const DOOR_YAW := -2.72
@@ -33,6 +34,7 @@ const HAZE := 0.14
 const SUN := 0.62            # what is left of the sun under it
 
 static var instance: Camano
+static var _stones: Array[Array] = []
 static var _known := false           # the fish know of its trunks (WorldDecor.add_obstacle)
 
 var holds: Array[Array] = []         # of each tree, the twigs a seahorse can sit on: [where, which way it runs]
@@ -64,7 +66,17 @@ static func edge(x: float, z: float) -> float:
 
 ## Whether something r wide that does not belong to the garden may stand at (x, z).
 static func clear(x: float, z: float, r: float) -> bool:
-	return edge(x, z) > 1.0 + r / HALF.y
+	return edge(x, z) > 1.0 + r / HALF.y and not cropped(x, z, r)
+
+
+## Whether something r wide at (x, z) would stand on a pasture of the iguanas.
+static func cropped(x: float, z: float, r := 0.0) -> bool:
+	if x < 1264.0 or x > 1296.0 or z < 600.0 or z > 632.0:
+		return false
+	for p in PASTURES:
+		if Vector2(x - p.x, z - p.y).length() < p.z + minf(r, 1.0):
+			return true
+	return false
 
 
 ## The height of the ground at (x, z), h without the islet and its terrace.
@@ -90,6 +102,37 @@ static func lava(x: float, z: float) -> float:
 	return 1.0 - Terrain.sstep(1.2, 1.7, q + 0.35 * Terrain.ripple(x * 1.7 + 9.0, z * 1.7))
 
 
+## The stones that lie on the islet, out of the water and along its edge: [id, x and z, size,
+## yaw, kind] (Seabed.layout sets them down).
+static func stones() -> Array[Array]:
+	if not _stones.is_empty():
+		return _stones
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1288
+	for i in 900:
+		var big := _stones.size() < 26
+		if _stones.size() >= 80:
+			break
+		var a := rng.randf() * TAU
+		var q := sqrt(rng.randf()) * 1.08
+		var p := ISLET + Vector2(cos(a) * 13.0, sin(a) * 8.0) * q
+		var s := rng.randf_range(0.75, 1.1) if _stones.size() < 9 else (rng.randf_range(0.35, 0.8) if big else rng.randf_range(0.7, 1.7))
+		var yaw := rng.randf() * TAU
+		if Terrain.height_at(p.x, p.y) < -0.9 or cropped(p.x, p.y, 1.0) or on_stone(p.x, p.y, 0.7 * s if big else -0.1):
+			continue
+		var ids: Array = Seabed.BOULDERS if big else Seabed.RUBBLE
+		_stones.append([ids[rng.randi() % ids.size()], p, s, yaw, "boulder" if big else "rubble"])
+	return _stones
+
+
+## Whether something r wide at (x, z) would touch one of the larger of them, or any with `small`.
+static func on_stone(x: float, z: float, r: float, small := false) -> bool:
+	for e in _stones:
+		if (small or e[4] == "boulder") and Vector2(x, z).distance_to(e[1]) < float(Seabed.info(e[0]).get("foot", 1.0)) * float(e[2]) + r:
+			return true
+	return false
+
+
 ## Whether p is at the islet, for the name of the place.
 static func at(p: Vector3) -> bool:
 	return edge(p.x, p.z) < 1.5 or Vector2(p.x, p.z).distance_to(ISLET) < 26.0
@@ -107,6 +150,7 @@ static func animals(root: Node3D, rng: RandomNumberGenerator) -> void:
 	for i in 2:
 		WorldDecor._creature(root, rng, "sea_lion", MIDDLE + Vector2(14.0 - 16.0 * i, -6.0), 22.0)
 	WorldDecor._creature(root, rng, "turtle", MIDDLE + Vector2(-12.0, 4.0), 24.0)
+	MarineIguana.colony(root, 1959, 5, 7)
 	WorldDecor._school(root, rng, Fauna.mesh("salema"), MIDDLE + Vector2(6.0, -2.0), 40, 40, Vector3(2.8, 1.0, 2.8), 0.5, 0.42)
 	WorldDecor._school(root, rng, Fauna.mesh("angelfish"), MIDDLE + Vector2(-6.0, 1.0), 4, 4, Vector3(2.0, 0.6, 2.0), 0.3, 0.16)
 	WorldDecor._school(root, rng, Fauna.mesh("snapper"), MIDDLE + Vector2(10.0, 6.0), 16, 16, Vector3(2.2, 0.8, 2.2), 0.3, 0.2)

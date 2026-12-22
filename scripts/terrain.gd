@@ -499,7 +499,7 @@ static func color_for(x: float, z: float, h: float, up: float) -> Color:
 		var flows := sstep(-0.3, 0.3, _n2.get_noise_2d(x * 0.5, z * 0.5))
 		var veg := sstep(0.0, 0.45, _n1.get_noise_2d(x * 4.0, z * 4.0)) * sstep(2.5, 6.0, h) * (1.0 - steep)
 		var rock := Camano.lava(x, z)
-		var c := sand.lightened(0.25).lerp(lava.lerp(old_lava, flows * 0.7), maxf(sstep(0.6, 2.2, h), rock))
+		var c := sand.lightened(0.25).lerp(lava.lerp(old_lava, flows * 0.7 * (1.0 - rock)), maxf(sstep(0.6, 2.2, h), rock))
 		c = c.lerp(scrub, veg * 0.55)
 		c = c.lerp(green, sstep(11.0, 17.0, h) * (0.6 + 0.4 * veg))
 		var beach := (1.0 - sstep(0.6, 2.0, h)) * (1.0 - steep) * (1.0 - rock)

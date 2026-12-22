@@ -1088,7 +1088,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 	var add := func(bkey: String, xf: Transform3D, probe: bool) -> bool:
 		if probe:
 			return not _crowded(spots, bkey.get_slice("|", 0), xf)
-		if _is_cleared(xf.origin) or Caves.rim_distance(xf.origin.x, xf.origin.z) < CAVE_RIM or not Camano.clear(xf.origin.x, xf.origin.z, 0.0) \
+		if xf.origin.y > -0.8 or _is_cleared(xf.origin) or Caves.rim_distance(xf.origin.x, xf.origin.z) < CAVE_RIM or not Camano.clear(xf.origin.x, xf.origin.z, 0.0) \
 				or not _fits(spots, bkey.get_slice("|", 0), xf):
 			return false
 		if not buckets.has(bkey):

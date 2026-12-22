@@ -92,7 +92,7 @@ Fuentes principales:
 
 | Estado | Especie | Científico | Notas para el juego |
 |---|---|---|---|
-| | Iguana marina **E** | *Amblyrhynchus cristatus* (11 subespecies) | 0.5–1.5 m; negra (rojo‑verde en Española en temporada); toma sol en la lava en grupos, **bucea y se alimenta de algas hasta ~20 m**, estornuda sal. Ideal bajo el agua cerca de costa. |
+| ✅ | Iguana marina **E** | *Amblyrhynchus cristatus* (11 subespecies) | 0.5–1.5 m; negra (rojo‑verde en Española en temporada); toma sol en la lava en grupos, **bucea y se alimenta de algas hasta ~20 m**, estornuda sal. En el juego, la subespecie de Santa Cruz (*A. c. hassi*, casi negra) en el islote Camaño: unas pastan en sus laderas y suben a respirar, otras toman el sol arriba (`marine_iguana.gd`) |
 | | Iguana terrestre de Galápagos **E** | *Conolophus subcristatus* | 1 m; amarillo‑naranja; come cactus Opuntia |
 | | Iguana terrestre de Santa Fe **E** | *Conolophus pallidus* | más pálida, solo en Santa Fe |
 | | Iguana rosada **E** | *Conolophus marthae* | rosada con bandas negras, solo volcán Wolf (Isabela); en peligro crítico |
@@ -205,8 +205,8 @@ Fuentes principales:
 
 ### Próximos pasos sugeridos (por impacto en el juego)
 
-1. **Iguana marina** buceando junto a la costa a por algas: la imagen icónica que falta.
+1. **Iguana marina** también en las costas de Fernandina e Isabela, no solo en Camaño: `MarineIguana.colony` necesita allí sus propias laderas (`Camano.PASTURES`).
 2. **Lobo marino** y **pez murciélago** fuera de Camaño: en las bahías de arena y junto a los jardines de anguilas.
 3. **Manta** y **pez luna** en zonas concretas (puntos de interés); **langostas espinosas** en las cuevas.
 4. **Pingüino** y **piquero de patas azules** zambulléndose desde la superficie.
-5. Orilla: **zayapas** rojas sobre la lava, iguanas tomando sol, lobos marinos en la playa.
+5. Orilla: **zayapas** rojas sobre la lava, iguanas tomando sol (ya las hay en el islote Camaño), lobos marinos en la playa.

@@ -18,7 +18,7 @@ extends Node3D
 ##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
 ##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
 ##   those frames too: checks that nothing pops or vanishes while you move
-##   --track=sea_lion (any of SeaCreature.KINDS, or wraith) keeps the nearest one in view and
+##   --track=sea_lion (any of SeaCreature.KINDS, iguana or wraith) keeps the nearest one in view and
 ##   prints how far it is every second
 ##   --site=cave_gruta[,N] --dive=far (or all) swims through a cave by itself and
 ##   says where it got stuck (tools/cave_pilot.gd)
@@ -555,6 +555,8 @@ func _process(delta: float) -> void:
 	if args.has("track") and player and _frame > 30:
 		var c: Node3D = null
 		var all: Array = wraiths if args["track"] == "wraith" else get_tree().get_nodes_in_group("sea_creatures").filter(func(s: SeaCreature) -> bool: return s.kind == args["track"])
+		if args["track"] == "iguana":
+			all = get_tree().get_nodes_in_group("iguanas").filter(func(i: MarineIguana) -> bool: return i.state != MarineIguana.BASK)
 		for n: Node3D in all:
 			if c == null or n.global_position.distance_to(player.global_position) < c.global_position.distance_to(player.global_position):
 				c = n
@@ -562,7 +564,7 @@ func _process(delta: float) -> void:
 			var to := c.global_position - player.camera.global_position
 			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
 			if _frame % 60 == 0:
-				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c.state if c is VentWraith else c._mood])
+				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c._mood if c is SeaCreature else c.state])
 	if args.has("near_t") and player and _t >= float(args["near_t"]) and not has_meta("near_done"):
 		set_meta("near_done", true)
 		_stand_near()

@@ -86,6 +86,16 @@ const ENTRIES := [
 		"desc": "Bajo el agua es puro juego: da vueltas alrededor del buzo, se pone panza arriba y suelta burbujas. Respira aire, así que cada pocos minutos sube a la superficie. Suele haber en el Islote Camaño.",
 	},
 	{
+		"id": "iguana",
+		"name": "Iguana Marina",
+		"sci": "Amblyrhynchus cristatus",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Especie vulnerable que solo existe en Galápagos.",
+		"depth": "0 – 15 m (Costas de lava con algas)",
+		"desc": "El único lagarto que come en el mar: se agarra a la roca con las uñas y arranca las algas a mordiscos. Luego se calienta al sol en la lava y estornuda la sal que le sobra. Hay una colonia en el Islote Camaño.",
+	},
+	{
 		"id": "seahorse",
 		"name": "Caballito de Mar del Pacífico",
 		"sci": "Hippocampus ingens",

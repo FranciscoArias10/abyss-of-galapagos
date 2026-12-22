@@ -165,6 +165,15 @@ void fragment() {
 		nxy = mix(nxy, nxy * 0.5 + vec2(dot(tv, TANGENT), dot(tv, BINORMAL)), tt);
 		rough = mix(rough, 0.93, tt);
 	}
+	// out of the water neither coralline nor turf covers it: bare basalt
+	float dry = smoothstep(-0.3, 0.6, wp.y + (vnoise(wp.xz * 1.3) - 0.5) * 0.7);
+	if (dry > 0.0) {
+		vec3 bare = vec3(0.044, 0.041, 0.039) * clamp(dot(alb, LUMA) / 0.085, 0.45, 1.5);
+		bare *= mix(vec3(0.62, 0.66, 0.42), vec3(1.0), smoothstep(0.3, 1.1, wp.y));
+		alb = mix(alb, bare, dry);
+		rough = mix(rough, 0.95, dry);
+		wet = mix(wet, 0.10, dry);
+	}
 	// where the rock meets the seabed: shade at the contact, sand lapping over the
 	// low edges in ragged tongues and settled in the hollows of the lowest tops;
 	// steep faces stay bare rock, sand cannot lie on them

@@ -8,7 +8,8 @@
 // part = 1 - UV2.y (glTF counts the second coordinate from the other end):
 //   0..1  a fin: it ripples by UV2.x, with that phase
 //   1, 2  a fore or a hind limb that turns about limb_fore / limb_hind; UV2.x: how much of
-//         the turn the vertex takes (0 at the body, 1 out in the limb)
+//         the turn the vertex takes (0 at the body, 1 out in the limb; an iguana's goes on to
+//         2 beyond the elbow, where its limbs fold)
 //   3, 4  the head of the Wraith: it turns about the joint of its jaw, UV2.x: how much (1 the
 //         lower jaw, below 0 the skull, thrown back); 4 the stalk of its lure
 
@@ -37,6 +38,14 @@ uniform vec3 limb_fore = vec3(0.0);    // the right shoulder and hip; the left o
 uniform vec3 limb_hind = vec3(0.0);
 uniform vec4 beat_fore = vec4(0.0);    // up and down, back and forth, twist (radians) and lag along the limb
 uniform vec4 beat_hind = vec4(0.0);
+uniform float gait = 0.0;              // 1: the limbs step by turns, as on the ground, and not together
+uniform vec3 joint_fore = vec3(0.0);   // the right elbow and knee...
+uniform vec3 joint_hind = vec3(0.0);
+uniform vec3 tuck_fore_a = vec3(0.0);  // ...and how the limb turns above it and beyond it to lie along
+uniform vec3 tuck_fore_b = vec3(0.0);  // the body (axis x radians, see fold)
+uniform vec3 tuck_hind_a = vec3(0.0);
+uniform vec3 tuck_hind_b = vec3(0.0);
+uniform vec2 neck = vec2(0.0);         // a head that turns (see nod): z where its neck begins, how long it is
 
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 #include "res://shaders/cave.gdshaderinc"
@@ -47,6 +56,10 @@ instance uniform float turn = 0.0;
 instance uniform vec3 dye = vec3(1.0);     // no two seahorses have the same colour
 // the whole body bent like a bow, head and tail alike: to its right and up, radians from snout to tail
 instance uniform vec2 curl = vec2(0.0);
+instance uniform float stride = 1.0;   // how much its limbs beat, next to the rest of it
+instance uniform float fold = 0.0;     // 1: its limbs lie along the body, to swim
+instance uniform float dry = 0.0;         // out of the water: dull and darker
+instance uniform vec2 nod = vec2(0.0); // the head turned up and to its left, radians
 #ifdef WRAITH
 uniform vec3 jaw_hinge = vec3(0.0, -0.34, -0.60);
 uniform float jaw_max = 0.62;          // radians
@@ -83,6 +96,12 @@ mat3 about(vec3 axis, float angle) {
 		vec3(axis.x * axis.z * k + axis.y * s, axis.y * axis.z * k - axis.x * s, c + axis.z * axis.z * k));
 }
 
+// The turn v (axis x radians) of a right limb, or of a left one (side -1) as in a mirror.
+mat3 turned(vec3 v, float side) {
+	float a = length(v);
+	return about(a > 0.0001 ? v / a * vec3(1.0, side, side) : vec3(1.0, 0.0, 0.0), a);
+}
+
 void vertex() {
 	float L = max(body_length, 0.01);
 	float t = clamp((VERTEX.z - z_head) / L, 0.0, 1.0);
@@ -109,10 +128,22 @@ void vertex() {
 		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
 		vec3 pivot = (fore ? limb_fore : limb_hind) * vec3(side, 1.0, 1.0);
 		vec4 beat = fore ? beat_fore : beat_hind;
+		float lower = max(UV2.x - 1.0, 0.0);
+		float upper = UV2.x - lower;
+		if (fold > 0.001) {
+			vec3 tuck = (fore ? tuck_fore_a : tuck_hind_a) * fold;
+			vec3 joint = (fore ? joint_fore : joint_hind) * vec3(side, 1.0, 1.0);
+			mat3 a = turned(tuck * upper, side);
+			mat3 b = turned((fore ? tuck_fore_b : tuck_hind_b) * fold, side);
+			VERTEX = mix(pivot + a * (VERTEX - pivot), pivot + turned(tuck, side) * (joint - pivot) + b * (VERTEX - joint), lower);
+			NORMAL = normalize(mix(a * NORMAL, b * NORMAL, lower));
+			T = normalize(mix(a * T, b * T, lower));
+		}
 		vec3 d = VERTEX - pivot;
-		float ph = phase - beat.w * length(d) + (fore ? 0.0 : 1.9);
-		float w = UV2.x * swim_amount;
-		mat3 r = about(vec3(0.0, 0.0, 1.0), side * beat.x * sin(ph) * w)
+		float ph = phase - beat.w * length(d) + (fore ? 0.0 : mix(1.9, 3.1415927, gait)) + (side < 0.0 ? 3.1415927 * gait : 0.0);
+		float w = upper * swim_amount * stride * (1.0 - fold);
+		float lift = gait > 0.5 ? max(sin(ph), 0.0) : sin(ph);         // a foot does not go into the ground
+		mat3 r = about(vec3(0.0, 0.0, 1.0), side * beat.x * lift * w)
 			* about(vec3(0.0, 1.0, 0.0), side * beat.y * cos(ph) * w)
 			* about(vec3(side, 0.0, 0.0), beat.z * cos(ph) * w);
 		VERTEX = pivot + r * d;
@@ -120,6 +151,14 @@ void vertex() {
 		T = r * T;
 	} else {
 		VERTEX += NORMAL * UV2.x * flutter * sin(TIME * flutter_speed + own - part * 6.2831853);
+		if (neck.y > 0.0) {
+			float k = smoothstep(neck.x, neck.x - neck.y, VERTEX.z);
+			vec3 nape = vec3(0.0, 0.0, neck.x - 0.35 * neck.y);
+			mat3 r = about(vec3(0.0, 1.0, 0.0), nod.y * k) * about(vec3(1.0, 0.0, 0.0), nod.x * k);
+			VERTEX = nape + r * (VERTEX - nape);
+			NORMAL = r * NORMAL;
+			T = r * T;
+		}
 	}
 	if (flap > 0.0) {
 		// ray: wings beat with a wave running from the root to the tip
@@ -212,7 +251,7 @@ void fragment() {
 	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float dark = cave_dark(at);
 	lit_sea = smoothstep(0.015, 0.09, cave_sea.g) * (1.0 - dark);
-	vec3 col = skin.rgb * brightness * dye;
+	vec3 col = skin.rgb * brightness * dye * (1.0 - 0.42 * dry);
 	// the torch of an eye used to the dark is set for the rock further on: what swims in
 	// front of it would burn white
 	col *= mix(1.0, clamp(0.16 + 0.055 * length(VERTEX), 0.20, 0.62), dark);
@@ -221,8 +260,8 @@ void fragment() {
 	look.b = 0.0;
 #endif
 	ALBEDO = col * (1.0 - 0.62 * look.b);
-	ROUGHNESS = clamp(look.g + 0.25 * dark, 0.08, 1.0);
-	SPECULAR = wet * (1.0 - 0.6 * dark);
+	ROUGHNESS = clamp(mix(look.g + 0.25 * dark, 0.95, dry), 0.08, 1.0);
+	SPECULAR = wet * (1.0 - 0.6 * dark) * (1.0 - 0.75 * dry);
 	AO = 1.0 - 0.66 * dark;
 	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, at);
 
