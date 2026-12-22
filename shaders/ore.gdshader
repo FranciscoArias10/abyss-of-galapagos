@@ -17,6 +17,7 @@ global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 
 varying vec3 wp;
 varying float caus;
+varying float dark;       // in a cave (cave.gdshaderinc)
 
 float hash1(float p) {
 	return fract(sin(p * 127.1) * 43758.5453);
@@ -58,9 +59,11 @@ void fragment() {
 	float dist = length(wp - CAMERA_POSITION_WORLD);
 	float far = smoothstep(3.0, 16.0, dist);
 	float edge = pow(1.0 - facing, 3.0);
-	EMISSION = glint.rgb * glint_strength * shiny * (flash * 0.9 + edge * 0.10) + COLOR.rgb * glint_strength * mix(0.02, 0.14, far);
-
-	float dark = cave_dark(wp);
+	// (in the dark there is only the torch to flash back, and it must not burn them white)
+	dark = cave_dark(wp);
+	EMISSION = glint.rgb * glint_strength * shiny * (flash * 0.9 + edge * 0.10) * (1.0 - 0.85 * dark)
+			+ COLOR.rgb * glint_strength * mix(0.02, 0.14, far) * (1.0 - 0.6 * dark);
+	ALBEDO = cave_tame(ALBEDO, VERTEX, dark);
 	AO = 1.0 - 0.9 * dark;
 	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, wp);
 
@@ -74,5 +77,5 @@ void light() {
 	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost;
 	vec3 hv = normalize(LIGHT + VIEW);
 	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 64.0) * ndl * ATTENUATION * LIGHT_COLOR
-			* mix(vec3(0.10), ALBEDO, METALLIC) * (1.0 - ROUGHNESS);
+			* mix(vec3(0.10), ALBEDO, METALLIC) * (1.0 - ROUGHNESS) * (1.0 - 0.75 * dark);
 }
