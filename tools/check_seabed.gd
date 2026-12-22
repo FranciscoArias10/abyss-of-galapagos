@@ -17,7 +17,7 @@ extends SceneTree
 ##    coloured by its group (algae green, sea palms olive, corals orange,
 ##    sponges purple, fans and black coral red, anemones pink, urchins black,
 ##    crusts and shells white), to see where life gathers and the sand is bare.
-## 4. --list=garden_eel (or rock_cave_1, any family or rock id) prints where its
+## 4. --list=garden_eel (or lava_tube_0, any family or rock id) prints where its
 ##    groups are, chunk by chunk, for --pos in the game.
 
 const FLOAT_TOL := 0.05     # m the base may sit above the surface
@@ -90,7 +90,7 @@ func _check_inside() -> bool:
 	var worst := ""
 	var worst_rate := 1.0
 	var formations: Array = Seabed.FORMATIONS.map(func(f: Array) -> String: return f[0])
-	for id: String in Seabed.BOULDERS + Seabed.LEDGES + Seabed.PINNACLES + Seabed.SLABS + Seabed.RUBBLE + ["rock_arch_0", "rock_cave_0"] + formations:
+	for id: String in Seabed.BOULDERS + Seabed.LEDGES + Seabed.PINNACLES + Seabed.SLABS + Seabed.RUBBLE + ["rock_arch_0"] + formations:
 		var inf := Seabed.info(id)
 		if inf.is_empty() or not inf.has("tm"):
 			print("inside test: %s missing" % id)

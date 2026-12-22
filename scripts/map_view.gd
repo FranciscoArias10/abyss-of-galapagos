@@ -11,7 +11,7 @@ const DATA := "res://assets/data/galapagos.json"
 # real-world location of the dive zone: Bolívar Channel, Isabela / Fernandina
 const SITE := Vector2(-91.40, -0.26)
 const LON_RANGE := Vector2(-92.12, -89.12)
-const LAT_RANGE := Vector2(-1.48, 1.74)
+const LAT_RANGE := Vector2(-1.48, 1.80)
 const LOCAL_HALF := 350.0   # metres shown each side of the diver
 
 var is_open := false
@@ -193,6 +193,11 @@ class _Arch extends Control:
 					if Geometry2D.triangulate_polygon(pts).size() > 0:
 						draw_colored_polygon(pts, Color(0.58, 0.53, 0.4))
 					draw_polyline(halo, Color(0.93, 0.87, 0.66), 1.2, true)
+		# the submarine caves
+		for s in Caves.sites():
+			var mouth := MapView.world_to_geo((s["xf"] as Transform3D).origin)
+			_Local.cave_mark(self, view.geo_to_px(mouth.x, mouth.y, r), 0.62)
+		for isl: Dictionary in view.islands:
 			var poly_count: int = isl.get("polys", []).size()
 			var c: Array = isl.get("center", [0, 0])
 			var cp := view.geo_to_px(float(c[0]), float(c[1]), r)
@@ -235,6 +240,9 @@ class _Arch extends Control:
 		draw_line(sb + Vector2(0, -5), sb + Vector2(0, 5), Color(0.9, 0.95, 1.0), 2.0)
 		draw_line(sb + Vector2(km50, -5), sb + Vector2(km50, 5), Color(0.9, 0.95, 1.0), 2.0)
 		draw_string(font, sb + Vector2(0, -9), "50 km  (500 m nadando)", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.9, 0.95, 1.0))
+		var key := sb + Vector2(km50 + 46, -3)
+		_Local.cave_mark(self, key, 0.8)
+		draw_string(font, key + Vector2(13, 5), "Cueva submarina", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.9, 0.95, 1.0))
 		# north arrow
 		var na := r.position + Vector2(r.size.x - 34, 46)
 		draw_colored_polygon(PackedVector2Array([na + Vector2(0, -20), na + Vector2(9, 8), na + Vector2(0, 2), na + Vector2(-9, 8)]), Color(0.9, 0.95, 1.0, 0.9))
@@ -243,6 +251,19 @@ class _Arch extends Control:
 
 class _Local extends Control:
 	var view: MapView
+
+	## The sign of a cave: a black mouth under an arch of rock.
+	static func cave_mark(on: CanvasItem, p: Vector2, s: float) -> void:
+		var pts := PackedVector2Array([p + Vector2(-8, 6) * s])
+		for i in 9:
+			pts.append(p + Vector2(-cos(i * PI / 8.0) * 8.0, 1.0 - sin(i * PI / 8.0) * 8.5) * s)
+		pts.append(p + Vector2(8, 6) * s)
+		on.draw_colored_polygon(pts, Color(0.72, 0.86, 0.94))
+		var hole := PackedVector2Array([p + Vector2(-4.6, 6) * s])
+		for i in 9:
+			hole.append(p + Vector2(-cos(i * PI / 8.0) * 4.6, 1.5 - sin(i * PI / 8.0) * 5.0) * s)
+		hole.append(p + Vector2(4.6, 6) * s)
+		on.draw_colored_polygon(hole, Color(0.01, 0.03, 0.06))
 
 	func _draw() -> void:
 		var font := ThemeDB.fallback_font
@@ -285,8 +306,23 @@ class _Local extends Control:
 		var tp := view.world_to_local(Vector3(Terrain.TRENCH.x, 0, Terrain.TRENCH.y), r)
 		if inside.call(tp):
 			draw_string(font, tp + Vector2(-30, 0), "Fosa", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.7, 0.85, 1.0))
-		# beacon (dive start)
 		var bp := view.world_to_local(Vector3.ZERO, r)
+		# the ways into the submarine caves
+		for s in Caves.sites():
+			for o: Array in Caves.info(s["id"])["openings"]:
+				var q := view.world_to_local((s["xf"] as Transform3D) * Vector3(o[0], 0.0, o[1]), r)
+				if inside.call(q):
+					cave_mark(self, q, 1.0)
+					var nm: String = s["name"]
+					# its name on the side where there is room, clear of the beacon
+					var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x
+					var at := q + Vector2(11, 5)
+					if at.x + tw > r.end.x - 6 or (bp.x > q.x and bp.x < at.x + tw + 12.0 and absf(bp.y - q.y) < 18.0):
+						at.x = q.x - 11 - tw
+					draw_string_outline(font, at, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, small, 4, Color(0.02, 0.08, 0.14, 0.8))
+					draw_string(font, at, nm, HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(0.75, 0.9, 1.0))
+					break
+		# beacon (dive start)
 		if inside.call(bp):
 			draw_circle(bp, 5.0, Color(1.0, 0.85, 0.3))
 			draw_string(font, bp + Vector2(8, -6), "Baliza", HORIZONTAL_ALIGNMENT_LEFT, -1, small, Color(1.0, 0.9, 0.6))

@@ -62,7 +62,7 @@ void fragment() {
 
 	float dark = cave_dark(wp);
 	AO = 1.0 - 0.9 * dark;
-	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, wp);
 
 	caus = caustic_at(wp.xz, TIME) * exp(-max(-wp.y, 0.0) / 28.0) * (1.0 - smoothstep(-1.2, -0.15, wp.y))
 			* (1.0 - smoothstep(30.0, 60.0, dist));

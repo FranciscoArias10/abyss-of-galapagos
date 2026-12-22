@@ -102,13 +102,13 @@ void fragment() {
 	vec3 tex_alb = use_textures > 0.5 ? texture(albedo_tex, uv).rgb : vec3(1.0);
 	vec3 rao = use_textures > 0.5 ? texture(rough_ao_tex, uv).rgb : vec3(roughness, 1.0, 0.0);
 
-	vec3 c = tint * tex_alb * COLOR.rgb * brightness;
+	float dark = cave_dark(wp);
+	vec3 c = cave_tame(tint * tex_alb * COLOR.rgb * brightness, VERTEX, dark);
 	ALBEDO = c;
 	ROUGHNESS = use_textures > 0.5 ? clamp(rao.r * (0.55 + roughness * 0.6), 0.18, 0.98) : roughness;
-	float dark = cave_dark(wp);
 	AO = mix(1.0, mix(0.45, 1.0, rao.g), use_textures) * (1.0 - 0.66 * dark);
 	AO_LIGHT_AFFECT = 0.45 * (1.0 - dark);
-	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, wp);
 	SPECULAR = 0.32;
 	RIM = sheen;
 	RIM_TINT = 0.5;
@@ -130,7 +130,7 @@ void fragment() {
 void light() {
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
-	vec3 caus_add = LIGHT_IS_DIRECTIONAL ? vec3(0.38, 0.92, 1.0) * caus * 0.16 * ndl * ATTENUATION : vec3(0.0);
+	vec3 caus_add = LIGHT_IS_DIRECTIONAL ? vec3(0.38, 0.92, 1.0) * caus * 0.16 * ndl * ATTENUATION * LIGHT_COLOR / (PI * 1.2) : vec3(0.0);
 	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caus_add;
 	// Subsurface scattering: wrap-light + view-through-sun translucency so sunlit fronds glow from any angle
 	float wrap_sss = clamp((dot(-NORMAL, LIGHT) + 0.55) / 1.55, 0.0, 1.0);

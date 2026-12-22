@@ -2,7 +2,7 @@ class_name CaveShark
 extends Node3D
 ## A whitetip reef shark of a sea cave (WorldDecor._cave_fauna). By day it lies on the
 ## sand of the cave, breathing. Now and then, or as soon as the diver comes close, it
-## lifts off, swims out along the middle of the cave (Formations.CAVES, "way"), goes
+## lifts off, swims out along the middle of the cave (Formations.SHELTERS "way", Caves), goes
 ## round a few times in the open water before the mouth and comes back to its place.
 
 const WAKE := 2.7          # metres from the diver
@@ -24,8 +24,9 @@ var _rng := RandomNumberGenerator.new()
 
 
 ## way: the middle of the cave from the open water inwards, in the world; [] when the
-## shark never leaves its place.
-func setup(mesh: Mesh, bed: Transform3D, way: Array, rng_seed: int, cruising := false) -> void:
+## shark never leaves its place. hub: the middle and the radius of the round it swims at
+## the end of the way; without one, a round to one side of it.
+func setup(mesh: Mesh, bed: Transform3D, way: Array, rng_seed: int, cruising := false, hub := Vector4.ZERO) -> void:
 	_rng.seed = rng_seed
 	_bed = bed.orthonormalized()
 	_wait = _rng.randf_range(25.0, 120.0)
@@ -47,7 +48,8 @@ func setup(mesh: Mesh, bed: Transform3D, way: Array, rng_seed: int, cruising := 
 		# the inner rooms it has already left behind are not on its way
 		if i > 0 and pts[1].distance_to(way[i - 1]) < q.distance_to(way[i - 1]) + 0.8:
 			continue
-		pts.append(q + Vector3(_rng.randf_range(-0.4, 0.4), _rng.randf_range(-0.2, 0.3), _rng.randf_range(-0.4, 0.4)))
+		var stray := 0.4 if hub.w <= 0.0 else 0.15
+		pts.append(q + Vector3(_rng.randf_range(-stray, stray), _rng.randf_range(-0.2, 0.3), _rng.randf_range(-stray, stray)))
 		if i > 0:
 			back.append(q)
 	var gate: Vector3 = pts[pts.size() - 1]
@@ -55,23 +57,59 @@ func setup(mesh: Mesh, bed: Transform3D, way: Array, rng_seed: int, cruising := 
 	ahead.y = 0.0
 	ahead = ahead.normalized()
 	var side := ahead.cross(Vector3.UP) * (1.0 if _rng.randf() < 0.5 else -1.0)
-	# the round starts a little past the gate, tangent to the way out
-	pts.append(gate + ahead * 2.5)
-	var c := pts[pts.size() - 1] + side * LOOP
+	var c := gate + ahead * 2.5 + side * LOOP
+	var loop := LOOP
+	if hub.w > 0.0:
+		# round the middle of the hall: it joins where the round goes on the way it comes
+		c = Vector3(hub.x, hub.y, hub.z)
+		loop = hub.w
+		var u := gate - c
+		u.y = 0.0
+		var far := u.length()
+		u = u.normalized() if far > 0.1 else -ahead
+		if far > loop + 0.2:
+			u = u.rotated(Vector3.UP, acos(loop / far) * (1.0 if _rng.randf() < 0.5 else -1.0))
+		side = -u
+		var on := (c + u * loop - gate)
+		ahead = side.cross(Vector3.UP)
+		if ahead.dot(on) < 0.0:
+			ahead = -ahead
+	# the round starts tangent to the way out
+	pts.append(c - side * loop)
 	_smooth(_out, pts, ahead)
-	back.append(gate.lerp(way[1], 0.6))
-	back.append(c + side * LOOP)
+	back.append(gate if hub.w > 0.0 else gate.lerp(way[1], 0.6))
+	back.append(c + side * loop)
 	back.reverse()
 	_smooth(_home, back, nose, -ahead)
 	var ring: Array[Vector3] = []
 	for k in 13:
 		var a := k * TAU / 12.0
-		ring.append(c - side * cos(a) * LOOP + ahead * sin(a) * LOOP * 1.25 + Vector3.UP * (0.7 * sin(a) + 0.35 * sin(a * 2.0)))
+		ring.append(c - side * cos(a) * loop + ahead * sin(a) * loop * (1.25 if hub.w <= 0.0 else 1.0) + Vector3.UP * (0.7 * sin(a) + 0.35 * sin(a * 2.0)) * (loop / LOOP))
 	_smooth(_round, ring, ahead, ahead)
 	if cruising:
 		_leg = 2
 		_s = _rng.randf() * _round.get_baked_length()
 		_wait = _rng.randi_range(3, 7)
+		position = _round.sample_baked(_s, true)
+		basis = Basis.looking_at((_round.sample_baked(fposmod(_s + 0.7, _round.get_baked_length()), true) - position).normalized(), Vector3.UP)
+
+
+## Where its way comes nearer than r to rock (layer 1); INF when it keeps clear of it.
+func scrape(space: PhysicsDirectSpaceState3D, r := 0.24) -> Vector3:
+	var ball := SphereShape3D.new()
+	ball.radius = r
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = ball
+	q.collision_mask = 1
+	for leg: Array in [[_out, 1.1, 0.0], [_round, 0.0, 0.0], [_home, 0.0, 1.1]]:
+		var l := (leg[0] as Curve3D).get_baked_length()
+		var s: float = leg[1]
+		while s < l - float(leg[2]):
+			q.transform = Transform3D(Basis(), (leg[0] as Curve3D).sample_baked(s))
+			if not space.intersect_shape(q, 1).is_empty():
+				return q.transform.origin
+			s += 0.3
+	return Vector3.INF
 
 
 ## A curve through pts with soft bends, leaving the last one along `to`.

@@ -18,6 +18,8 @@ extends Node3D
 ##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
 ##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
 ##   those frames too: checks that nothing pops or vanishes while you move
+##   --site=cave_gruta[,N] --dive=far (or all) swims through a cave by itself and
+##   says where it got stuck (tools/cave_pilot.gd)
 ##   --hitch=MS prints every frame slower than that; --fauna_check
 ##   [--fauna_at=x,z] counts the swimmers' steps through a rock face
 
@@ -46,7 +48,11 @@ var _phys_ms := 0.0
 var _ray_fade := 0.0
 var _cave_eyes := 0.0    # ...and how used to it the eyes are
 var _cave_in := 0.0      # how deep in the dark of a cave the camera is, 0 .. 1
-const CAVE_VAULTS: Array[StringName] = [&"cave_a", &"cave_b", &"cave_c", &"cave_d"]
+var _cave_t := 0.0
+var _sealed := false             # see _seal
+var _cave_told := ""             # the cave whose warning has been given
+var _cave_tex: Texture3D         # the light grid the shaders have (cave.gdshaderinc)
+var caves: Caves
 var terrain: Terrain
 var far_sea_mat: ShaderMaterial
 var _max_dt := 0.0
@@ -88,8 +94,12 @@ func _ready() -> void:
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain.build()
+	caves = Caves.new()
+	caves.name = "Caves"
+	add_child(caves)
 	for w: Array in Formations.WILD:
 		Seabed.info(w[0])   # loaded now, not in the frame the diver comes near one
+		Formations.vault_light(w[0])
 	_build_surface()
 	WorldDecor.populate(self, rng)
 	_spawn_resources()
@@ -106,7 +116,7 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	print("[Game] world built in %d ms" % (Time.get_ticks_msec() - t0))
-	hud.message("Emergency beacon active. Find Titanium on the reef shelf.", HUD.INFO)
+	hud.message("Baliza de emergencia activa. Busca titanio en el arrecife.", HUD.INFO)
 	var audio := Audio.new()
 	audio.name = "Audio"
 	add_child(audio)
@@ -433,9 +443,11 @@ func _spawn_resource(kind: String, region: String) -> void:
 
 
 ## An outcrop at a place already chosen (WorldDecor, in the caves): it grows back there.
-func place_ore(kind: String, at: Transform3D) -> void:
+func place_ore(kind: String, at: Transform3D, amount := 0) -> void:
 	var n := ResourceNode.new()
 	n.setup(kind, rng.randi_range(0, 3), rng)
+	if amount > 0:
+		n.amount = amount
 	n.transform = at
 	n.settled = true
 	n.set_meta("region", "cave")
@@ -454,7 +466,8 @@ func on_resource_harvested(node: ResourceNode) -> void:
 	var region: String = node.get_meta("region", "any")
 	if region == "cave":
 		var at := node.transform
-		get_tree().create_timer(150.0).timeout.connect(func(): place_ore(kind, at))
+		var amount := node.amount
+		get_tree().create_timer(150.0).timeout.connect(func(): place_ore(kind, at, amount))
 		return
 	get_tree().create_timer(150.0).timeout.connect(func(): _spawn_resource(kind, region))
 
@@ -500,7 +513,9 @@ func _process(delta: float) -> void:
 		_fauna_check()
 	if args.has("hitch") and player and _frame > 150 and delta * 1000.0 > float(args["hitch"]):
 		# test: --hitch=MS prints every frame slower than that, with where the diver is
-		print("[Test] hitch frame %d: %.1f ms at %s, %d chunks" % [_frame, delta * 1000.0, player.global_position.snappedf(0.1), terrain.loaded_chunk_count()])
+		var by := Caves.near(player.global_position, 230.0)
+		print("[Test] hitch frame %d: %.1f ms at %s, %d chunks%s" % [_frame, delta * 1000.0, player.global_position.snappedf(0.1), terrain.loaded_chunk_count(),
+				"" if by.is_empty() else ", %s %s at %.0f m, %.1f ms" % [by["name"], ["out", "asked", "coming", "here"][by["state"]], Caves.distance_to(by, player.global_position), caves.last_ms]])
 	if (args.has("spin") or args.has("drift")) and player and _frame > 30:
 		# test: a moving view (turn and glide) without the real mouse or keys
 		player.set_look(player.rotation.y + deg_to_rad(float(args.get("spin", "0"))) * delta, player._pitch)
@@ -528,6 +543,9 @@ func _process(delta: float) -> void:
 		Input.action_press("move_back")      # test: swim backward
 	if args.has("press") and player:
 		_press_test()
+	if args.has("near_t") and player and _t >= float(args["near_t"]) and not has_meta("near_done"):
+		set_meta("near_done", true)
+		_stand_near()
 	if args.has("maskt") and player:
 		# test: hold the mask gesture at T seconds (taking it off; --maskon: putting it on)
 		player.mask_worn = args.has("maskon")
@@ -644,12 +662,13 @@ func _update_atmosphere(delta: float) -> void:
 	if cam_y > 0.0:   # open air: neutral daylight instead of the sea's blue
 		env.ambient_light_color = Color(0.82, 0.83, 0.82).lerp(Color(0.3, 0.4, 0.6), 1.0 - daylight)
 		env.ambient_light_energy = lerpf(0.12, 0.75, daylight)
-	# in a cave everything but its own vaults (cave.gdshaderinc) darkens too: the diver above all
-	env.ambient_light_energy *= lerpf(1.0, 0.6, _cave_in)
+	# what the light grid does not reach darkens in a cave too: the diver above all
+	env.ambient_light_energy *= lerpf(1.0, 0.25, _cave_in)
 	# and the eyes get used to it little by little
 	_cave_eyes = lerpf(_cave_eyes, _cave_in, 1.0 - exp(-0.9 * delta))
 	env.tonemap_exposure = 1.15 * lerpf(1.0, 1.9, _cave_eyes)
 	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0))
+	player.sunlit = clampf(sun.light_energy / 1.3, 0.0, 1.0) * daylight * (1.0 - _cave_in)
 	if god_rays:
 		# sunbeams: by day, under water, fading in the habitat and with the sun low
 		var want := daylight * smoothstep(0.04, 0.45, sun_dir.y) * (1.0 - smoothstep(-0.3, 0.25, cam_y))
@@ -669,21 +688,73 @@ func _update_atmosphere(delta: float) -> void:
 				m.set_shader_parameter("scatter_color", Color(0.02 * lum, 0.16 * lum, 0.22 * lum))
 
 
-## The sea cave nearest to the camera, for the shaders (cave.gdshaderinc) and the ears.
+## The cave the camera is in or beside, or the ledge or lava tube over it: its daylight
+## for the shaders (cave.gdshaderinc), the eyes and the ears.
 func _update_cave(cp: Vector3, delta: float) -> void:
-	var e := Formations.cave_near(cp, 50.0) if cp.y < 0.0 else {}
-	var vaults: Array = [] if e.is_empty() else Formations.rooms(e)
-	var near := 0.0 if e.is_empty() else 1.0 - smoothstep(38.0, 49.0, cp.distance_to((e["xf"] as Transform3D).origin))
-	var k := Vector4.ZERO
-	for i in mini(vaults.size(), 4):
-		k[i] = float(vaults[i][1]) * near
-		RenderingServer.global_shader_parameter_set(CAVE_VAULTS[i], vaults[i][0])
-	RenderingServer.global_shader_parameter_set("cave_k", k)
-	_cave_in = lerpf(_cave_in, 0.0 if e.is_empty() else Formations.shade(cp), 1.0 - exp(-3.5 * delta))
+	var near := 0.0
+	var day := 1.0
+	var light: Texture3D = null
+	var rows: Array[Vector4] = []
+	var on_seabed := 0.0
+	var s := Caves.near(cp, 60.0) if cp.y < 0.0 else {}
+	_cave_t -= delta
+	if _cave_t <= 0.0:
+		_cave_t = 0.2
+		var was := player.way_out
+		var there := Caves.where(s, cp) if not s.is_empty() and Caves.distance_to(s, cp) <= 0.0 else {"inside": false}
+		player.way_out = there["out"] if there["inside"] else -1.0
+		_seal(there.get("sealed", false))
+		if was < 0.0 and player.way_out > 0.0 and _cave_told != s["name"] and hud:
+			_cave_told = s["name"]
+			hud.message("%s: aquí dentro no hay aire. Da la vuelta con la mitad del oxígeno." % s["name"], HUD.WARN)
+		elif s.is_empty():
+			_cave_told = ""
+	if _sealed and (s.is_empty() or Caves.distance_to(s, cp) > 0.0):
+		_seal(false)
+	if not s.is_empty():
+		var d := Caves.info(s["id"])
+		near = 1.0 - smoothstep(45.0, 59.0, Caves.distance_to(s, cp))
+		light = d["light"]
+		rows = Caves.rows(s["inv"], d["min"], d["n"], d["cell"])
+		day = Caves.daylight(s, cp)
+	else:
+		var e := Formations.shelter_near(cp, 50.0) if cp.y < 0.0 else {}
+		var v := {} if e.is_empty() else Formations.vault_light(e["id"])
+		if not v.is_empty():
+			var xf: Transform3D = e["xf"]
+			near = 1.0 - smoothstep(38.0, 49.0, cp.distance_to(xf.origin))
+			light = v["tex"]
+			rows = Caves.rows(xf.affine_inverse(), v["min"], v["n"], v["cell"])
+			day = 1.0 - Formations.shade(cp)
+			on_seabed = 1.0
+	if light != null:
+		if light != _cave_tex:
+			_cave_tex = light
+			RenderingServer.global_shader_parameter_set("cave_light", light)
+		RenderingServer.global_shader_parameter_set("cave_a", rows[0])
+		RenderingServer.global_shader_parameter_set("cave_b", rows[1])
+		RenderingServer.global_shader_parameter_set("cave_c", rows[2])
+	RenderingServer.global_shader_parameter_set("cave_k", Vector4(near, on_seabed, 0.0, 0.0))
+	_cave_in = lerpf(_cave_in, 1.0 - smoothstep(0.0, 0.42, day), 1.0 - exp(-3.5 * delta))
 	RenderingServer.global_shader_parameter_set("cave_eye", Vector2(_cave_in, 0.0 if sun.shadow_enabled else 1.0))
 	var glow := env.fog_light_color.srgb_to_linear() * env.fog_light_energy
 	RenderingServer.global_shader_parameter_set("cave_sea", Vector4(glow.r, glow.g, glow.b, env.fog_density))
+	var beam := -player.flashlight.global_basis.z
+	RenderingServer.global_shader_parameter_set("cave_torch", Vector4(beam.x, beam.y, beam.z, 0.030 * _cave_in if player.flashlight.visible else 0.0))
+	player.in_the_dark = _cave_in
 	Audio.cave(_cave_in)
+
+
+## Deep in a cave, where no daylight can be seen, the sun and the world outside are not
+## drawn: it halves the work of the graphics card there.
+func _seal(on: bool) -> void:
+	if on == _sealed:
+		return
+	_sealed = on
+	sun.visible = not on
+	terrain.visible = not on
+	if water_node:
+		water_node.visible = not on
 
 
 func _on_player_died(cause: String) -> void:
@@ -691,6 +762,8 @@ func _on_player_died(cause: String) -> void:
 	if player.drowning:
 		var up := player.surface_height - player.head.global_position.y
 		line = "Te faltó un palmo para llegar a la superficie" if up < 2.5 else "La superficie quedaba a %d metros" % roundi(up)
+		if player.way_out > 0.0:
+			line = "La salida de la cueva quedaba a %d metros" % roundi(player.way_out)
 	hud.show_death(cause, line)
 	await get_tree().create_timer(Player.DROWN_TIME if player.drowning else 7.0, false).timeout
 	var rp = base.respawn_point()
@@ -701,9 +774,55 @@ func _on_player_died(cause: String) -> void:
 
 # ------------------------------------------------------------------ test hooks
 
+## test: --near=<mesh name>: camera in front of the model of that kind nearest to the
+## spawn (or to --pos), far enough back to frame all of it, on the side it faces when it
+## grows from a wall; --near_dist=<m> sets how far, --near_t=<s> when (what lives in a
+## cave is not there from the start).
+func _stand_near() -> void:
+	var from := player.global_position
+	var best := Vector3.INF
+	var box := AABB()
+	var face := Vector3.BACK
+	var grown := Vector3.UP
+	for n in find_children("*", "GeometryInstance3D", true, false):
+		var mesh: Mesh = null
+		var xforms: Array[Transform3D] = []
+		if n is MeshInstance3D and n.mesh and n.mesh.resource_name == args["near"]:
+			mesh = n.mesh
+			xforms.append(n.global_transform)
+		elif n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh and n.multimesh.mesh.resource_name == args["near"]:
+			mesh = n.multimesh.mesh
+			for i in mini(n.multimesh.instance_count, 200):
+				xforms.append(n.global_transform * n.multimesh.get_instance_transform(i))
+		for t in xforms:
+			if t.origin.distance_to(from) < best.distance_to(from):
+				best = t.origin
+				box = t * mesh.get_aabb()
+				var up := t.basis.y.normalized()
+				grown = up
+				if WorldDecor.SHELF.any(func(f: String) -> bool: return String(args["near"]).begins_with(f)):
+					up = -t.basis.z.normalized()   # a shelf coral faces out of its rock face
+				face = Vector3(up.x, 0.0, up.z).normalized() if Vector2(up.x, up.z).length() > 0.3 else Vector3.BACK
+	if best != Vector3.INF:
+		var c := box.get_center()
+		var back := maxf(box.size.x, box.size.z) * 0.5 + clampf(maxf(box.size.x, box.size.y) * 2.2, 0.8, 2.5) + box.size.y * 0.35
+		back = float(args.get("near_dist", str(back)))
+		var eye := c + face * back + Vector3(0, box.size.y * 0.2 + 0.25, 0)
+		if args.has("near_t"):
+			# inside a cave: straight off the rock it holds on to, a little to one side
+			eye = c + (grown + Vector3(0.35, 0.1, 0.25)).normalized() * back
+		player.global_position = eye - Vector3(0.0, player.camera.global_position.y - player.global_position.y, 0.0)
+		var to := (c - eye).normalized()
+		player.set_look(atan2(-to.x, -to.z), asin(clampf(to.y, -1.0, 1.0)))
+		print("[Test] near ", args["near"], " at ", best, " size ", box.size)
+	else:
+		print("[Test] near: no ", args["near"], " loaded")
+
+
 ## test: --site=ID[,N] goes to the Nth formation of that kind, the nearest to --pos first;
 ## --at=x,y,z puts the camera there and --to=x,y,z makes it look there, both in the
-## formation's own space (the caves' mouth looks to -x, y = 0 is the seabed at it).
+## formation's own space (they open to -x, y = 0 is the seabed). The submarine caves too
+## (Caves.SITES; their first gallery runs to +x, y = 0 is their rim).
 func _stand_at_site() -> void:
 	var want: PackedStringArray = (args["site"] as String).split(",")
 	var from := Vector2(player.global_position.x, player.global_position.z)
@@ -714,7 +833,7 @@ func _stand_at_site() -> void:
 			for e: Dictionary in Formations.site(c + Vector2i(dx, dz)):
 				if e["id"] == want[0]:
 					found.append(e)
-	for e: Dictionary in Seabed.landmarks():
+	for e: Dictionary in Seabed.landmarks() + Caves.sites():
 		if e["id"] == want[0]:
 			found.append(e)
 	var far := func(e: Dictionary) -> float:
@@ -846,42 +965,10 @@ func _apply_test_args() -> void:
 			best.set_meta("freeze_speed", true)
 			print("[Test] sealife ", best.kind, " at ", best.global_position)
 	if args.has("swim"):		Input.action_press("move_forward")
-	if args.has("near"):
-		# --near=<mesh name>: camera in front of the model of that kind nearest
-		# to the spawn (or to --pos), far enough back to frame all of it, on
-		# the side it faces when it grows from a wall; --near_dist=<m> sets how far
-		var from := player.global_position
-		var best := Vector3.INF
-		var box := AABB()
-		var face := Vector3.BACK
-		for n in find_children("*", "GeometryInstance3D", true, false):
-			var mesh: Mesh = null
-			var xforms: Array[Transform3D] = []
-			if n is MeshInstance3D and n.mesh and n.mesh.resource_name == args["near"]:
-				mesh = n.mesh
-				xforms.append(n.global_transform)
-			elif n is MultiMeshInstance3D and n.multimesh and n.multimesh.mesh and n.multimesh.mesh.resource_name == args["near"]:
-				mesh = n.multimesh.mesh
-				for i in mini(n.multimesh.instance_count, 200):
-					xforms.append(n.global_transform * n.multimesh.get_instance_transform(i))
-			for t in xforms:
-				if t.origin.distance_to(from) < best.distance_to(from):
-					best = t.origin
-					box = t * mesh.get_aabb()
-					var up := t.basis.y.normalized()
-					if WorldDecor.SHELF.any(func(f: String) -> bool: return String(args["near"]).begins_with(f)):
-						up = -t.basis.z.normalized()   # a shelf coral faces out of its rock face
-					face = Vector3(up.x, 0.0, up.z).normalized() if Vector2(up.x, up.z).length() > 0.3 else Vector3.BACK
-		if best != Vector3.INF:
-			var c := box.get_center()
-			var back := maxf(box.size.x, box.size.z) * 0.5 + clampf(maxf(box.size.x, box.size.y) * 2.2, 0.8, 2.5) + box.size.y * 0.35
-			back = float(args.get("near_dist", str(back)))
-			var eye := c + face * back + Vector3(0, box.size.y * 0.2 + 0.25, 0)
-			player.global_position = eye
-			player.set_look(atan2(face.x, face.z), -atan2(eye.y - c.y, back))
-			print("[Test] near ", args["near"], " at ", best, " size ", box.size)
-		else:
-			print("[Test] near: no ", args["near"], " loaded")
+	if args.has("near") and not args.has("near_t"):
+		_stand_near()
+	if args.has("dive"):
+		add_child(load("res://tools/cave_pilot.gd").new())
 	if args.has("wraith"):
 		var w := wraiths[0]
 		w.global_position = player.global_position - player.camera.global_transform.basis.z * 14.0 + Vector3(2, 0, 0)
@@ -1120,7 +1207,8 @@ func _fauna_check() -> void:
 				_fauna_ray.from = last[k]
 				_fauna_ray.to = pts[k]
 				var hit := space.intersect_ray(_fauna_ray)
-				var rock: bool = not hit.is_empty() and (hit["collider"] as Node).get_parent() is StaticBody3D
+				var in_cave: bool = not hit.is_empty() and caves.is_ancestor_of(hit["collider"])
+				var rock: bool = in_cave or (not hit.is_empty() and (hit["collider"] as Node).get_parent() is StaticBody3D)
 				var slot := 0 if n is SeaCreature or k == 0 else 2
 				_fauna_n[slot] += 1
 				if slot == 2:
@@ -1131,7 +1219,7 @@ func _fauna_check() -> void:
 						_fauna_bad[1] += 1
 				if rock:
 					_fauna_n[slot + 1] += 1
-					var where := "rock"
+					var where := "cave" if in_cave else "rock"
 					var body := hit["collider"] as Node3D
 					for e: Dictionary in Formations.by(Vector2(body.global_position.x, body.global_position.z)):
 						if (e["xf"] as Transform3D).origin.distance_to(body.global_position) < 0.05:

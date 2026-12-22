@@ -129,6 +129,108 @@ static func sphere(mb: MB, c: Vector3, r: float, col: Color, seg := 8, rings := 
 			mb.tri(a, cc, d, out)
 
 
+## A thin fin: rays from its root to its edge and a soft skin between them. root and edge
+## (as many points each) are outlines in (u, v), mapped to origin + u*U + v*V. `front` and
+## `back` are the colours of its first and its last ray. Alpha 0 tells the shader: no scales.
+static func fin(mb: MB, root: Array, edge: Array, origin: Vector3, U: Vector3, V: Vector3, col: Color, front: Color, back: Color, rays := 3) -> void:
+	var W := U.cross(V).normalized()
+	var n := (root.size() - 1) * rays * 2
+	for side: float in [1.0, -1.0]:
+		var was: Array[int] = []
+		for k in n + 1:
+			var f := float(k) / (rays * 2)
+			var i := mini(int(f), root.size() - 2)
+			var a := (root[i] as Vector2).lerp(root[i + 1], f - i)
+			var b := (edge[i] as Vector2).lerp(edge[i + 1], f - i)
+			var c := col.darkened(0.30) if k % 2 == 0 else col
+			if k % 2 == 1 and k > 1 and k < n - 1:
+				b = a.lerp(b, 0.95)          # the skin gives way between the rays
+			if k <= 1:
+				c = front
+			elif k >= n - 1:
+				c = back
+			c.a = 0.0
+			var now: Array[int] = []
+			for w: float in [0.0, 0.5, 1.0]:
+				var q := a.lerp(b, w)
+				now.append(mb.v(origin + U * q.x + V * q.y + W * side * 0.0005 * (1.0 - w), c.darkened(0.25 * (1.0 - w))))
+			if k > 0:
+				for w in 2:
+					mb.tri(was[w], now[w], now[w + 1], W * side)
+					mb.tri(was[w], now[w + 1], was[w + 1], W * side)
+			was = now
+
+
+## A smooth curve through a table of [u, a, b, ...] at u.
+static func _along(table: Array, u: float) -> PackedFloat32Array:
+	var i := 0
+	while i < table.size() - 2 and u > float(table[i + 1][0]):
+		i += 1
+	var p0: Array = table[maxi(i - 1, 0)]
+	var p1: Array = table[i]
+	var p2: Array = table[i + 1]
+	var p3: Array = table[mini(i + 2, table.size() - 1)]
+	var out := PackedFloat32Array()
+	for k in range(1, p1.size()):
+		out.append(cubic_interpolate_in_time(p1[k], p2[k], p0[k], p3[k], clampf((u - p1[0]) / (float(p2[0]) - p1[0]), 0.0, 1.0),
+				float(p2[0]) - p1[0], minf(float(p0[0]) - p1[0], -0.01), maxf(float(p3[0]) - p1[0], float(p2[0]) - p1[0] + 0.01)))
+	return out
+
+
+## A line drawn on the skin on both sides of the body, thinner towards its ends (gill
+## slits, the mouth, bars). pts: [[along the body, height], ...]; skin(along, height, side,
+## how proud of it) gives the points of the skin. blunt under 1 makes its ends round.
+static func _ink(mb: MB, pts: Array, wide: float, ink: Color, skin: Callable, proud: float, blunt := 1.0) -> void:
+	ink.a = 0.0
+	var steps := (pts.size() - 1) * 3
+	for sx: float in [-1.0, 1.0]:
+		var was: Array[int] = []
+		for k in steps + 1:
+			var f := k / 3.0
+			var i := mini(int(f), pts.size() - 2)
+			var a := Vector2(pts[i][0], pts[i][1])
+			var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+			var p := a.lerp(b, f - i)
+			var go := (b - a).normalized().orthogonal() * wide * 0.5 * pow(sin(PI * lerpf(0.03, 0.97, float(k) / steps)), blunt)
+			var now: Array[int] = [mb.v(skin.call(p.x - go.x, p.y - go.y, sx, proud), ink), mb.v(skin.call(p.x + go.x, p.y + go.y, sx, proud), ink)]
+			if k > 0:
+				mb.tri(was[0], now[0], now[1], Vector3(sx, 0, 0))
+				mb.tri(was[0], now[1], was[1], Vector3(sx, 0, 0))
+			was = now
+
+
+## A shark's fin: a solid blade between its root and its free edge (outlines in (u, v),
+## front to back, as many points each), thickest at the root and rounded in front. bow: how
+## far its front edge curves forward. Within `tip` metres of the first point of the edge it
+## has the colour `white`.
+static func blade(mb: MB, root: Array, edge: Array, origin: Vector3, U: Vector3, V: Vector3, thick: float, bow: float, col: Color, white: Color, tip: float) -> void:
+	var W := U.cross(V).normalized()
+	var cols := (root.size() - 1) * 4
+	var rows := 7
+	for side: float in [1.0, -1.0]:
+		var was: Array[int] = []
+		for k in cols + 1:
+			var f := k / 4.0
+			var i := mini(int(f), root.size() - 2)
+			var n := root.size() - 1
+			var a := (root[i] as Vector2).cubic_interpolate(root[i + 1], root[maxi(i - 1, 0)], root[mini(i + 2, n)], f - i)
+			var b := (edge[i] as Vector2).cubic_interpolate(edge[i + 1], edge[maxi(i - 1, 0)], edge[mini(i + 2, n)], f - i)
+			var s := float(k) / cols
+			var lead := (edge[0] as Vector2) - (root[0] as Vector2)
+			var now: Array[int] = []
+			for r in rows + 1:
+				var w := float(r) / rows
+				var q := a.lerp(b, w) + lead.normalized().orthogonal() * bow * sin(PI * w) * pow(1.0 - s, 2.0)
+				var t := thick * 0.5 * pow(1.0 - w, 0.7) * pow(sin(PI * lerpf(0.0, 1.0, pow(s, 0.6))), 0.5)
+				var c := col.lerp(white, 1.0 - smoothstep(tip * 0.82, tip, q.distance_to(edge[0]))) if tip > 0.0 else col
+				now.append(mb.v(origin + U * q.x + V * q.y + W * side * t, c))
+			if k > 0:
+				for r in rows:
+					mb.tri(was[r], now[r], now[r + 1], W * side)
+					mb.tri(was[r], now[r + 1], was[r + 1], W * side)
+			was = now
+
+
 # ------------------------------------------------------------------ materials
 
 static func material(p: Dictionary) -> ShaderMaterial:
@@ -406,76 +508,190 @@ static func bluechin_parrotfish() -> ArrayMesh:
 
 # The dwellers of the sea caves (WorldDecor._cave_fauna).
 
-## Panamic soldierfish (Myripristis leiognathus), ~20 cm: red, deep-bodied, with huge
-## dark eyes; hangs in groups in the dark of the caves by day.
+## Panamic soldierfish (Myripristis leiognathus), ~20 cm: a deep, flat-sided red fish
+## with silvery flanks, big scales edged in dark red, huge dark eyes, a dark bar behind the
+## gills and white front edges on its fins; hangs in groups in the dark of the caves by day.
 static func soldierfish() -> ArrayMesh:
 	var mb := MB.new()
-	var L := 0.23
-	var depth := 0.098
-	_fish_body(mb, L, depth, 0.40, 0.85, Color(1, 1, 1), Color(1.0, 0.62, 0.55), 0.9, Color(1.0, 0.55, 0.45))
-	for sx in [-1.0, 1.0]:
-		# the eye, a third of the head, in its silver ring
-		sphere(mb, Vector3(sx * 0.0128, depth * 0.10, -L * 0.375), 0.0150, Color(1.0, 0.9, 0.86), 10, 8, Vector3(0.45, 1.0, 1.0))
-		sphere(mb, Vector3(sx * 0.0158, depth * 0.10, -L * 0.377), 0.0118, EYE, 10, 8, Vector3(0.5, 1.0, 1.0))
-		# the dark bar behind the gills
-		plate(mb, [Vector2(-L * 0.225, -depth * 0.22), Vector2(-L * 0.235, depth * 0.30), Vector2(-L * 0.205, depth * 0.31), Vector2(-L * 0.195, -depth * 0.24)],
-			Vector3(sx * 0.0186, 0, 0), Vector3.BACK, Vector3.UP, 0.002, Color(0.35, 0.06, 0.05), false)
+	var S := 0.165                    # snout to the root of the tail
+	var z0 := -0.095
+	# along the body: half its width, its back, its belly (in lengths S)
+	var shape := [
+		[0.00, 0.010, 0.006, -0.040], [0.03, 0.030, 0.052, -0.078], [0.08, 0.050, 0.108, -0.118], [0.15, 0.068, 0.156, -0.150],
+		[0.25, 0.082, 0.196, -0.178], [0.37, 0.085, 0.210, -0.190], [0.50, 0.076, 0.198, -0.182], [0.62, 0.058, 0.163, -0.150],
+		[0.74, 0.037, 0.108, -0.100], [0.84, 0.021, 0.062, -0.058], [0.92, 0.014, 0.046, -0.044], [1.00, 0.008, 0.050, -0.048]]
+	var back := Color(0.30, 0.016, 0.010)
+	var flank := Color(0.47, 0.070, 0.042)
+	var belly := Color(0.56, 0.235, 0.185)
+	var rings: Array = []
+	var sides := 18
+	for k in 27:
+		var u := k / 26.0
+		var d := _along(shape, u)
+		var ring: Array[int] = []
+		for j in sides:
+			var a := TAU * j / sides
+			var v := sin(a)
+			var y := (d[1] + d[2]) * 0.5 + (d[1] - d[2]) * 0.5 * v
+			var c := back.lerp(flank, smoothstep(0.85, 0.10, v)).lerp(belly, smoothstep(0.05, -0.80, v))
+			c = c.lerp(back, 0.55 * smoothstep(0.16, 0.0, u))                                # the head is darker
+			c.a = 1.0 if u > 0.34 else 0.0                                                    # and smooth
+			ring.append(mb.v(Vector3(d[0] * cos(a), y, u) * S + Vector3(0, 0, z0), c))
+		if k > 0:
+			for j in sides:
+				var j1 := (j + 1) % sides
+				var was: Array[int] = rings[-1]
+				var out := (mb.verts[was[j]] + mb.verts[ring[j1]]) * 0.5
+				out.z = 0.0
+				mb.tri(was[j], ring[j], ring[j1], out)
+				mb.tri(was[j], ring[j1], was[j1], out)
+		rings.append(ring)
+	for j in range(1, sides - 1):
+		mb.tri(rings[0][0], rings[0][j], rings[0][j + 1], Vector3.FORWARD)
+		mb.tri(rings[-1][0], rings[-1][j], rings[-1][j + 1], Vector3.BACK)
+	# a point of its skin at (u, y), a little proud of it
+	var skin := func(u: float, y: float, sx: float, proud: float) -> Vector3:
+		u = maxf(u, 0.0)
+		var d := _along(shape, u)
+		var v := clampf((y - (d[1] + d[2]) * 0.5) / ((d[1] - d[2]) * 0.5), -1.0, 1.0)
+		return Vector3(sx * (d[0] * sqrt(1.0 - v * v) + proud), y, u) * S + Vector3(0, 0, z0)
+	# the bar behind the gills, the edge of the gill cover, the mouth
+	_ink(mb, [[0.335, 0.125], [0.350, 0.075], [0.352, 0.020], [0.342, -0.035], [0.325, -0.080]], 0.017, Color(0.075, 0.006, 0.006), skin, 0.0035)
+	_ink(mb, [[0.215, 0.080], [0.232, 0.020], [0.228, -0.045], [0.205, -0.095], [0.165, -0.125]], 0.003, Color(0.17, 0.018, 0.012), skin, 0.0035)
+	_ink(mb, [[0.004, -0.030], [0.030, -0.046], [0.060, -0.066], [0.088, -0.088]], 0.004, Color(0.05, 0.008, 0.008), skin, 0.0035)
+	for sx: float in [-1.0, 1.0]:
+		# the eye: a third of the head, flat to it; a red ring, then the great pupil
+		var e: Vector3 = skin.call(0.128, 0.040, sx, -0.012)
+		sphere(mb, e, 0.0112, Color(0.40, 0.070, 0.042, 0.0), 18, 12, Vector3(0.30, 1.0, 1.0))
+		sphere(mb, e + Vector3(sx * 0.0017, 0.0, -0.0002), 0.0088, Color(0.010, 0.007, 0.009, 0.0), 20, 14, Vector3(0.34, 1.0, 1.0))
+	# the fins, in lengths S: u from the snout, v up
+	var red := Color(0.46, 0.060, 0.036)
+	var white := Color(0.62, 0.52, 0.48)
+	var o := Vector3(0, 0, z0)
+	var Z := Vector3.BACK * S
+	var Y := Vector3.UP * S
+	# the spiny half of the one on the back, then the tall soft half
+	fin(mb, [Vector2(0.30, 0.200), Vector2(0.42, 0.203), Vector2(0.54, 0.182), Vector2(0.64, 0.150)],
+			[Vector2(0.345, 0.285), Vector2(0.475, 0.300), Vector2(0.590, 0.262), Vector2(0.675, 0.182)], o, Z, Y, red, red, red)
+	fin(mb, [Vector2(0.645, 0.148), Vector2(0.72, 0.114), Vector2(0.80, 0.076), Vector2(0.86, 0.055)],
+			[Vector2(0.745, 0.325), Vector2(0.815, 0.235), Vector2(0.875, 0.145), Vector2(0.920, 0.085)], o, Z, Y, red, white, red)
+	fin(mb, [Vector2(0.635, -0.140), Vector2(0.71, -0.108), Vector2(0.79, -0.074), Vector2(0.86, -0.052)],
+			[Vector2(0.745, -0.300), Vector2(0.810, -0.215), Vector2(0.870, -0.135), Vector2(0.920, -0.078)], o, Z, Y, red, white, red)
+	# the tail: two pointed lobes
+	fin(mb, [Vector2(0.97, 0.047), Vector2(0.99, 0.026), Vector2(1.00, 0.0), Vector2(0.99, -0.026), Vector2(0.97, -0.047)],
+			[Vector2(1.290, 0.225), Vector2(1.200, 0.105), Vector2(1.100, 0.0), Vector2(1.200, -0.105), Vector2(1.290, -0.225)], o, Z, Y, red, white, white)
+	for sx: float in [-1.0, 1.0]:
+		# breast fins held out from the flanks, belly fins trailing under it
+		var out := Vector3(sx * 0.62, -0.18, 0.76).normalized() * S
+		fin(mb, [Vector2(0.0, 0.022), Vector2(0.0, 0.0), Vector2(0.0, -0.022)], [Vector2(0.205, 0.040), Vector2(0.190, -0.020), Vector2(0.110, -0.060)],
+				skin.call(0.365, -0.035, sx, -0.004), out, Y, Color(0.50, 0.11, 0.075), red, red)
+		fin(mb, [Vector2(0.0, 0.0), Vector2(0.025, 0.004), Vector2(0.050, 0.008)], [Vector2(0.150, -0.110), Vector2(0.170, -0.060), Vector2(0.155, -0.010)],
+				skin.call(0.375, -0.170, sx, -0.006), Vector3(sx * 0.22, 0, 1).normalized() * S, Y, red, white, red)
 	return mb.commit(material({
-		"albedo": Color(0.80, 0.20, 0.13), "belly_color": Color(0.96, 0.66, 0.58),
-		"belly_line": 0.0, "belly_soft": 0.05, "metallic": 0.1, "roughness": 0.45, "rim": 0.15, "countershade": 0.75,
-		"stripe_color": Color(0.96, 0.58, 0.48, 0.45), "stripe_freq": 62.0, "stripe_axis": 0.0, "stripe_sharp": 0.3,
-		"scale_strength": 0.5, "scale_density": 48.0,
-		"z_head": -0.115, "body_length": 0.25, "wave_len": 0.34, "amp": 0.018, "time_freq": 5.0,
+		"albedo": Color(1, 1, 1), "belly_color": Color(1, 1, 1), "countershade": 0.0,
+		"metallic": 0.12, "roughness": 0.5, "rim": 0.12,
+		"scale_edge": 0.62, "scale_size": 0.0062, "scale_strength": 0.3, "scale_density": 48.0,
+		"z_head": z0, "body_length": S * 1.3, "wave_len": 0.34, "amp": 0.018, "time_freq": 5.0,
 	}))
 
 
-## Whitetip reef shark (Triaenodon obesus), ~1.6 m: slender, grey-brown, a short blunt
-## head and white tips on the first dorsal and the upper tail lobe. Its belly is at y = -0.1.
+## Whitetip reef shark (Triaenodon obesus), ~1.6 m: slender, grey-brown over a pale belly,
+## a broad flat head with a very short snout, the first dorsal set far back, white tips on it
+## and on the upper lobe of the tail, a few dark spots. Its belly is at y = -0.1.
 static func whitetip() -> ArrayMesh:
 	var mb := MB.new()
-	var skin := Color(0.46, 0.44, 0.41)
-	var fin := Color(0.38, 0.365, 0.345)
-	var white := Color(0.97, 0.97, 0.95)
-	loft(mb, [
-		[-0.80, 0.045, 0.018, -0.030], [-0.775, 0.078, 0.036, -0.026], [-0.72, 0.100, 0.055, -0.018], [-0.63, 0.112, 0.074, -0.008],
-		[-0.50, 0.114, 0.092, 0.0], [-0.34, 0.112, 0.104, 0.004], [-0.15, 0.106, 0.104, 0.004], [0.05, 0.090, 0.090, 0.004],
-		[0.25, 0.066, 0.070, 0.006], [0.42, 0.043, 0.050, 0.010], [0.55, 0.029, 0.037, 0.014], [0.64, 0.020, 0.028, 0.018]], 16, skin, 0.22)
-	for sx in [-1.0, 1.0]:
-		sphere(mb, Vector3(sx * 0.098, 0.018, -0.675), 0.012, Color(0.80, 0.82, 0.70), 8, 6, Vector3(0.5, 0.8, 1.2))
-		sphere(mb, Vector3(sx * 0.103, 0.018, -0.675), 0.0075, EYE, 6, 5, Vector3(0.5, 0.9, 1.1))
-		# nasal flaps
-		plate(mb, [Vector2(0.0, 0.0), Vector2(0.018, -0.004), Vector2(0.014, -0.022), Vector2(-0.002, -0.018)],
-			Vector3(sx * 0.052, -0.045, -0.782), Vector3(sx, 0, 0.2).normalized(), Vector3.UP, 0.006, skin, false)
-		# gill slits
-		for g in 5:
-			plate(mb, [Vector2(-0.032, -0.0025), Vector2(0.030, -0.0025), Vector2(0.030, 0.0025), Vector2(-0.032, 0.0025)],
-				Vector3(sx * 0.1135, -0.006, -0.475 + g * 0.026), Vector3.UP, Vector3.BACK, 0.004, Color(0.16, 0.15, 0.14))
-		# pectorals, broad and held out flat, and pelvics
-		var U := Vector3(sx, -0.12, 0).normalized()
-		plate(mb, [Vector2(0.06, -0.40), Vector2(0.20, -0.31), Vector2(0.335, -0.17), Vector2(0.315, -0.135), Vector2(0.18, -0.175), Vector2(0.07, -0.21)],
-			Vector3(0, -0.055, 0), U, Vector3.BACK, 0.016, fin)
-		plate(mb, [Vector2(0.03, 0.10), Vector2(0.115, 0.175), Vector2(0.10, 0.205), Vector2(0.03, 0.20)],
-			Vector3(0, -0.062, 0), Vector3(sx, -0.35, 0).normalized(), Vector3.BACK, 0.010, fin)
-	# first dorsal, set far back, its tip white; the second almost as large; anal fin
-	plate(mb, [Vector2(-0.10, 0.09), Vector2(0.0, 0.20), Vector2(0.045, 0.232), Vector2(0.088, 0.222), Vector2(0.085, 0.16), Vector2(0.11, 0.085)],
-		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.014, fin)
-	plate(mb, [Vector2(0.028, 0.213), Vector2(0.052, 0.248), Vector2(0.082, 0.262), Vector2(0.094, 0.250), Vector2(0.090, 0.212)],
-		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.015, white)
-	plate(mb, [Vector2(0.28, 0.066), Vector2(0.35, 0.135), Vector2(0.395, 0.150), Vector2(0.40, 0.115), Vector2(0.42, 0.055)],
-		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.010, fin)
-	plate(mb, [Vector2(0.31, -0.050), Vector2(0.375, -0.118), Vector2(0.415, -0.122), Vector2(0.42, -0.035)],
-		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.010, fin)
-	# the tail: a long upper lobe tipped with white, a short lower one
-	plate(mb, [Vector2(0.60, 0.045), Vector2(0.70, 0.115), Vector2(0.84, 0.205), Vector2(0.86, 0.175), Vector2(0.77, 0.08),
-		Vector2(0.725, 0.02), Vector2(0.735, -0.045), Vector2(0.72, -0.085), Vector2(0.655, -0.035), Vector2(0.61, -0.008)],
-		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.014, fin)
-	plate(mb, [Vector2(0.80, 0.176), Vector2(0.865, 0.228), Vector2(0.888, 0.215), Vector2(0.862, 0.168), Vector2(0.822, 0.142)],
-		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.015, white)
+	# along the body (z): half its width, its back, its belly
+	var shape := [
+		[-0.800, 0.026, -0.020, -0.044], [-0.792, 0.054, -0.006, -0.056], [-0.765, 0.081, 0.012, -0.067], [-0.720, 0.100, 0.030, -0.076],
+		[-0.660, 0.110, 0.048, -0.084], [-0.580, 0.114, 0.068, -0.090], [-0.480, 0.114, 0.088, -0.095], [-0.340, 0.112, 0.105, -0.097],
+		[-0.180, 0.106, 0.109, -0.096], [0.000, 0.094, 0.101, -0.088], [0.150, 0.078, 0.087, -0.074], [0.300, 0.058, 0.069, -0.054],
+		[0.430, 0.040, 0.053, -0.034], [0.540, 0.027, 0.043, -0.016], [0.640, 0.018, 0.041, 0.002]]
+	var back := Color(0.098, 0.085, 0.070)
+	var flank := Color(0.150, 0.132, 0.110)
+	var belly := Color(0.43, 0.41, 0.37)
+	var fins := Color(0.105, 0.091, 0.076)
+	var white := Color(0.80, 0.80, 0.76)
+	# the widest line lies low: the belly is flat, the back round
+	var wide_at := func(d: PackedFloat32Array) -> float: return lerpf(d[2], d[1], 0.40)
+	var rings: Array = []
+	var sides := 24
+	var count := 40
+	for k in count + 1:
+		# closer together at the head
+		var z := lerpf(-0.80, 0.64, pow(float(k) / count, 1.45))
+		var d := _along(shape, z)
+		var yc: float = wide_at.call(d)
+		var ring: Array[int] = []
+		for j in sides:
+			var a := TAU * j / sides
+			var sn := sin(a)
+			var v := sn if sn >= 0.0 else -pow(-sn, 0.62)
+			var y := yc + (d[1] - yc) * v if v >= 0.0 else yc + (yc - d[2]) * v
+			var c := flank.lerp(back, smoothstep(0.1, 0.85, v)).lerp(belly, smoothstep(-0.30, -0.82, v + 0.07 * sin(z * 9.0)))
+			ring.append(mb.v(Vector3(d[0] * cos(a), y, z), c))
+		if k > 0:
+			var was: Array[int] = rings[-1]
+			for j in sides:
+				var j1 := (j + 1) % sides
+				var out := (mb.verts[was[j]] + mb.verts[ring[j1]]) * 0.5 - Vector3(0, yc, 0)
+				out.z = 0.0
+				mb.tri(was[j], ring[j], ring[j1], out)
+				mb.tri(was[j], ring[j1], was[j1], out)
+		rings.append(ring)
+	for j in range(1, sides - 1):
+		mb.tri(rings[0][0], rings[0][j], rings[0][j + 1], Vector3.FORWARD)
+		mb.tri(rings[-1][0], rings[-1][j], rings[-1][j + 1], Vector3.BACK)
+	# a point of its skin at (z, y)
+	var skin := func(z: float, y: float, sx: float, proud: float) -> Vector3:
+		var d := _along(shape, maxf(z, -0.80))
+		var yc: float = wide_at.call(d)
+		var v := clampf((y - yc) / (d[1] - yc) if y >= yc else (y - yc) / (yc - d[2]), -1.0, 1.0)
+		var sn := v if v >= 0.0 else -pow(-v, 1.0 / 0.62)
+		return Vector3(sx * (d[0] * sqrt(1.0 - sn * sn) + proud), y + proud * v, z)
+	# five gill slits, the last ones over the breast fin, and the short mouth under the snout
+	for g in 5:
+		var z := -0.520 + g * 0.027
+		_ink(mb, [[z + 0.006, 0.026 - g * 0.004], [z, 0.004], [z + 0.001, -0.022], [z + 0.008, -0.044 + g * 0.004]], 0.0065, Color(0.020, 0.017, 0.014), skin, 0.0018)
+	_ink(mb, [[-0.772, -0.0665], [-0.752, -0.066], [-0.728, -0.060], [-0.706, -0.050]], 0.006, Color(0.030, 0.022, 0.018), skin, 0.0018)
+	# a few dark spots on the flanks and the back
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 77
+	for k in 9:
+		var z := -0.34 + (k + rng.randf_range(0.1, 0.9)) * 0.072
+		var y := rng.randf_range(0.0, 0.070) * (1.0 - 0.45 * smoothstep(0.0, 0.4, z))
+		var l := rng.randf_range(0.006, 0.015)
+		_ink(mb, [[z - l, y], [z - l * 0.3, y + rng.randf_range(-0.2, 0.2) * l], [z + l * 0.4, y + rng.randf_range(-0.2, 0.2) * l], [z + l, y]], l * rng.randf_range(1.0, 1.6),
+				Color(0.050, 0.043, 0.036), skin, 0.0014, 0.45)
+	for sx: float in [-1.0, 1.0]:
+		# oval eyes high on the sides of the head, and the ridge over them
+		var e: Vector3 = skin.call(-0.690, 0.012, sx, -0.0035)
+		sphere(mb, e, 0.0135, Color(0.20, 0.20, 0.145), 14, 10, Vector3(0.5, 0.62, 1.1))
+		sphere(mb, e + Vector3(sx * 0.0030, 0.0002, 0.0), 0.0082, Color(0.006, 0.006, 0.007), 12, 8, Vector3(0.55, 0.92, 0.80))
+		blade(mb, [Vector2(-0.030, 0.0), Vector2(0.0, 0.002), Vector2(0.032, 0.0)], [Vector2(-0.018, 0.0075), Vector2(0.0, 0.0085), Vector2(0.020, 0.0070)],
+				e + Vector3(sx * -0.004, 0.0065, 0.0), Vector3.BACK, Vector3(sx * 0.88, 0.47, 0.0), 0.010, 0.0, fins, white, 0.0)
+		# the flaps of its nostrils
+		blade(mb, [Vector2(-0.009, 0.0), Vector2(0.0, 0.0), Vector2(0.009, 0.0)], [Vector2(-0.005, 0.017), Vector2(0.0, 0.019), Vector2(0.006, 0.015)],
+				skin.call(-0.786, -0.050, sx, -0.004), Vector3(sx * 0.8, 0.0, 0.6), Vector3(sx * 0.25, -0.75, -0.6).normalized(), 0.007, 0.0, flank, white, 0.0)
+		# breast fins, broad and held out nearly flat, and belly fins
+		blade(mb, [Vector2(-0.415, 0.0), Vector2(-0.345, 0.0), Vector2(-0.275, 0.0)], [Vector2(-0.165, 0.300), Vector2(-0.160, 0.165), Vector2(-0.225, 0.035)],
+				Vector3(sx * 0.078, -0.064, 0.0), Vector3.BACK, Vector3(sx, -0.20, 0.0).normalized(), 0.026, 0.022, fins, white, 0.0)
+		blade(mb, [Vector2(0.055, 0.0), Vector2(0.105, 0.0), Vector2(0.150, 0.0)], [Vector2(0.165, 0.098), Vector2(0.190, 0.055), Vector2(0.195, 0.012)],
+				Vector3(sx * 0.052, -0.071, 0.0), Vector3.BACK, Vector3(sx, -0.42, 0.0).normalized(), 0.016, 0.008, fins, white, 0.0)
+	# the first dorsal, far back, and the second, almost as large; the anal fin under it
+	blade(mb, [Vector2(-0.115, 0.098), Vector2(-0.030, 0.096), Vector2(0.065, 0.086)], [Vector2(0.055, 0.262), Vector2(0.060, 0.175), Vector2(0.110, 0.104)],
+			Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.026, -0.016, fins, white, 0.062)
+	blade(mb, [Vector2(0.265, 0.068), Vector2(0.325, 0.062), Vector2(0.385, 0.052)], [Vector2(0.385, 0.166), Vector2(0.395, 0.115), Vector2(0.435, 0.070)],
+			Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.018, -0.010, fins, white, 0.018)
+	blade(mb, [Vector2(0.300, -0.050), Vector2(0.350, -0.042), Vector2(0.395, -0.034)], [Vector2(0.405, -0.130), Vector2(0.410, -0.088), Vector2(0.440, -0.046)],
+			Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.014, 0.008, fins, white, 0.0)
+	# the tail: a long upper lobe with its notch and its white tip, a short lower one
+	blade(mb, [Vector2(0.560, 0.042), Vector2(0.605, 0.036), Vector2(0.635, 0.024), Vector2(0.640, 0.012), Vector2(0.610, -0.002), Vector2(0.570, -0.012)],
+			[Vector2(0.868, 0.222), Vector2(0.850, 0.158), Vector2(0.785, 0.108), Vector2(0.700, 0.026), Vector2(0.706, -0.030), Vector2(0.716, -0.094)],
+			Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.020, -0.012, fins, white, 0.070)
 	return mb.commit(material({
-		"albedo": Color(1.0, 1.0, 1.0), "belly_color": Color(0.80, 0.79, 0.76),
-		"belly_line": -0.012, "belly_soft": 0.05, "metallic": 0.0, "roughness": 0.55, "rim": 0.2, "countershade": 0.9,
-		"mottle_color": Color(0.16, 0.15, 0.14, 0.4), "mottle_scale": 2.4,
-		"spot_color": Color(0.10, 0.095, 0.09, 0.5), "spot_scale": 5.5, "spot_size": 0.12,
-		"scale_strength": 0.05, "scale_density": 24.0,
+		"albedo": Color(1, 1, 1), "belly_color": Color(1, 1, 1), "countershade": 0.0,
+		"metallic": 0.0, "roughness": 0.62, "rim": 0.12,
+		"mottle_color": Color(0.21, 0.19, 0.165, 0.22), "mottle_scale": 5.5,
+		"scale_strength": 0.10, "scale_density": 60.0,
 		"z_head": -0.8, "body_length": 1.66, "wave_len": 1.5, "amp": 0.085,
 	}))

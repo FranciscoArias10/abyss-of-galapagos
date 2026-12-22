@@ -24,6 +24,7 @@ const SWIM_SHOULDERS := Vector3(0.0, -0.1, 0.16)
 ## head-up crawl at the water surface: shoulders sit right at the waterline
 const SURFACE_SHOULDERS := Vector3(0.0, -0.20, 0.10)
 const WATER_FILL := 2.2        # how much the glow of the water lights the suit in the shade
+const TORCH_FILL := Vector3(0.050, 0.052, 0.050)   # ...and the rock of a cave, with what it sends back of the torch
 
 @export_group("Body Posture & Blending")
 @export var pitch_smoothing := 6.0         # body pitch follow rate (1/s)
@@ -277,7 +278,9 @@ func _process(delta: float) -> void:
 	if in_water and Game.instance and Game.instance.env:
 		var c := Game.instance.env.fog_light_color
 		c = c.lerp(Color(c.v, c.v, c.v), 0.55)
-		fill = Vector3(c.r, c.g, c.b) * WATER_FILL * player.submersion
+		fill = Vector3(c.r, c.g, c.b) * WATER_FILL * player.submersion * (1.0 - 0.94 * player.in_the_dark)
+		if player.flashlight.visible:
+			fill += TORCH_FILL * player.in_the_dark
 	if fill.distance_squared_to(_fill) > 0.00002:
 		_fill = fill
 		character.set_fill(fill)

@@ -215,33 +215,35 @@ def build_slipper_lobster(variant):
     front (+X), the tail half tucked under; mottled russet with pale edges."""
     rng = np.random.default_rng(34000)
     ob, me, bm, uv1, uv2, col = mr.make_mesh_object(f"slipper_lobster_{variant}")
-    russet, dark, pale = (0.56, 0.29, 0.17), (0.34, 0.16, 0.11), (0.84, 0.60, 0.40)
+    russet, dark, pale = (0.250, 0.098, 0.052), (0.105, 0.045, 0.030), (0.430, 0.235, 0.110)
 
     def shell(sections, uv_k):
         """sections: (x, half width, height, colour mix) from tail to head; a low vault over each."""
-        prof = [(-1.0, 0.0), (-0.96, 0.22), (-0.72, 0.62), (-0.36, 0.92), (0.0, 1.0), (0.36, 0.92), (0.72, 0.62), (0.96, 0.22), (1.0, 0.0)]
+        prof = [(-1.0, 0.0), (-1.0, 0.24), (-0.84, 0.60), (-0.58, 0.84), (-0.28, 0.93), (0.0, 1.0), (0.28, 0.93), (0.58, 0.84), (0.84, 0.60), (1.0, 0.24), (1.0, 0.0)]
         rows = []
         for x, hw, hh, mx in sections:
             row = []
             for y, z in prof:
                 e = abs(y) ** 4
-                c = [(russet[k] + (dark[k] - russet[k]) * mx) * (1.0 - e) + pale[k] * e * 0.9 + rng.uniform(-0.03, 0.03) for k in range(3)]
-                row.append((Vector((x, y * hw, z * hh + 0.004)), (x * uv_k, y * hw * uv_k), (0.0, 0.0), (c[0], c[1], c[2], 0.0)))
+                spot = rng.uniform(0.0, 1.0)            # blotched all over, a pale grain here and there
+                c = [(russet[k] + (dark[k] - russet[k]) * mx) * (1.0 - e) + pale[k] * e * 0.8 for k in range(3)]
+                c = [v * (0.62 + 0.75 * spot) for v in c] if spot < 0.86 else [0.5 * v + 0.5 * p for v, p in zip(c, pale)]
+                row.append((Vector((x, y * hw * (1.0 + 0.03 * math.sin(x * 190.0)), z * hh + 0.004 + (0.0018 * rng.uniform(-1.0, 1.0) if abs(y) < 0.9 else 0.0))), (x * uv_k, y * hw * uv_k), (0.0, 0.0), (c[0], c[1], c[2], 0.0)))
             rows.append(row)
         mr.add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
 
-    shell([(-0.02, 0.060, 0.030, 0.3), (0.0, 0.070, 0.046, 0.1), (0.05, 0.074, 0.054, 0.0), (0.10, 0.070, 0.050, 0.15),
-           (0.135, 0.062, 0.036, 0.3), (0.150, 0.054, 0.012, 0.6)], 6.0)
+    shell([(-0.02, 0.062, 0.030, 0.5), (-0.005, 0.071, 0.042, 0.2), (0.02, 0.074, 0.048, 0.1), (0.045, 0.075, 0.052, 0.0), (0.07, 0.074, 0.046, 0.5),
+           (0.095, 0.073, 0.048, 0.1), (0.12, 0.069, 0.040, 0.2), (0.138, 0.063, 0.030, 0.4), (0.150, 0.056, 0.012, 0.7)], 6.0)
     # six tail rings, each lapping over the next, curling down to the fan
     x = -0.012
     for i in range(6):
-        w = 0.062 - 0.0055 * i
-        h = 0.040 - 0.0045 * i
+        w = 0.069 - 0.0040 * i
+        h = 0.040 - 0.0040 * i
         shell([(x - 0.030, w * 0.93, h * 0.72, 0.7), (x - 0.016, w, h * 0.98, 0.25), (x, w * 0.96, h, 0.0)], 8.0)
         x -= 0.021
     fan = [(-0.052, 0.0), (-0.044, 0.55), (-0.026, 0.92), (0.0, 1.0), (0.026, 0.92), (0.044, 0.55), (0.052, 0.0)]
-    row0 = [(Vector((x, y * 0.6, 0.012)), (0.0, y * 6.0), (0.0, 0.0), dark + (0.0,)) for y, _f in fan]
-    row1 = [(Vector((x - 0.012 - 0.036 * f, y, 0.006)), (0.3, y * 6.0), (0.0, 0.0), pale + (0.0,)) for y, f in fan]
+    row0 = [(Vector((x, y * 0.85, 0.014)), (0.0, y * 6.0), (0.0, 0.0), dark + (0.0,)) for y, _f in fan]
+    row1 = [(Vector((x - 0.014 - 0.038 * f, y * 1.16, 0.006)), (0.3, y * 6.0), (0.0, 0.0), tuple(0.55 * v for v in pale) + (0.0,)) for y, f in fan]
     mr.add_quad_ring_strip(bm, uv1, uv2, col, [row0, row1], wrap=False)
     # the shovel-like antennae: two scalloped plates each side
     for sgn in (1.0, -1.0):

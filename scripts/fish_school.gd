@@ -21,6 +21,7 @@ var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks and t
 var _walls: Array[Plane] = []                     # the rock faces round the school (_sense)
 var _sense_t := 0.0
 var _by_landmark := false   # the orbit can reach a landmark (out_of_landmarks)
+var _by_cave := false
 var _reach := 0.0           # the farthest fish from the centre, at rest
 var _idle_t := 0.0          # time since an unseen school last moved
 static var _dirs: Array[Vector3] = []             # the axes and the edge diagonals of a cube
@@ -33,6 +34,7 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 	# the orbit swings the target up to 23 m * orbit off the anchor (_process),
 	# and the rock columns can push it 3 m more
 	_by_landmark = Seabed.near_landmarks(anchor_pos, 23.0 * orbit + 3.0 + maxf(spread.x, spread.z) + 1.5)
+	_by_cave = Caves.rim_distance(anchor_pos.x, anchor_pos.z) < 23.0 * orbit + 20.0
 	var ag := Terrain.height_at(anchor_pos.x, anchor_pos.z)
 	anchor_pos.y = clampf(anchor_pos.y, ag + 1.4, minf(-1.2, maxf(ag + 1.4, -1.5)))
 	anchor = anchor_pos
@@ -109,7 +111,7 @@ func _process(delta: float) -> void:
 			wp = WorldDecor.push_out_of_rocks(wp, 0.65)
 		if at_base and base.is_point_inside(wp):
 			wp = wp.lerp(_center, 0.85)
-		var fg := Terrain.height_fast(wp.x, wp.z)
+		var fg := _ground(wp)
 		if maxf(wp.y, fg + 0.85) > low:
 			# near the surface, or over ground too shallow for the school: the waves
 			var fsurf := Water.wave_height(wp.x, wp.z) - 0.65
@@ -117,7 +119,7 @@ func _process(delta: float) -> void:
 				wp = wp.lerp(_center, 0.78)
 				if rocks:
 					wp = WorldDecor.push_out_of_rocks(wp, 0.65)
-				fg = Terrain.height_fast(wp.x, wp.z)
+				fg = _ground(wp)
 				fsurf = Water.wave_height(wp.x, wp.z) - 0.65
 			wp.y = clampf(wp.y, fg + 0.75, maxf(fg + 0.75, fsurf))
 		else:
@@ -133,18 +135,23 @@ func _process(delta: float) -> void:
 		multimesh.set_instance_transform(i, Transform3D(b, p))
 
 
+## The height of the seabed under p, with the lava crust round the opening of a cave.
+func _ground(p: Vector3) -> float:
+	return Terrain.height_fast(p.x, p.z) + (Caves.crust(p.x, p.z) if _by_cave else 0.0)
+
+
 ## The centre follows its orbit round the anchor over swimmable water, out of
 ## the rock footprints and round the landmarks (dt: since it last moved).
 func _steer(dt: float) -> void:
 	_prev_center = _center
 	var target_c := anchor + Vector3(sin(_t) * 18.0 * _orbit, sin(_t * 1.7) * 2.0, sin(_t * 0.8 + 1.0) * 14.0 * _orbit)
 	# Keep the school strictly over swimmable water (never orbit through sandbanks or islands!)
-	var cg := Terrain.height_fast(target_c.x, target_c.z)
+	var cg := _ground(target_c)
 	if cg > -2.5:
 		# Smoothly pull the orbit radius inward toward the safe deep-water anchor
 		var k := clampf((cg + 2.5) / 2.2, 0.25, 0.92)
 		target_c = target_c.lerp(anchor, k)
-		cg = Terrain.height_fast(target_c.x, target_c.z)
+		cg = _ground(target_c)
 	if maxf(target_c.y, cg + 1.25) > Water.lowest_surface() - 1.0:
 		target_c.y = clampf(target_c.y, cg + 1.25, maxf(cg + 1.25, Water.wave_height(target_c.x, target_c.z) - 1.0))
 	else:

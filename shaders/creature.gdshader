@@ -23,6 +23,8 @@ uniform float rim = 0.35;
 uniform sampler2D scale_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform float scale_density = 2.5;
 uniform float scale_strength = 0.45;
+uniform float scale_edge = 0.0;       // >0: large scales drawn one by one, how dark their edges are
+uniform float scale_size = 0.007;     // ...and how long each one is (m)
 // patterns (all in model space)
 uniform vec4 mottle_color : source_color = vec4(0.0);   // a = strength
 uniform float mottle_scale = 1.5;
@@ -108,6 +110,17 @@ float cells(vec2 p) {
 		}
 	}
 	return d;
+}
+
+// Rows of overlapping scales. x: how near the free edge of its scale p lies (1 on it),
+// y: the tone of that scale. p in scales, the tail to +x.
+vec2 scale_rows(vec2 p) {
+	float row = floor(p.y);
+	float v = fract(p.y) * 2.0 - 1.0;
+	float x = p.x + 0.5 * mod(row, 2.0) + 0.45 * v * v;
+	float s = fract(x);
+	float edge = smoothstep(0.55, 0.92, s) * (1.0 - smoothstep(0.97, 1.0, s));
+	return vec2(max(edge, 0.7 * smoothstep(0.72, 1.0, abs(v))), hash3(vec3(floor(x), row, 5.1)));
 }
 
 // nearest and second-nearest feature distances + id of the nearest cell
@@ -224,6 +237,13 @@ void fragment() {
 			plate_col *= 0.8 + 0.4 * c2.x;
 			col = mix(col, mix(col * 0.35, plate_col, seam), scute * (1.0 - belly));
 		}
+		if (scale_edge > 0.0 && COLOR.a > 0.02) {
+			vec2 sp2 = vec2(lpos.z, lpos.y * 1.25) / scale_size;
+			vec2 fw = fwidth(sp2);
+			vec2 sc = scale_rows(sp2);
+			float seen = 1.0 - smoothstep(0.25, 0.75, max(fw.x, fw.y));
+			col *= mix(1.0, mix(1.0 - scale_edge * 0.35, (1.0 - scale_edge * sc.x) * (0.86 + 0.28 * sc.y), seen), smoothstep(0.05, 0.85, COLOR.a));
+		}
 		// coloured tail / rear
 		col = mix(col, tail_color.rgb, smoothstep(tail_start - 0.04, tail_start + 0.04, body_t) * tail_color.a);
 		// mouth interior: dark red flesh only seen when the jaw opens
@@ -250,9 +270,16 @@ void fragment() {
 		bump += (T * (vnoise(pp + vec3(0.0, 0.0, 0.45)) - n0) + B * (vnoise(pp + vec3(0.0, 0.45, 0.0)) - n0)) * pore_strength * 6.0;
 	}
 	NORMAL = normalize(NORMAL + bump * (1.0 - glow_mask));
-	float dark = cave_dark((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float dark = cave_dark(at);
 	AO = 1.0 - 0.66 * dark;
-	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
+	// the torch of an eye used to the dark is set for the rock further on: what swims in
+	// front of it would burn white; and wet skin does not glisten in the water
+	ALBEDO *= mix(1.0, clamp(0.13 + 0.055 * length(VERTEX), 0.17, 0.62), dark);
+	METALLIC = metallic * (1.0 - 0.9 * dark);
+	ROUGHNESS = mix(rough, max(rough, 0.62), dark);
+	SPECULAR = 0.5 - 0.3 * dark;
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, at);
 	RIM = rim * (1.0 - 0.8 * dark);
 	RIM_TINT = 0.6;
 	EMISSION = emission.rgb * emission_energy * (1.0 - glow_mask) + glow_mask * glow_color.rgb * glow;

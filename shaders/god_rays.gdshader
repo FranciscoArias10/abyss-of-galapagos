@@ -42,6 +42,8 @@ void vertex() {
 	float t = TIME * 0.31 + v_seed * 40.0;
 	c.xz += vec2(sin(t), cos(t * 0.83)) * (mix(0.22, 0.06, v_sky) * v);
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
+	// from outside, an opening shows the dark below it, not the light that goes down it
+	v_power *= 1.0 - v_sky * 0.9 * smoothstep(-2.5, 3.0, cam.y - top.y);
 	vec3 side = cross(dir, cam - c);
 	float sl = length(side);
 	side = sl > 1e-4 ? side / sl : vec3(1.0, 0.0, 0.0);
@@ -54,7 +56,7 @@ void fragment() {
 	float u = UV.x * 2.0 - 1.0;
 	float along = UV.y * v_len;
 	// soft round profile with a few fine streaks drifting inside
-	float core = exp(-u * u * 2.6) * (1.0 - u * u);
+	float core = exp(-u * u * mix(2.6, 4.4, v_sky)) * (1.0 - u * u);
 	float streaks = 0.72 + 0.28 * sin(u * 8.7 + v_seed * 31.0 + TIME * 0.37)
 		* sin(u * 21.0 - v_seed * 17.0 - TIME * 0.23 + UV.y * 1.7);
 	// light is uneven along a shaft too: brighter and dimmer stretches drifting down
@@ -62,7 +64,7 @@ void fragment() {
 	// fades in under the surface and out with depth and toward the end
 	float fade_in = smoothstep(0.0, mix(3.5, 0.8, v_sky), along);
 	float absorb = exp(-along / 20.0);
-	float fade_end = 1.0 - smoothstep(mix(0.45, 0.7, v_sky), 1.0, UV.y);
+	float fade_end = 1.0 - smoothstep(mix(0.45, 0.55, v_sky), 1.0, UV.y);
 	// melts into the seabed / rocks instead of cutting a hard line
 	// (open water behind: the depth buffer still holds its clear value, which
 	// does not unproject to a usable distance, so it counts as infinitely far)

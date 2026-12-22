@@ -3,7 +3,7 @@ extends RefCounted
 ## Populates the world. Rocks and flora are generated per terrain chunk
 ## (deterministic per chunk, so a chunk looks the same every time it streams
 ## back in; the rock layout and the anchoring tests live in Seabed, including
-## the Canal Bolívar arch and cave); vents and the wildlife are placed once —
+## the Canal Bolívar arch and formations); vents and the wildlife are placed once —
 ## around the dive site and along the coasts of every island.
 
 static var flora: Array[MultiMeshInstance3D] = []
@@ -148,6 +148,8 @@ const FOOT := {
 	"sea_star": [0.07, 0.006, 1.0, 0.04], "sea_cucumber": [0.09, 0.008, 1.0, 0.07], "garden_eel": [0.02, 0.0, 0.3, 0.38],
 	"slipper_lobster": [0.09, 0.004, 1.0, 0.07],
 }
+## Metres round the opening of a submarine cave left to what grows on its own rock (CaveLife).
+const CAVE_RIM := 7.6
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
 ## Mesh families whose bodies bend and interleave (algae, grass, sea palms): they
 ## may crowd each other, never a rigid coral, sponge or shell.
@@ -244,7 +246,7 @@ static func _populate(job: Dictionary, key: Vector2i, size: float, hs: PackedFlo
 	if not await _slice(job):
 		return
 	rng.seed = hash(Vector2i(key.x * 6151 + 5, key.y * 98317 + 3))
-	if not await _resident_fish(job, rng, rocks) or not await _cave_fauna(job, rng, rocks) or not chunk_in_tree(job):
+	if not await _resident_fish(job, rng, rocks) or not await _shelter_fauna(job, rng, rocks) or not chunk_in_tree(job):
 		return
 	# what there is to harvest here takes its place between the rocks
 	for n in (job["chunk"] as Node).get_tree().get_nodes_in_group("harvestable"):
@@ -333,7 +335,7 @@ static func _rock_obstacles(e: Dictionary, inf: Dictionary) -> void:
 		add_obstacle(xf.origin.x, xf.origin.z, float(e["foot"]) * 0.85, float(e["top"]))
 		return
 	# a landmark blocks only where it stands on the seabed: the arch opening and
-	# the cave tunnel stay free
+	# the lava tube stay free
 	var box: AABB = xf * (inf["aabb"] as AABB)
 	var x := box.position.x + 1.5
 	while x < box.end.x:
@@ -439,8 +441,8 @@ static func _chunk_meshes() -> Dictionary:
 	# Curated Galápagos + Subnautica-inspired PBR materials
 	_meshes["mats"] = {
 		# Galápagos Pavona / Porites broad lumpy boulder coral mounds (Photo 5!)
-		"pavona_ochre": AssetFactory.reef_material("coral_pavona", Color(0.84, 0.56, 0.28), Color(0.72, 0.58, 0.32), 0.0, 0.0, 0.68, 0.05, 1.20, 1.3),
-		"pavona_olive": AssetFactory.reef_material("coral_pavona", Color(0.66, 0.56, 0.34), Color(0.54, 0.52, 0.30), 0.0, 0.0, 0.72, 0.05, 1.20, 1.3),
+		"pavona_ochre": AssetFactory.reef_material("coral_pavona", Color(0.55, 0.46, 0.34), Color(0.47, 0.43, 0.33), 0.0, 0.0, 0.68, 0.05, 1.20, 1.3),
+		"pavona_olive": AssetFactory.reef_material("coral_pavona", Color(0.52, 0.49, 0.34), Color(0.42, 0.45, 0.31), 0.0, 0.0, 0.72, 0.05, 1.20, 1.3),
 		# Thorny oysters (Spondylus) on the rock: hue in the vertex colours, a faint glint on
 		# the rows of tiny eyes along the mantle lips
 		"spondylus": AssetFactory.reef_material("spondylus", Color(0.82, 0.82, 0.82), Color(0.76, 0.78, 0.82), 0.0, 0.0, 0.62, 0.10, 1.1, 1.0, Color(0.70, 0.95, 1.0), 0.8, false, 0.3, true),
@@ -760,7 +762,7 @@ static func _plant_ground(add: Callable, bkey: String, fam: String, x: float, z:
 	if not add.call(bkey, Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(x, Seabed.ground_y(x, z), z)), true):
 		return false
 	if Formations.shade(Vector3(x, Seabed.ground_y(x, z) + 0.3, z)) > 0.25:
-		return false   # the floor of a cave is bare sand: no daylight to grow in
+		return false   # under a ledge or in a lava tube the sand is bare: no daylight to grow in
 	var f: Array = FOOT[fam]
 	var hgt: float = float(f[3]) * (sy if sy > 0.0 else s)
 	var anc := Seabed.ground_anchor(x, z, _rim(bkey, fam) * s, f[2], hgt, float(f[1]) * s)
@@ -829,8 +831,8 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 	var s: float = e["s"]
 	var pi: int = e["probe"]
 	var area := float(inf["area"]) * s * s
-	var big: bool = e["kind"] == "landmark"   # the arch, the cave and the long formations
-	var cave := Formations.CAVES.has(e["id"])
+	var big: bool = e["kind"] == "landmark"   # the arch and the long formations
+	var roofed := Formations.SHELTERS.has(e["id"])
 	var n := clampi(int(area * (0.5 if big else 0.42)), 3, 560 if big else 220)
 	# where a plant would not fit (its body in the rock, or another plant there)
 	# another spot is tried, up to two per plant wanted, until sixteen tries in a
@@ -857,10 +859,10 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 		var yaw := rng.randf() * TAU
 		var roll := rng.randf()
 		var v := rng.randi() % 2
-		if cave:
+		if roofed:
 			var gloom := Formations.shade_in(e, p + nrm * 0.25)
 			if gloom > 0.3:
-				_cave_growth(add, rng, p, nrm, depth, gloom)
+				_dark_growth(add, rng, p, nrm, depth, gloom)
 				continue
 		if nrm.y > 0.55:
 			# lit tops: algal turf, Sargassum, Caulerpa, giant barnacles in the shallows, pink
@@ -948,11 +950,11 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 	return true
 
 
-## What lives on the rock inside a sea cave, where no alga grows: sun corals in close
+## What lives on the rock where daylight hardly gets and no alga grows: sun corals in close
 ## groups on the walls and all over the roof, crusts of sponge, thorny oysters, black
 ## coral and fans where the daylight still reaches, urchins spending the day on the
 ## ledges, slipper lobsters holding on under the roof. The darker, the barer.
-static func _cave_growth(add: Callable, rng: RandomNumberGenerator, p: Vector3, nrm: Vector3, depth: float, gloom: float) -> void:
+static func _dark_growth(add: Callable, rng: RandomNumberGenerator, p: Vector3, nrm: Vector3, depth: float, gloom: float) -> void:
 	var yaw := rng.randf() * TAU
 	var roll := rng.randf()
 	var v := rng.randi() % 2
@@ -1085,7 +1087,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 	var add := func(bkey: String, xf: Transform3D, probe: bool) -> bool:
 		if probe:
 			return not _crowded(spots, bkey.get_slice("|", 0), xf)
-		if _is_cleared(xf.origin) or not _fits(spots, bkey.get_slice("|", 0), xf):
+		if _is_cleared(xf.origin) or Caves.rim_distance(xf.origin.x, xf.origin.z) < CAVE_RIM or not _fits(spots, bkey.get_slice("|", 0), xf):
 			return false
 		if not buckets.has(bkey):
 			buckets[bkey] = []
@@ -1296,16 +1298,19 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 	for bkey: String in buckets:
 		if not await _slice(job):
 			return
-		var parts := bkey.split("|")
-		var mesh_id := parts[0]
-		var mat_id := parts[1]
-		var is_micro := mat_id == "bottom_life" or mesh_id.begins_with("garden_eel") or mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
-		var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa") or mesh_id.begins_with("padina")
-		var is_grass := mesh_id.begins_with("codium") or is_algae_cutout
-		var is_low_coral := mesh_id.begins_with("coralline_") or mesh_id.begins_with("encrusting_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
-		var is_palm := mesh_id.begins_with("eisenia")
-		var vis := 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (70.0 if is_palm else (46.0 if mesh_id.begins_with("sargassum") else 60.0)))))
-		_emit_multimesh(chunk, m.get(mesh_id), mats.get(mat_id), buckets[bkey], vis, is_palm)
+		var mesh_id := bkey.get_slice("|", 0)
+		_emit_multimesh(chunk, m.get(mesh_id), mats.get(bkey.get_slice("|", 1)), buckets[bkey], reach_of(bkey), mesh_id.begins_with("eisenia"))
+
+
+## How far off (m) the plants and animals of a bucket are drawn, by their size.
+static func reach_of(bkey: String) -> float:
+	var mesh_id := bkey.get_slice("|", 0)
+	var is_micro := bkey.ends_with("|bottom_life") or mesh_id.begins_with("garden_eel") or mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
+	var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa") or mesh_id.begins_with("padina")
+	var is_grass := mesh_id.begins_with("codium") or is_algae_cutout
+	var is_low_coral := mesh_id.begins_with("coralline_") or mesh_id.begins_with("encrusting_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
+	var is_palm := mesh_id.begins_with("eisenia")
+	return 32.0 if is_algae_cutout else (36.0 if is_micro else (38.0 if is_grass else (48.0 if is_low_coral else (70.0 if is_palm else (46.0 if mesh_id.begins_with("sargassum") else 60.0)))))
 
 
 ## Bucket key of a sea star (share of them `stars`) or a sea cucumber; only_star
@@ -1490,12 +1495,12 @@ static func _emit_residents(job: Dictionary, key: String, builder: String, group
 	(job["chunk"] as Node3D).add_child(mmi)
 
 
-## Who spends the day in the sea caves: soldierfish hanging in groups in the dark,
-## whitetip reef sharks asleep on the sand (CaveShark), and the minerals the diver
-## comes in for, in the hollows along the walls.
-static func _cave_fauna(job: Dictionary, rng: RandomNumberGenerator, rocks: Array) -> bool:
+## Who spends the day in the shade of a ledge or a lava tube: soldierfish hanging in
+## groups, whitetip reef sharks asleep on the sand (CaveShark), and some minerals in the
+## hollows along the walls.
+static func _shelter_fauna(job: Dictionary, rng: RandomNumberGenerator, rocks: Array) -> bool:
 	for e: Dictionary in rocks:
-		var c: Dictionary = Formations.CAVES.get(e["id"], {})
+		var c: Dictionary = Formations.SHELTERS.get(e["id"], {})
 		if c.is_empty() or int(e.get("probe", -1)) < 0:
 			continue
 		var vaults: Array = Formations.rooms(e)
@@ -1520,7 +1525,7 @@ static func _cave_fauna(job: Dictionary, rng: RandomNumberGenerator, rocks: Arra
 				groups -= 1
 		if not (shoal[0] as Array).is_empty():
 			_emit_residents(job, "sl_soldier", "soldierfish", shoal)
-		if not await _cave_sharks(job, rng, e, c):
+		if not await _resting_sharks(job, rng, e, c):
 			return false
 		if Game.instance and not e.has("stocked"):
 			e["stocked"] = true
@@ -1543,9 +1548,9 @@ static func _cave_fauna(job: Dictionary, rng: RandomNumberGenerator, rocks: Arra
 	return true
 
 
-## The whitetips of a cave: up to three lying on its sand, side by side now and then,
+## The whitetips under a formation: up to three lying on its sand, side by side now and then,
 ## one of them out on its rounds already.
-static func _cave_sharks(job: Dictionary, rng: RandomNumberGenerator, e: Dictionary, c: Dictionary) -> bool:
+static func _resting_sharks(job: Dictionary, rng: RandomNumberGenerator, e: Dictionary, c: Dictionary) -> bool:
 	var want: int = [0, 1, 1, 2, 2, 3][rng.randi() % 6]
 	var way: Array = (c["way"] as Array).map(func(w: Array) -> Vector3: return (e["xf"] as Transform3D) * Vector3(w[0], w[1], w[2]))
 	var beds: Array[Vector3] = []

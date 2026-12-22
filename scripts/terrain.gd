@@ -157,10 +157,10 @@ static func lava_field(x: float, z: float) -> float:
 
 
 static func height_at(x: float, z: float) -> float:
-	return Formations.dug(x, z, raw_height(x, z))
+	return Caves.level(x, z, raw_height(x, z))
 
 
-## The ground without the pits of the sea caves (Formations.dug).
+## The ground as it was before the caves opened in it (Caves.level).
 static func raw_height(x: float, z: float) -> float:
 	_init_noise()
 	var d := coast_distance(x, z)
@@ -232,8 +232,9 @@ static func normal_at(x: float, z: float) -> Vector3:
 static func biome_at(p: Vector3) -> String:
 	var d := coast_distance(p.x, p.z)
 	var isl := island_name(p.x, p.z)
-	if p.y < -3.0 and Formations.shade(p) > 0.3:
-		return "Cueva del Canal Bolívar" if Vector2(p.x, p.z).length() < 160.0 else "Cueva de %s" % isl
+	var cave := Caves.near(p, 0.5)
+	if not cave.is_empty() and Caves.where(cave, p)["inside"]:
+		return cave["name"]
 	if d < 0.0:
 		return "Isla %s" % isl
 	if trench_factor(p.x, p.z) > 0.35 and p.y < -60.0:
@@ -258,7 +259,7 @@ func build() -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://shaders/seafloor.gdshader")
 	_mat.set_shader_parameter("detail_nrm", _noise_tex(0.04, 5, true, 10.0, 512))
-	_mat.set_shader_parameter("macro", _noise_tex(0.02, 4, false, 0.0, 256))
+	_mat.set_shader_parameter("macro", macro_tex())
 	# close-up maps of the open seabed (tools/blender/make_seabed_maps.py); the
 	# shell grit is a global of project.godot, the rocks' sandy foot uses it too
 	for tex: String in ["ripple", "grain", "lava_albedo", "lava_normal", "moss_albedo", "moss_normal"]:
@@ -315,6 +316,15 @@ func loaded_chunk_count() -> int:
 	return _chunks.size()
 
 
+static var _macro: NoiseTexture2D
+
+## The large soft variation of the ground, the caves' rock shares it.
+static func macro_tex() -> NoiseTexture2D:
+	if _macro == null:
+		_macro = _noise_tex(0.02, 4, false, 0.0, 256)
+	return _macro
+
+
 func _build_chunk(key: Vector2i) -> StaticBody3D:
 	var n := int(CHUNK / STEP) + 1
 	var ox := key.x * CHUNK
@@ -347,7 +357,7 @@ func _build_chunk(key: Vector2i) -> StaticBody3D:
 			normals[idx] = nrm
 			uvs[idx] = Vector2(x, z) * 0.05
 			colors[idx] = color_for(x, z, h, nrm.y)
-	var mesh := _grid_mesh(verts, normals, colors, uvs, n, n)
+	var mesh := _grid_mesh(verts, normals, colors, uvs, n, n, Caves.gaps_in(Rect2(ox, oz, CHUNK, CHUNK)))
 	var body := StaticBody3D.new()
 	body.name = "Chunk_%d_%d" % [key.x, key.y]
 	body.collision_layer = 1
@@ -363,7 +373,9 @@ func _build_chunk(key: Vector2i) -> StaticBody3D:
 	return body
 
 
-func _grid_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, nx: int, nz: int) -> ArrayMesh:
+## gaps: circles (x, z, radius) no square of the grid may touch: the caves open there.
+func _grid_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array, nx: int, nz: int,
+		gaps: Array[Vector4] = []) -> ArrayMesh:
 	var indices := PackedInt32Array()
 	indices.resize((nx - 1) * (nz - 1) * 6)
 	var k := 0
@@ -373,6 +385,14 @@ func _grid_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors: 
 			var b := a + 1
 			var c := a + nx
 			var d := c + 1
+			var gone := false
+			for g in gaps:
+				var v := verts[a]
+				var w := verts[d]
+				var q := Vector2(clampf(g.x, v.x, w.x) - g.x, clampf(g.y, v.z, w.z) - g.y)
+				gone = gone or q.length_squared() < g.z * g.z
+			if gone:
+				continue
 			indices[k] = a
 			indices[k + 1] = b
 			indices[k + 2] = c
@@ -380,6 +400,7 @@ func _grid_mesh(verts: PackedVector3Array, normals: PackedVector3Array, colors: 
 			indices[k + 4] = d
 			indices[k + 5] = c
 			k += 6
+	indices.resize(k)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -472,11 +493,8 @@ static func color_for(x: float, z: float, h: float, up: float) -> Color:
 	c2 = c2.lerp(ochre, vf * 0.7 * (1.0 - steep * 0.5))
 	var sandy := (1.0 - steep) * (1.0 - tf * 0.9) * (1.0 - vf * 0.6) * (1.0 - depthk * 0.4)
 	sandy *= 1.0 - lava_field(x, z) * sstep(4.0, 14.0, coast_distance(x, z))
-	# the sand that has drifted into a cave: no film of algae on it
-	var cave := Formations.pit_share(x, z)
-	if cave > 0.0:
-		c2 = c2.lerp(sand, cave * 0.8)
-		sandy = lerpf(sandy, 1.0, cave)
+	# round the mouth of a cave the lava that roofs it lies bare
+	sandy *= 1.0 - 0.85 * Caves.bare(x, z)
 	return Color(c2.r + nn, c2.g + nn, c2.b + nn, clampf(sandy, 0.0, 1.0))
 
 

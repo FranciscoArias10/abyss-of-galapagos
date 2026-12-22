@@ -20,6 +20,7 @@ const EYE_Y := 0.72           # eyes above the capsule centre (1.52 m above the 
 const CROUCH_EYE_Y := 0.24    # eyes while crouching on land / in base (1.04 m above the feet)
 const STAND_HEIGHT := 1.60
 const CROUCH_HEIGHT := 1.05
+const SWIM_HEIGHT := 0.86        # of a diver stretched out in a gallery
 const MAX_OXYGEN := 75.0      # base (Mk1) oxygen reserve; see MASK_TIERS for upgraded masks
 const CRUSH_DEPTH := 160.0
 const BOUND := 225.0
@@ -30,6 +31,9 @@ const FOOD_ITEMS := {
 	"sea_lettuce": {"name": "Alga Comestible (Ulva)", "hunger": 28.0, "health": 18.0, "desc": "Lechuga de mar verde recolectada del arrecife. Restaura +28 hambre y +18 salud."},
 	"edible_clam": {"name": "Ostra Perlera", "hunger": 42.0, "health": 32.0, "desc": "Ostra perlera del Pacífico (Pinctada mazatlanica), con nácar por dentro. Restaura +42 hambre y +32 salud."},
 }
+const TORCH_EASE := 7.0       # metres from which the rock no longer dazzles by torchlight
+const CAVE_PACE := 4.4        # metres a second a diver makes finding the way out of a cave
+const TORCH_GAIN := 1.7       # how much brighter the torch looks in the dark of a cave
 const FLASHLIGHT_TIERS := [
 	{
 		"name": "Linterna Estándar (Mk1)",
@@ -147,6 +151,12 @@ var interact_target = null
 var head: Node3D
 var camera: Camera3D
 var flashlight: SpotLight3D
+var _glow: OmniLight3D
+var way_out := -1.0           # metres to the open sea when inside a submarine cave, else -1 (Game._update_cave)
+var _stretched := 0.0         # 1 while swimming in the galleries of a cave (_update_crouch_shape)
+var _squint := 1.0            # what the eye leaves of the torch's light when the rock is close (_shine)
+var in_the_dark := 0.0        # how deep in the dark of a cave the eyes are, 0 .. 1 (Game._update_cave)
+var sunlit := 0.0             # how much of the noon sun gets down here, 0 .. 1 (Game._update_atmosphere)
 var builder: Builder
 var arms: DiverArms
 var body: DiverBody            # the whole diver: you are inside it (first person)
@@ -233,14 +243,15 @@ func _ready() -> void:
 	flashlight.shadow_enabled = true
 	flashlight.position = Vector3(0.12, 0.08, 0)
 	flashlight.light_cull_mask = 0xFFFFF & ~2   # does not light the diver's own body (layer 2)
+	flashlight.shadow_caster_mask = 0xFFFFF & ~2   # nor does the head it is worn on stand in its way
 	head.add_child(flashlight)   # on the head: in third person it still lights ahead of the diver
 
-	var glow := OmniLight3D.new()
-	glow.omni_range = 5.0
-	glow.light_energy = 0.25
-	glow.light_color = Color(0.5, 0.8, 1.0)
-	glow.light_cull_mask = 0xFFFFF & ~2   # nor this one, right next to it
-	head.add_child(glow)
+	_glow = OmniLight3D.new()
+	_glow.omni_range = 5.0
+	_glow.light_energy = 0.25
+	_glow.light_color = Color(0.5, 0.8, 1.0)
+	_glow.light_cull_mask = 0xFFFFF & ~2   # nor this one, right next to it
+	head.add_child(_glow)
 
 	# marine snow drifting through the water column around the diver
 	_snow = AssetFactory.make_particles(700, 9.0, 0.05, Color(0.85, 0.92, 1.0, 0.45),
@@ -271,6 +282,36 @@ func _ready() -> void:
 
 func max_oxygen() -> float:
 	return float(MASK_TIERS[clampi(mask_tier, 0, MASK_TIERS.size() - 1)]["max_oxygen"])
+
+
+## In the dark of a cave the torch is all there is: the eyes open to it, and what it
+## lights sends some of it back around the diver.
+func _shine(delta: float) -> void:
+	var tier: Dictionary = FLASHLIGHT_TIERS[clampi(flashlight_tier, 0, FLASHLIGHT_TIERS.size() - 1)]
+	# the darker it is, the more the torch gives: all of it in a cave, a good part at night
+	# and in the deep, next to nothing in full sun
+	var gloom := maxf(in_the_dark, 0.65 * (1.0 - sunlit))
+	# a wall at arm's length would dazzle: the eye settles for less when what the torch
+	# lights is near
+	var want := 1.0
+	if flashlight.visible:
+		var b := camera.global_basis
+		var eye := camera.global_position
+		var space := get_world_3d().direct_space_state
+		var glare := 0.0
+		for o: Vector2 in [Vector2.ZERO, Vector2(0.25, 0.0), Vector2(-0.25, 0.0), Vector2(0.0, 0.2), Vector2(0.0, -0.2)]:
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + (b * Vector3(o.x, o.y, -1.0)).normalized() * TORCH_EASE, 1))
+			glare += pow(TORCH_EASE / maxf((hit["position"] as Vector3).distance_to(eye), 0.4), flashlight.spot_attenuation) if not hit.is_empty() else 0.8
+		want = lerpf(1.0, 1.0 / maxf(glare / 5.0, 1.0), lerpf(0.8, 1.0, gloom))
+	_squint = lerpf(_squint, want, 1.0 - exp(-(9.0 if want < _squint else 3.5) * delta))
+	flashlight.light_energy = float(tier["energy"]) * (1.0 + TORCH_GAIN * gloom) * _squint * lerpf(1.0, 0.3, sunlit)
+	flashlight.spot_angle = float(tier["angle"]) + 13.0 * gloom
+	flashlight.spot_angle_attenuation = lerpf(1.0, 1.7, gloom)
+	flashlight.spot_attenuation = lerpf(1.2, 0.8, gloom)      # the far end of a gallery shows, the wall at hand does not dazzle
+	_glow.light_energy = (0.25 + (0.35 * in_the_dark if flashlight.visible else 0.0)) * sqrt(_squint)
+	_glow.omni_attenuation = lerpf(1.0, 0.45, in_the_dark)
+	_glow.light_color = Color(0.5, 0.8, 1.0).lerp(Color(0.92, 0.96, 0.93), in_the_dark)
+	_glow.omni_range = 5.0 + 5.0 * in_the_dark
 
 
 func depth_o2_factor() -> float:
@@ -629,9 +670,16 @@ func _update_crouch_shape(delta: float) -> void:
 	var s := crouch_t * crouch_t * (3.0 - 2.0 * crouch_t)
 	if _capsule and _col_shape:
 		var h := lerpf(STAND_HEIGHT, CROUCH_HEIGHT, s)
-		_capsule.height = h
 		# Keep capsule feet pinned at BODY_BOTTOM_Y (-0.80) so crouching never sinks/floats
-		_col_shape.position.y = BODY_BOTTOM_Y + h * 0.5
+		var low := BODY_BOTTOM_Y
+		# in the galleries of a cave the diver swims stretched out: no legs hang under the
+		# head to catch on the floor, and there is room over it for the roof not to touch the eyes
+		_stretched = move_toward(_stretched, 1.0 if way_out > 0.0 and not allow else 0.0, delta * 2.5)
+		if _stretched > 0.0:
+			h = lerpf(h, SWIM_HEIGHT, _stretched)
+			low = lerpf(low, EYE_Y - SWIM_HEIGHT * 0.68, _stretched)
+		_capsule.height = h
+		_col_shape.position.y = low + h * 0.5
 	if head:
 		head.position.y = lerpf(EYE_Y, CROUCH_EYE_Y, s)
 
@@ -957,6 +1005,7 @@ func _interact() -> void:
 
 
 func _process(delta: float) -> void:
+	_shine(delta)
 	# camera shake
 	var sx := 0.0
 	var sy := 0.0
@@ -1111,6 +1160,16 @@ func _process(delta: float) -> void:
 			take_damage(10.0 * delta, DROWNED, false)
 		elif oxygen < o2_cap * 0.25:
 			hazards.append("OXÍGENO BAJO")
+		# in a cave what counts is the air it takes to get out of it
+		if way_out > 0.0 and oxygen > 0.0 and not head_above:
+			var need := (way_out / CAVE_PACE + 5.0) * (1.0 + (depth / 300.0) * depth_o2_factor()) * (1.0 if mask_on_face() else 3.2)
+			if oxygen < need * 1.25:
+				hazards.append("VUELVE YA — LA SALIDA ESTÁ A %d m" % roundi(way_out))
+				if oxygen > o2_cap * 0.25:
+					_alarm_t -= delta
+					if _alarm_t <= 0.0:
+						_alarm_t = 2.4
+						Audio.play("alarm", -13.0, 0.0)
 
 		# Stamina: severe underwater drain without mask; slower recovery when hungry
 		if submerged_no_mask:

@@ -33,6 +33,7 @@ SETS = [
     # the seafloor's: their alpha is data (rank, height), never transparency
     ("assets/textures/seafloor/grit_albedo.png", 2, DATA),
     ("assets/textures/seafloor/lava_albedo.png", 2, DATA),
+    ("assets/textures/seafloor/cave_*_albedo.png", 2, DATA),
     ("assets/textures/seafloor/ripple.png", 2, DATA),
     ("assets/textures/seafloor/grain.png", 2, DATA),
     ("assets/textures/seafloor/grit_normal.png", 1),

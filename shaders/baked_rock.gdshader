@@ -64,7 +64,7 @@ void fragment() {
 void light() {
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
-	vec3 caus_tint = LIGHT_IS_DIRECTIONAL ? vec3(0.36, 0.88, 0.98) * caus * 0.14 * ndl * ATTENUATION : vec3(0.0);
+	vec3 caus_tint = LIGHT_IS_DIRECTIONAL ? vec3(0.36, 0.88, 0.98) * caus * 0.14 * ndl * ATTENUATION * LIGHT_COLOR / (PI * 1.2) : vec3(0.0);
 	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caus_tint;
 	vec3 hv = normalize(LIGHT + VIEW);
 	SPECULAR_LIGHT += pow(clamp(dot(NORMAL, hv), 0.0, 1.0), 18.0) * ndl * ATTENUATION * LIGHT_COLOR * (0.032 * (1.0 - ROUGHNESS * 0.65));

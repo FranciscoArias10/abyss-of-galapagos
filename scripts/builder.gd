@@ -116,6 +116,10 @@ func compute_placement() -> Dictionary:
 		res["position"] = player.camera.global_position - player.camera.global_transform.basis.z * 8.0
 		return res
 	var pos: Vector3 = hit["position"]
+	if player.way_out > 0.0 or Caves.rim_distance(pos.x, pos.z) < 7.0:
+		res["reason"] = "No hay sitio para un hábitat en una cueva"
+		res["position"] = pos
+		return res
 	var normal: Vector3 = hit["normal"]
 	var col = hit.get("collider")
 	var module: BaseModule = col as BaseModule
@@ -253,7 +257,7 @@ func _update_ghost() -> void:
 			mesh = AssetFactory.get_mesh("solar_panel", func(): return AssetFactory.solar_panel_mesh())
 		"thermal":
 			mesh = AssetFactory.get_mesh("thermal_gen", func(): return AssetFactory.thermal_gen_mesh())
-	if mesh == null:
+	if mesh == null or player.way_out > 0.0:     # in a cave there is no room even to show it
 		ghost.visible = false
 		return
 	ghost.mesh = mesh

@@ -1313,9 +1313,10 @@ def finish_and_export(ob, me, bm, filename, normals=None, normals_from=0, facing
     bpy.data.materials.remove(mat, do_unlink=True)
 
 
-def add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True):
+def add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True, seam=True):
     """Connects consecutive rings of vertices.
     Each ring is a list of tuples: (Vector pos, (u1, v1), (u2, v2), (r, g, b, a)).
+    seam=False: the texture already goes all the way round without a break.
     """
     n_rings = len(rings)
     n_seg = len(rings[0])
@@ -1339,7 +1340,7 @@ def add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True):
                 continue
             for idx, loop in enumerate(f.loops):
                 u1, v1 = ds[idx][1]
-                if wrap and s == n_seg - 1 and idx in (1, 2):
+                if wrap and seam and s == n_seg - 1 and idx in (1, 2):
                     u1 = 1.0 if ds[0][1][0] < 0.5 else u1
                 loop[uv1].uv = (u1, v1)
                 loop[uv2].uv = ds[idx][2]
@@ -2172,6 +2173,9 @@ def build_reef_mound(variant):
         n_lon = 22
         lats = [0.0, 0.16, 0.32, 0.47, 0.6, 0.7, 0.78, 0.89, 1.0]
         rings = []
+        # the texture is laid from the crown outwards, as long down each side as the side
+        # itself: the same size all over, where turns of phi drew it out into hair
+        run = [0.0] * n_lon
         # Profile goes from crown down bumpy sloping sides, flaring into an undulating skirt lip + shaded underside!
         for t in lats:   # 0 = crown, 0.78 = wide flanged rim, 1.0 = tucked dark underside
             ring = []
@@ -2201,9 +2205,11 @@ def build_reef_mound(variant):
                     ao = 0.56 - 0.34 * tu
                 ao = max(0.18, min(1.0, ao))
                 pos = center + Vector((math.cos(phi) * r_xy, math.sin(phi) * r_xy, z))
-                ring.append((pos, (jl / float(n_lon) * 2.2, t * 2.0), (0.0, max(0.0, 1.0 - t)), (ao, ao * 0.96, ao * 0.90, 0.0)))
+                run[jl] += (pos - rings[-1][jl][0]).length if rings else math.hypot(pos.x - center.x, pos.y - center.y)
+                uv = (ph + math.cos(phi) * run[jl] * 1.9, math.sin(phi) * run[jl] * 1.9)
+                ring.append((pos, uv, (0.0, max(0.0, 1.0 - t)), (ao, ao * 0.96, ao * 0.90, 0.0)))
             rings.append(ring)
-        add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True)
+        add_quad_ring_strip(bm, uv1, uv2, col, rings, wrap=True, seam=False)
     finish_and_export(ob, me, bm, f"reef_mound_{variant}.glb")
 
 

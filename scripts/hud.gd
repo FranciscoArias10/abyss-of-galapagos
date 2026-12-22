@@ -189,6 +189,7 @@ var wet_rect: ColorRect
 var danger_mat: ShaderMaterial
 var sight_mat: ShaderMaterial
 var sight_rect: ColorRect
+var _sight_copy: BackBufferCopy
 var death_box: VBoxContainer
 var death_title: Label
 var death_line: Label
@@ -266,6 +267,12 @@ func _build() -> void:
 	danger_mat.set_shader_parameter("tint", Color(0.7, 0.0, 0.0))
 	danger_mat.set_shader_parameter("inner", 0.2)
 	frame_mat = _overlay(MASK_SHADER)
+	# the water on the glass (WET_SHADER) copies the screen before the mask is drawn on
+	# it; the sight has to blur what there is now, mask and all
+	_sight_copy = BackBufferCopy.new()
+	_sight_copy.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	_sight_copy.visible = false
+	add_child(_sight_copy)
 	sight_mat = _overlay(SIGHT_SHADER)
 	sight_rect = get_child(get_child_count() - 1)
 	sight_rect.visible = false
@@ -533,6 +540,7 @@ func _update_sight(pl: Player, delta: float) -> void:
 	var lost := maxf(pl.sight_lost(), _wake * _wake)
 	_wake = maxf(0.0, _wake - delta / 1.8)
 	sight_rect.visible = lost > 0.004
+	_sight_copy.visible = sight_rect.visible
 	if sight_rect.visible:
 		var vs := get_viewport().get_visible_rect().size
 		sight_mat.set_shader_parameter("lost", lost)

@@ -47,9 +47,13 @@ cave_c={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
-cave_d={
+cave_torch={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
+}
+cave_light={
+"type": "sampler3D",
+"value": ""
 }
 cave_k={
 "type": "vec4",

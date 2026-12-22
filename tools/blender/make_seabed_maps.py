@@ -1,7 +1,7 @@
 """Close-up maps of the open seabed: sand ripples, shell grit and lava (Blender's
 numpy, headless).
 
-    blender --background --factory-startup --python tools/blender/make_seabed_maps.py [-- ripple grain grit lava]
+    blender --background --factory-startup --python tools/blender/make_seabed_maps.py [-- ripple grain grit lava cave]
 
 Written to assets/textures/seafloor/, all of them seamless:
   ripple.png       (5.12 m) wave ripples as they form in nature: crests that
@@ -19,7 +19,13 @@ Written to assets/textures/seafloor/, all of them seamless:
   lava_normal.png  gas bubbles, crusts of pink coralline algae and a film of
                    olive turf in the hollows; A of the albedo = height (it
                    decides where the sand's edge runs in the shader).
-shaders/seafloor.gdshader lays them over the terrain.
+  cave_wall_*.png  (4 m) the inside of a lava tube, V = up: the marks the flow
+                   left along it as it ebbed, runs of glaze, cracks, pale and
+                   rusty mineral crusts; nothing that needs light grows there.
+  cave_floor_*.png (4 m) its floor and roof: ropy pahoehoe, lobes, clinker.
+                   A of both albedos = height.
+shaders/seafloor.gdshader lays them over the terrain, shaders/cave_rock.gdshader
+over the caves of make_caves.py.
 """
 import math
 import os
@@ -313,8 +319,93 @@ def make_lava():
     save("lava_normal", normal_map(h, tile))
 
 
+# ------------------------------------------------------------------ caves
+
+def lin(alb):
+    return np.where(alb <= 0.04045, alb / 12.92, ((np.clip(alb, 0.0, 1.0) + 0.055) / 1.055) ** 2.4)
+
+
+def ridge(rng, f0, width, falloff=1.75):
+    """Thin wandering lines: 1 on them."""
+    return 1.0 - smooth(0.0, width, np.abs(fbm(rng, f0, falloff) - 0.5))
+
+
+def aniso(rng, fx0, fy0, falloff=1.4):
+    """Noise stretched along one axis: fx0 and fy0 cycles across the tile."""
+    fx, fy = freqs()
+    r = np.hypot(fx / fx0, fy / fy0)
+    n = spectrum_noise(rng, np.where((r >= 0.6) & (r < 40.0), np.maximum(r, 0.6) ** -(falloff + 1.0), 0.0)).real
+    return (n - n.min()) / (n.max() - n.min())
+
+
+def shifted(a, dx, dy):
+    """The seamless image a read dx, dy pixels away from each of its pixels."""
+    y, x = np.mgrid[0:N, 0:N].astype(np.float64)
+    x, y = x + dx, y + dy
+    ix, iy = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = x - ix, y - iy
+    p = [[a[(iy + j) % N, (ix + i) % N] for i in (0, 1)] for j in (0, 1)]
+    return (p[0][0] * (1 - fx) + p[0][1] * fx) * (1 - fy) + (p[1][0] * (1 - fx) + p[1][1] * fx) * fy
+
+
+def make_cave():
+    tile = 4.0
+    yy, xx = np.mgrid[0:N, 0:N] / float(N)                     # yy grows downwards
+    # --- walls
+    rng = np.random.default_rng(2411)
+    bend = (fbm(rng, 2.0, 2.0) - 0.5) * 0.16 + (fbm(rng, 5.0, 1.8) - 0.5) * 0.05
+    big, mid, fine = fbm(rng, 2.0, 2.0), fbm(rng, 7.0, 1.6), fbm(rng, 50.0, 1.0)
+    h = 0.10 * big + 0.055 * mid + 0.010 * fine
+    line = np.zeros((N, N))
+    for k in range(11):                                          # where the lava stood still a while: a lip, dark under it
+        at, lip = rng.uniform(0, 1), rng.uniform(0.010, 0.034)
+        d = ((yy + bend * rng.uniform(0.7, 1.2) - at + 0.5) % 1.0) - 0.5
+        on = smooth(0.35, 0.65, np.roll(big if k % 2 else mid, int(rng.integers(N)), 1))
+        h += lip * on * (1.0 - smooth(-0.002, 0.030, np.abs(d) * (1.0 + 2.5 * (d > 0))))
+        line = np.maximum(line, on * np.exp(-((d - 0.012) / 0.007) ** 2))
+    sway = (fbm(rng, 3.0, 1.9) - 0.5) * 190.0 + (fbm(rng, 9.0, 1.7) - 0.5) * 46.0
+    runs = shifted(aniso(rng, 22.0, 3.6, 1.2), sway, 0.0)          # glaze that ran down and froze
+    runs = smooth(0.34, 0.70, runs) * (0.4 + 0.6 * smooth(0.3, 0.7, mid))
+    where = smooth(0.45, 0.85, equalize(fbm(rng, 3.0, 1.8)))
+    h += 0.024 * runs * where
+    crack = np.maximum(ridge(rng, 4.0, 0.010), 0.8 * ridge(rng, 9.0, 0.014)) * smooth(0.45, 0.70, equalize(fbm(rng, 3.0, 1.8)))
+    pits = smooth(0.90, 0.985, equalize(fbm(rng, 100.0, 0.4, 240.0))) * smooth(0.3, 0.7, mid)
+    h -= 0.035 * crack + 0.006 * pits
+    hn = 0.5 * equalize(h) + 0.5 * (h - h.min()) / (h.max() - h.min())
+    alb = np.array([0.285, 0.265, 0.250]) * (0.74 + 0.46 * mid[..., None]) * (0.86 + 0.28 * fine[..., None]) * (0.84 + 0.30 * hn[..., None])
+    alb = alb * (1.0 + 0.15 * (runs * where)[..., None]) * (1.0 - 0.42 * np.maximum(crack, 0.75 * line)[..., None]) * (1.0 - 0.30 * pits[..., None])
+    stain = shifted(aniso(rng, 12.0, 3.0), sway, 0.0)
+    rust = smooth(0.45, 1.0, equalize(fbm(rng, 3.0, 1.6) + 0.35 * stain + 0.2 * mid)) * (0.55 + 0.45 * smooth(0.3, 0.7, fbm(rng, 30.0, 1.1)))
+    alb = alb + (np.array([0.365, 0.265, 0.185]) * (0.8 + 0.4 * fine[..., None]) - alb) * (0.50 * rust[..., None])
+    pale = smooth(0.72, 1.0, equalize(fbm(rng, 6.0, 1.15) + 0.35 * stain)) * (1.0 - 0.7 * crack) * smooth(0.35, 0.65, fbm(rng, 40.0, 0.9))
+    alb = alb + (np.array([0.50, 0.48, 0.445]) * (0.85 + 0.3 * fine[..., None]) - alb) * (0.45 * pale[..., None])
+    print("  cave wall mean luminance: %.4f" % float((lin(alb) * np.array([0.299, 0.587, 0.114])).sum(-1).mean()))
+    save("cave_wall_albedo", np.concatenate([alb, hn[..., None]], -1))
+    save("cave_wall_normal", normal_map(h, tile))
+    # --- floor and roof: ropes bent across the flow, between smooth swells and clinker
+    rng = np.random.default_rng(2417)
+    big, mid, fine = fbm(rng, 2.0, 2.1), fbm(rng, 7.0, 1.6), fbm(rng, 50.0, 0.9)
+    wx, wy = fbm(rng, 2.0, 1.9) - 0.5, fbm(rng, 3.0, 1.9) - 0.5
+    bow = np.cos(math.tau * (2.0 * yy + 0.5 * wy))                 # the middle of each tongue runs ahead of its sides
+    ph = 26.0 * xx + 2.0 * bow + 3.4 * wx + 0.35 * mid              # whole turns, so that it tiles
+    rope = np.abs(np.sin(ph * math.pi)) ** 0.6 * (0.55 + 0.45 * smooth(0.3, 0.7, np.roll(mid, 300, 0)))
+    ropy = smooth(0.42, 0.66, equalize(fbm(rng, 2.0, 1.9))) * (1.0 - 0.8 * smooth(0.55, 1.0, -bow))
+    clink = smooth(0.62, 0.84, equalize(fbm(rng, 3.0, 1.6))) * (1.0 - 0.8 * ropy)
+    grit = equalize(fbm(rng, 24.0, 0.8, 200.0))
+    crack = np.maximum(ridge(rng, 3.0, 0.009), 0.8 * ridge(rng, 7.0, 0.012)) * smooth(0.40, 0.65, equalize(fbm(rng, 3.0, 1.8)))
+    h = 0.12 * big + 0.05 * mid + 0.040 * rope * ropy + 0.045 * smooth(0.45, 0.95, grit) * clink + 0.008 * fine - 0.045 * crack
+    hn = 0.5 * equalize(h) + 0.5 * (h - h.min()) / (h.max() - h.min())
+    alb = np.array([0.270, 0.255, 0.245]) * (0.74 + 0.46 * mid[..., None]) * (0.84 + 0.32 * fine[..., None]) * (0.78 + 0.42 * hn[..., None])
+    alb = alb * (1.0 + 0.22 * (rope * ropy)[..., None]) * (1.0 - 0.45 * crack[..., None])
+    rust = smooth(0.55, 1.0, equalize(fbm(rng, 4.0, 1.5)))
+    alb = alb + (np.array([0.34, 0.26, 0.19]) * (0.8 + 0.4 * fine[..., None]) - alb) * (0.40 * rust[..., None])
+    print("  cave floor mean luminance: %.4f" % float((lin(alb) * np.array([0.299, 0.587, 0.114])).sum(-1).mean()))
+    save("cave_floor_albedo", np.concatenate([alb, hn[..., None]], -1))
+    save("cave_floor_normal", normal_map(h, tile))
+
+
 if __name__ == "__main__":
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    for name, fn in (("ripple", make_ripple), ("grain", make_grain), ("grit", make_grit), ("lava", make_lava)):
+    for name, fn in (("ripple", make_ripple), ("grain", make_grain), ("grit", make_grit), ("lava", make_lava), ("cave", make_cave)):
         if not only or name in only:
             fn()

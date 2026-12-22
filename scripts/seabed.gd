@@ -7,7 +7,7 @@ extends RefCounted
 ##   their baked maps, trimesh collision, ray probes and area-weighted surface
 ##   samples that flora can root on.
 ## - The deterministic rock layout of every chunk (reef outcrops, scattered
-##   boulders, lava slabs, rubble) and the Canal Bolívar landmarks (arch, cave).
+##   boulders, lava slabs, rubble) and the Canal Bolívar landmarks (arch, lava tube...).
 ## - Anchoring tests: is a point inside a rock, what surface lies below it, how
 ##   far the ground drops under a footprint.
 
@@ -199,8 +199,8 @@ static func layout(key: Vector2i) -> Array:
 		var c: Vector3 = (lm["xf"] as Transform3D).origin
 		if floori(c.x / size) == key.x and floori(c.z / size) == key.y:
 			out.append(lm)
-			# stones fallen from the roof lie along the walls of a cave
-			if Formations.CAVES.has(lm["id"]):
+			# stones fallen from the roof lie along the walls of what one can swim into
+			if Formations.SHELTERS.has(lm["id"]):
 				for _r in rng.randi_range(12, 20):
 					var q := Formations.floor_spot(lm, rng, 0.7, 1.25)
 					_place(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.45, 1.15), rng.randf() * TAU, 0.9, "rubble")
@@ -304,6 +304,8 @@ static func clear_of_rocks(p: Vector2, r: float) -> bool:
 
 
 static func _crowded(list: Array, p: Vector2, r: float) -> bool:
+	if Caves.rim_distance(p.x, p.y) < r + 6.5:
+		return true
 	# the landmarks reach across chunk borders: keep every chunk's rocks off them
 	for e: Dictionary in list + Formations.by(p):
 		if e["kind"] == "rubble":
@@ -317,8 +319,6 @@ static func _crowded(list: Array, p: Vector2, r: float) -> bool:
 			# the long formations: their whole footprint box, not just a circle
 			var lp := xf.affine_inverse() * Vector3(p.x, c.y, p.y)
 			var box: AABB = info(e["id"])["aabb"]
-			if not (Formations.CAVES.get(e["id"], {}) as Dictionary).get("pits", []).is_empty():
-				box = box.expand(box.position + Vector3.LEFT * 5.0)   # and the way in stays open
 			var g := r / float(e["s"])
 			if lp.x > box.position.x - g and lp.x < box.end.x + g and lp.z > box.position.z - g and lp.z < box.end.z + g:
 				return true
@@ -346,8 +346,7 @@ static func _place(list: Array, id: String, p: Vector2, s: float, yaw: float, al
 	return e
 
 
-## Canal Bolívar landmarks: the sea arch (opening turned to the dive site),
-## the cave with its tunnel and skylight near the reef marker of the map, and
+## Canal Bolívar landmarks: the sea arch (opening turned to the dive site) and
 ## the volcanic formations (FORMATIONS).
 static func landmarks() -> Array:
 	if not _landmarks.is_empty():
@@ -355,17 +354,10 @@ static func landmarks() -> Array:
 	Terrain.load_data()
 	var a: Variant = Terrain.meta.get("arch")
 	var ap := Vector2(a[0], a[1]) if a is Array else Vector2(-22.0, -94.0)
-	var r: Variant = Terrain.meta.get("reef")
-	var cp := Vector2(r[0], r[1]) if r is Array else Vector2(-54.0, 18.0)
-	for spec in [["rock_arch_0", ap, atan2(-ap.x, -ap.y)], ["rock_cave_0", cp, atan2(cp.y, -cp.x)]]:
-		var id: String = spec[0]
-		var p: Vector2 = spec[1]
-		var inf := info(id)
-		if not inf.has("mesh"):
-			continue
-		var h := Terrain.height_at(p.x, p.y)
-		var s := clampf((-h - 2.5) / float(inf["height"]), 0.55, 1.0)
-		_place(_landmarks, id, p, s, spec[2], 0.0, "landmark")
+	var arch := info("rock_arch_0")
+	if arch.has("mesh"):
+		var s := clampf((-Terrain.height_at(ap.x, ap.y) - 2.5) / float(arch["height"]), 0.55, 1.0)
+		_place(_landmarks, "rock_arch_0", ap, s, atan2(-ap.x, -ap.y), 0.0, "landmark")
 	for f: Array in FORMATIONS:
 		var e := seat(f[0], f[1], deg_to_rad(f[2]))
 		if not e.is_empty():
@@ -373,7 +365,7 @@ static func landmarks() -> Array:
 	return _landmarks
 
 
-## p moved out of the bounds of every landmark (the arch, the cave and the
+## p moved out of the bounds of every landmark (the arch and the other
 ## formations), grown by margin, through the nearest side (over the top is out
 ## too): where fish schools may go, which keep out of tunnels and crevices too
 ## narrow for them while the big swimmers find their way in.
@@ -772,6 +764,8 @@ static func skirt_data(e: Dictionary) -> Color:
 ## or {} when rock covers the spot or presses into the footprint, or an
 ## overhang hangs lower than `height` above it.
 static func ground_anchor(x: float, z: float, r: float, align: float, height := 0.5, sink := 0.03) -> Dictionary:
+	if Caves.rim_distance(x, z) < WorldDecor.CAVE_RIM:
+		return {}                # there is no ground over the opening of a cave
 	var y := ground_y(x, z)
 	if inside_rock(Vector3(x, y + 0.12, z)):
 		return {}

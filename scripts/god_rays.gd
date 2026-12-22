@@ -27,7 +27,7 @@ const MAX_LEN := 34.0        # longest shaft (m)
 const FINE_CELL := 2.5       # thin close-range shafts
 const FINE_HALF := 9         # 19 x 19 cells: 22.5 m * 0.66 = 14.9 m > their 13.5 m fade-out
 const FINE_CHANCE := 0.35
-const MAX_SKY := 12          # beams through the roofs of the caves near
+const MAX_SKY := 12          # beams through the holes of the lava tubes and caves near
 
 var mat: ShaderMaterial
 var _cell := Vector2i(1 << 30, 1 << 30)
@@ -100,6 +100,7 @@ static func ray_direction(sun_dir: Vector3) -> Vector3:
 ## strength: 0 hides them (night, above water, inside the habitat).
 ## light: where the light comes from (the shadows' direction, not refracted).
 func update(cam: Vector3, sun_dir: Vector3, strength: float, fog_density: float, light: Vector3) -> void:
+	Caves.shine(-light, strength if light.y > 0.3 else 0.0)
 	visible = strength > 0.003 and cam.y < 4.0
 	if not visible:
 		return
@@ -148,14 +149,14 @@ func _layout(cell: Vector2i, fine: Vector2i, axis: Vector3, light: Vector3) -> v
 		_shafts.clear()
 
 
-## The beams that fall into the caves near through the holes in their roofs, along the
-## light that draws their bright patch on the floor.
+## The beams that fall through the holes in the roofs near (lava tubes on the seabed, cracks
+## over the caves), along the light that draws their bright patch on the floor.
 func _sky_beams(mm: MultiMesh, n: int, origin: Vector3, light: Vector3) -> int:
 	var last := mini(mm.instance_count, n + MAX_SKY)
 	if light.y < 0.3:
 		return n
 	for e: Dictionary in Formations.by(Vector2(origin.x, origin.z)):
-		for s: Array in (Formations.CAVES.get(e["id"], {}) as Dictionary).get("sky", []):
+		for s: Array in (Formations.SHELTERS.get(e["id"], {}) as Dictionary).get("sky", []):
 			if n >= last:
 				return n
 			var top := (e["xf"] as Transform3D) * Vector3(s[0], s[1], s[2])
@@ -166,6 +167,25 @@ func _sky_beams(mm: MultiMesh, n: int, origin: Vector3, light: Vector3) -> int:
 			mm.set_instance_custom_data(n, Color(4.0 + fposmod(top.x * 0.37, 1.0), float(s[3]) * float(e["s"]) * 1.7, length,
 					1.7 * exp(top.y / 26.0) * smoothstep(0.35, 0.7, light.y)))
 			n += 1
+	for s in Caves.sites():
+		if Vector2(s["beams"][0][0].x - origin.x, s["beams"][0][0].z - origin.z).length() > 190.0:
+			continue
+		for b: Array in s["beams"]:
+			var at: Vector3 = b[0]
+			if Vector2(at.x - origin.x, at.z - origin.z).length() > 55.0:
+				continue
+			# a wide opening lets in several, side by side
+			var wide: float = b[1]
+			var many := 1 if wide < 2.0 else 3
+			for k in many:
+				if n >= last:
+					return n
+				var a := k * TAU / 3.0 + at.x
+				var top := at + (Vector3(cos(a), 0.0, sin(a)) * wide * 0.5 if many > 1 else Vector3.ZERO)
+				mm.set_instance_transform(n, Transform3D(Basis(), top + Vector3.UP * 0.5 - origin))
+				mm.set_instance_custom_data(n, Color(4.0 + fposmod(top.x * 0.37 + k * 0.29, 1.0), wide * (2.3 if many == 1 else 0.75), clampf((float(b[2]) + 1.0) / light.y, 3.0, 32.0),
+						(1.15 if many == 1 else 1.0) * exp(top.y / 26.0) * smoothstep(0.35, 0.7, light.y)))
+				n += 1
 	return n
 
 

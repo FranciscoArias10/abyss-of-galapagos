@@ -114,7 +114,7 @@ void fragment() {
 void light() {
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
-	vec3 caus_add = LIGHT_IS_DIRECTIONAL ? vec3(0.36, 0.90, 1.0) * caus * 0.14 * ndl * ATTENUATION : vec3(0.0);
+	vec3 caus_add = LIGHT_IS_DIRECTIONAL ? vec3(0.36, 0.90, 1.0) * caus * 0.14 * ndl * ATTENUATION * LIGHT_COLOR / (PI * 1.2) : vec3(0.0);
 	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caus_add;
 	float wrap_sss = clamp((dot(-NORMAL, LIGHT) + 0.55) / 1.55, 0.0, 1.0);
 	float view_sss = pow(clamp(dot(VIEW, -LIGHT), 0.0, 1.0), 2.4);
