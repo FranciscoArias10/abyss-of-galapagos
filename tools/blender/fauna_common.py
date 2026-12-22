@@ -366,21 +366,23 @@ class Model:
     # -- texture
 
     def _pack(self):
-        """Shelves: the tallest rectangles first, from the bottom of the texture up."""
+        """Shelves, from the bottom of the texture up: the tallest rectangles first, each on the
+        first shelf with room for it."""
         W, H = self.tex
         gap = 2 * PAD
-        x = y = PAD
-        shelf = 0
+        shelves, top = [], PAD                  # [where its next rectangle goes, its height]
         for p, _ in sorted(self.patches, key=lambda e: -e[0].size[1]):
             w, h = p.size
-            if x + w + PAD > W:
-                x, y, shelf = PAD, y + shelf + gap, 0
-            if x + w + PAD > W or y + h + PAD > H:
-                raise RuntimeError("%s: no room in %s for %s %s" % (self.name, self.tex, p.name, p.size))
-            p.at = (x, y)
-            x += w + gap
-            shelf = max(shelf, h)
-        return y + shelf + PAD
+            shelf = next((s for s in shelves if s[0] + w + PAD <= W), None)
+            if shelf is None:
+                if w + gap > W or top + h + PAD > H:
+                    raise RuntimeError("%s: no room in %s for %s %s" % (self.name, self.tex, p.name, p.size))
+                shelf = [PAD, top]
+                shelves.append(shelf)
+                top += h + gap
+            p.at = tuple(shelf)
+            shelf[0] += w + gap
+        return top - PAD
 
     def textures(self):
         W, H = self.tex

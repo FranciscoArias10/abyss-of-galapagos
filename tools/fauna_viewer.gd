@@ -2,11 +2,15 @@ extends SceneTree
 ## A picture of an animal of assets/fauna from several sides, without starting the game and
 ## without importing it: the first two rows in plain light, the third as in the sea.
 ##   godot --path . -s tools/fauna_viewer.gd -- surgeonfish [--out=picture.png] [--view=side,head]
-## --view=NAMES: only those, larger (side, front, top, below, tail, head, sea, seahead).
+## --view=NAMES: only those, larger (side, front, top, below, tail, head, sea, seahead, seafar;
+## beat0..beat3: four moments of its swimming; face, jaw, mouth, abyss: the Wraith with its mouth open
+## and in the dark).
 
 const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 snout, 1 tail), in the sea
 	"side": [90.0, 0.0, 1.12, 0.5, false], "front": [28.0, 6.0, 0.95, 0.42, false], "top": [90.0, 88.0, 1.12, 0.5, false],
 	"below": [70.0, -40.0, 1.05, 0.45, false], "tail": [142.0, 12.0, 0.95, 0.5, false], "head": [72.0, 4.0, 0.42, 0.16, false],
+	"beat0": [40.0, 14.0, 1.1, 0.5, true], "beat1": [40.0, 14.0, 1.1, 0.5, true], "beat2": [40.0, 14.0, 1.1, 0.5, true], "beat3": [40.0, 14.0, 1.1, 0.5, true],
+	"face": [66.0, 5.0, 0.17, 0.115, false], "jaw": [58.0, 2.0, 0.30, 0.10, false], "mouth": [14.0, 2.0, 0.24, 0.08, false], "abyss": [38.0, 6.0, 0.62, 0.22, true],
 	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
 
 var out := "user://fauna.png"
@@ -61,7 +65,7 @@ func _picture(id: String, path: String) -> void:
 		print("no mesh for ", id)
 		return
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/fauna.gdshader")
+	m.shader = load("res://shaders/%s.gdshader" % ("wraith" if id == "wraith" else "fauna"))
 	m.set_shader_parameter("albedo_tex", texture(dir + "_albedo.png"))
 	m.set_shader_parameter("normal_tex", texture(dir + "_normal.png"))
 	m.set_shader_parameter("look_tex", texture(dir + "_look.png"))
@@ -70,8 +74,6 @@ func _picture(id: String, path: String) -> void:
 	var size := maxf(maxf(box.size.z, box.size.x), box.size.y * 1.35)
 	m.set_shader_parameter("z_head", box.position.z)
 	m.set_shader_parameter("body_length", box.size.z)
-	m.set_shader_parameter("amp", 0.0)
-	m.set_shader_parameter("flutter", 0.0)
 	print("%s: %d triangles, %.2f x %.2f x %.2f m" % [id, mesh.get_faces().size() / 3, box.size.x, box.size.y, box.size.z])
 
 	var cols := 3 if views.size() > 4 else (2 if views.size() > 1 else 1)
@@ -106,7 +108,21 @@ func _picture(id: String, path: String) -> void:
 	for i in views.size():
 		var v: Array = VIEWS[views[i]]
 		var sea: bool = v[4]
-		var water := Color(0.06, 0.38, 0.46)
+		# at rest, unless the view is a moment of its swimming
+		var beat := views[i].begins_with("beat")
+		for k: String in Fauna.SWIM.get(id, {}):
+			m.set_shader_parameter(k, Fauna.SWIM[id][k])
+		m.set_shader_parameter("time_freq", 0.0)
+		m.set_shader_parameter("brightness", 1.0)
+		if not beat:
+			m.set_shader_parameter("amp", 0.0)
+			m.set_shader_parameter("flutter", 0.0)
+		fish.set_instance_shader_parameter("swim_phase", PI * 0.5 * float(views[i].right(1)) if beat else 0.0)
+		fish.set_instance_shader_parameter("swim_amount", 1.0 if beat else 0.0)
+		if id == "wraith":
+			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i] in ["jaw", "mouth", "abyss"] else 0.0)
+			fish.set_instance_shader_parameter("glow", 3.0 if views[i] == "abyss" else 1.0)
+		var water := Color(0.06, 0.38, 0.46) if views[i] != "abyss" else Color(0.004, 0.02, 0.035)
 		env.background_color = water if sea else Color(0.42, 0.45, 0.48)
 		env.ambient_light_color = water.lightened(0.35) if sea else Color(0.8, 0.86, 0.92)
 		env.ambient_light_energy = 0.55 if sea else 0.35

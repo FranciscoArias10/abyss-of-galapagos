@@ -18,7 +18,7 @@ extends Node3D
 ##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
 ##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
 ##   those frames too: checks that nothing pops or vanishes while you move
-##   --track=sea_lion (any of SeaCreature.KINDS) keeps the nearest one in view and
+##   --track=sea_lion (any of SeaCreature.KINDS, or wraith) keeps the nearest one in view and
 ##   prints how far it is every second
 ##   --site=cave_gruta[,N] --dive=far (or all) swims through a cave by itself and
 ##   says where it got stuck (tools/cave_pilot.gd)
@@ -553,16 +553,16 @@ func _process(delta: float) -> void:
 	if args.has("press") and player:
 		_press_test()
 	if args.has("track") and player and _frame > 30:
-		var c: SeaCreature = null
-		for n: Node in get_tree().get_nodes_in_group("sea_creatures"):
-			var s := n as SeaCreature
-			if s.kind == args["track"] and (c == null or s.global_position.distance_to(player.global_position) < c.global_position.distance_to(player.global_position)):
-				c = s
+		var c: Node3D = null
+		var all: Array = wraiths if args["track"] == "wraith" else get_tree().get_nodes_in_group("sea_creatures").filter(func(s: SeaCreature) -> bool: return s.kind == args["track"])
+		for n: Node3D in all:
+			if c == null or n.global_position.distance_to(player.global_position) < c.global_position.distance_to(player.global_position):
+				c = n
 		if c:
 			var to := c.global_position - player.camera.global_position
 			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
 			if _frame % 60 == 0:
-				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, c.kind, to.length(), -c.global_position.y, c.vel.length(), c._mood])
+				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c.state if c is VentWraith else c._mood])
 	if args.has("near_t") and player and _t >= float(args["near_t"]) and not has_meta("near_done"):
 		set_meta("near_done", true)
 		_stand_near()
@@ -1370,7 +1370,7 @@ func _check_test_exit() -> void:
 func _print_status() -> void:
 	var states := []
 	for w in wraiths:
-		states.append("%s:%s@%.0fm" % [w.name, VentWraith.STATE_NAMES[w.state], w.global_position.distance_to(player.global_position)])
+		states.append("%s:%s@%.0fm, %.0fm from home, %.0fm deep" % [w.name, VentWraith.STATE_NAMES[w.state], w.global_position.distance_to(player.global_position), w.global_position.distance_to(w.home), -w.global_position.y])
 	print("[Status] fps=%d pos=%s depth=%.1f hp=%.1f o2=%.1f stam=%.1f in_base=%s inv=%s" % [
 		Engine.get_frames_per_second(), player.global_position, player.get_depth(), player.health,
 		player.oxygen, player.stamina, player.in_base, player.inventory])

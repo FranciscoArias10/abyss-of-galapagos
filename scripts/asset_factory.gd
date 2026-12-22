@@ -80,24 +80,21 @@ static func mesh_from_scene(scene: PackedScene, id := "") -> ArrayMesh:
 
 
 ## Swaps imported glTF materials (matched by name) for the game's realistic
-## materials: the Vent Wraith's hide, weathered habitat hull, state-driven
-## lights and glass. (The animals bring their own painted skins: Fauna.)
+## materials: weathered habitat hull, state-driven lights and glass. (The
+## animals bring their own painted skins: Fauna.)
 static func resolve_material(m: Material, id: String) -> Material:
 	var n := m.resource_name
 	var key := id.get_slice("_", 0) + "/" + n
 	if _shared.has("res:" + key):
 		return _shared["res:" + key]
 	var out: Material = m
-	if id.begins_with("wraith"):
-		out = creature_material(m as StandardMaterial3D)
-	else:
-		match n:
-			"hull": out = hull_material()
-			"hull_dark": out = hull_material(Color(0.32, 0.35, 0.38))
-			"strip": out = BaseModule.m("strip")
-			"screen": out = BaseModule.m("screen")
-			"glass": out = BaseModule.m("glass")
-			"suit_Wetsuit", "suit_Gloves", "suit_Boots": out = _worn_material(n.trim_prefix("suit_"))
+	match n:
+		"hull": out = hull_material()
+		"hull_dark": out = hull_material(Color(0.32, 0.35, 0.38))
+		"strip": out = BaseModule.m("strip")
+		"screen": out = BaseModule.m("screen")
+		"glass": out = BaseModule.m("glass")
+		"suit_Wetsuit", "suit_Gloves", "suit_Boots": out = _worn_material(n.trim_prefix("suit_"))
 	_shared["res:" + key] = out
 	return out
 
@@ -111,79 +108,6 @@ static func _worn_material(piece: String) -> StandardMaterial3D:
 	m.normal_enabled = true
 	m.normal_texture = load(base + "_normal.png")
 	m.roughness_texture = load(base + "_rough.png")
-	return m
-
-
-static var _creature_shader: Shader
-static var _scale_tex: Texture2D
-
-
-static func creature_material(src: StandardMaterial3D) -> ShaderMaterial:
-	if _creature_shader == null:
-		_creature_shader = load("res://shaders/creature.gdshader")
-		var nt := NoiseTexture2D.new()
-		var nn := FastNoiseLite.new()
-		nn.noise_type = FastNoiseLite.TYPE_CELLULAR
-		nn.frequency = 0.08
-		nn.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
-		nt.noise = nn
-		nt.seamless = true
-		nt.as_normal_map = true
-		nt.bump_strength = 6.0
-		nt.width = 256
-		nt.height = 256
-		_scale_tex = nt
-	var m := ShaderMaterial.new()
-	m.shader = _creature_shader
-	var name := src.resource_name if src else ""
-	var glow := name in ["eye", "photophore", "lure"]
-	var skin := name == "wraith_skin"
-	if src:
-		m.set_shader_parameter("albedo", src.albedo_color)
-		m.set_shader_parameter("metallic", src.metallic)
-		m.set_shader_parameter("roughness", src.roughness)
-		if src.emission_enabled:
-			m.set_shader_parameter("emission", src.emission)
-			m.set_shader_parameter("emission_energy", src.emission_energy_multiplier)
-	m.set_shader_parameter("glow_mask", 1.0 if glow else 0.0)
-	m.set_shader_parameter("countershade", 0.65 if skin else 0.0)
-	m.set_shader_parameter("scale_strength", 0.45 if skin else 0.12)
-	m.set_shader_parameter("scale_tex", _scale_tex)
-	# Vent Wraith: blue-black leathery hide with bronze-olive blotches,
-	# pale scarred belly, fine pores; the jaw hinges open to bite
-	m.set_shader_parameter("belly_color", Color(0.3, 0.25, 0.24))
-	m.set_shader_parameter("belly_line", -0.15)
-	m.set_shader_parameter("belly_soft", 0.45)
-	m.set_shader_parameter("jaw_hinge", Vector3(0.0, -0.6, 0.2))
-	match name:
-		"wraith_skin":
-			m.set_shader_parameter("albedo", Color(0.075, 0.095, 0.115))
-			m.set_shader_parameter("metallic", 0.05)
-			m.set_shader_parameter("roughness", 0.55)
-			m.set_shader_parameter("mottle_color", Color(0.24, 0.22, 0.13, 0.75))
-			m.set_shader_parameter("mottle_scale", 0.7)
-			m.set_shader_parameter("stripe_color", Color(0.12, 0.2, 0.22, 0.35))
-			m.set_shader_parameter("stripe_freq", 1.6)
-			m.set_shader_parameter("stripe_axis", 1.0)
-			m.set_shader_parameter("stripe_sharp", 0.18)
-			m.set_shader_parameter("scale_strength", 0.08)
-			m.set_shader_parameter("pore_strength", 0.12)
-			m.set_shader_parameter("mouth_mask", -1.0)
-		"wraith_belly":
-			m.set_shader_parameter("jaw_part", 1.0)
-			m.set_shader_parameter("mouth_mask", 1.0)
-			m.set_shader_parameter("albedo", Color(0.07, 0.07, 0.08))
-			m.set_shader_parameter("countershade", 0.8)
-			m.set_shader_parameter("belly_line", -0.6)
-			m.set_shader_parameter("belly_soft", 0.25)
-			m.set_shader_parameter("mottle_color", Color(0.17, 0.16, 0.09, 0.4))
-			m.set_shader_parameter("pore_strength", 0.1)
-			m.set_shader_parameter("roughness", 0.6)
-		"bone_jaw":
-			m.set_shader_parameter("jaw_part", 1.0)
-		"fin":
-			m.set_shader_parameter("mottle_color", Color(0.02, 0.04, 0.05, 0.6))
-			m.set_shader_parameter("mottle_scale", 2.5)
 	return m
 
 
@@ -265,7 +189,6 @@ static func shared(id: String) -> Material:
 		"quartz": m = mat(Color(0.78, 0.94, 1.0), 0.05, 0.2, Color(0.38, 0.88, 1.0), 3.4)
 		"deep_crystal": m = mat(Color(0.55, 0.32, 0.98), 0.08, 0.1, Color(0.58, 0.28, 1.0), 5.2)
 		"sulfide": m = rock_material(Color(0.3, 0.2, 0.1), 0.1, 1.2, 0.0)
-		"wraith_skin": m = mat(Color(0.04, 0.05, 0.07), 0.3, 0.25)
 		"wraith_belly": m = mat(Color(0.12, 0.1, 0.12), 0.4, 0.1)
 		"bone": m = mat(Color(0.85, 0.82, 0.7), 0.5, 0.0, Color(0.6, 0.9, 0.8), 0.25)
 		"metal": m = mat(Color(0.6, 0.63, 0.66), 0.4, 0.7)
@@ -1211,52 +1134,6 @@ static func mask_item_mesh(tier := 0) -> ArrayMesh:
 ## The diver's own suit, empty (make_gear.py takes it from diver.glb).
 static func suit_item_mesh() -> ArrayMesh:
 	return gear_mesh("dive_suit")
-
-
-# ---------------------------------------------------------------- fauna
-
-## Vent Wraith head: a long armored skull with split jaw, needle teeth and
-## a lure stalk. Faces -Z.
-static func wraith_head() -> ArrayMesh:
-	var parts := []
-	var skin := shared("wraith_skin")
-	var bone := shared("bone")
-	parts.append([sphere(1.0, 16, 10), xf(Vector3(0, 0.1, -0.2), Vector3.ZERO, Vector3(0.85, 0.65, 1.9)), skin])
-	parts.append([sphere(1.0, 14, 8), xf(Vector3(0, -0.42, -0.6), Vector3(0.22, 0, 0), Vector3(0.72, 0.3, 1.55)), shared("wraith_belly")])
-	# teeth
-	for side in [-1.0, 1.0]:
-		for i in 7:
-			var z := -1.9 + i * 0.32
-			var x: float = side * (0.42 - i * 0.015 + absf(z + 1.0) * -0.05)
-			parts.append([prism(Vector3(0.07, 0.38, 0.07)), xf(Vector3(x, -0.18, z), Vector3(PI, 0, 0)), bone])
-			parts.append([prism(Vector3(0.06, 0.3, 0.06)), xf(Vector3(x * 0.95, -0.36, z + 0.12)), bone])
-	# crest spikes
-	for i in 5:
-		parts.append([prism(Vector3(0.08, 0.6 - i * 0.07, 0.35)), xf(Vector3(0, 0.75 - i * 0.04, -0.6 + i * 0.4), Vector3(-0.4, 0, 0)), bone])
-	# cheek plates
-	for side in [-1.0, 1.0]:
-		parts.append([sphere(0.5, 10, 6), xf(Vector3(side * 0.62, 0.0, 0.3), Vector3.ZERO, Vector3(0.45, 0.7, 1.2)), skin])
-	# lure stalk
-	parts.append([cyl(0.03, 0.06, 1.6, 6), xf(Vector3(0, 1.05, -0.9), Vector3(-0.9, 0, 0)), skin])
-	return merge(parts)
-
-
-static func wraith_segment() -> ArrayMesh:
-	var parts := []
-	var skin := shared("wraith_skin")
-	parts.append([sphere(1.0, 14, 8), xf(Vector3.ZERO, Vector3.ZERO, Vector3(0.95, 0.8, 1.25)), skin])
-	parts.append([prism(Vector3(0.12, 0.7, 0.9)), xf(Vector3(0, 0.95, 0.1), Vector3(-0.3, 0, 0)), shared("bone")])
-	for side in [-1.0, 1.0]:
-		parts.append([prism(Vector3(0.05, 0.9, 0.7)), xf(Vector3(side * 0.95, -0.15, 0.2), Vector3(0, 0, side * 1.9)), skin])
-	return merge(parts)
-
-
-static func wraith_tail() -> ArrayMesh:
-	var parts := []
-	var skin := shared("wraith_skin")
-	parts.append([sphere(1.0, 10, 6), xf(Vector3.ZERO, Vector3.ZERO, Vector3(0.5, 0.5, 1.0)), skin])
-	parts.append([prism(Vector3(0.06, 2.4, 1.6)), xf(Vector3(0, 0, 1.0), Vector3(PI * 0.5, 0, 0)), shared("wraith_belly")])
-	return merge(parts)
 
 
 # ---------------------------------------------------------------- base equipment

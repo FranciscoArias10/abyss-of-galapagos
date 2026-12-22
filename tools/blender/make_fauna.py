@@ -1,4 +1,5 @@
-"""The animals of the game: models and painted skins of real Galápagos species.
+"""The animals of the game: models and painted skins of real Galápagos species, and the one
+invented creature, the Vent Wraith.
 
     blender --background --factory-startup --python tools/blender/make_fauna.py [-- salema whitetip ...]
 
@@ -17,11 +18,13 @@ import bpy  # noqa: E402
 import fauna_big  # noqa: E402
 import fauna_fish  # noqa: E402
 import fauna_garden  # noqa: E402
+import fauna_wraith  # noqa: E402
 
 SPECIES = {}
 SPECIES.update(fauna_fish.SPECIES)
 SPECIES.update(fauna_big.SPECIES)
 SPECIES.update(fauna_garden.SPECIES)
+SPECIES.update(fauna_wraith.SPECIES)
 
 
 def main():

@@ -1,8 +1,8 @@
 class_name VentWraith
 extends Node3D
-## VENT WRAITH — an undescribed abyssal predator of the Galápagos rift.
-## A 14 m dragonfish-like body (one continuous hull modeled in Sculta), a split needle-toothed jaw and a
-## bioluminescent lure. Its photophores brighten as it hunts.
+## VENT WRAITH — an undescribed abyssal predator of the Galápagos rift: a dragonfish
+## fourteen metres long (tools/blender/fauna_wraith.py, worn as Fauna's "wraith"). Its jaw drops
+## and its skull is thrown back to bite; its lamps and its lure brighten as it hunts.
 ##
 ## AI states:
 ##   PATROL   - roams its territory between random waypoints
@@ -13,9 +13,10 @@ extends Node3D
 
 enum State { PATROL, STALK, ATTACK, RETREAT, RAM_BASE }
 const STATE_NAMES := ["PATROL", "STALK", "ATTACK", "RETREAT", "RAM_BASE"]
-const LURE_POS := Vector3(0.0, 1.67, -3.15)
+const LURE_POS := Vector3(0.0, 1.605, -3.17)
 const SNOUT := 2.6
 const LOSE_RANGE := 75.0
+const LEASH := 90.0             # how far beyond its territory it follows the diver
 const MIN_WATER_DEPTH := 4.5
 const FLOOR_CLEARANCE := 1.45
 const SURFACE_CLEARANCE := 2.4
@@ -64,11 +65,10 @@ func _clamp_to_water(pos: Vector3) -> Vector3:
 
 
 func _ready() -> void:
-	# One continuous body modeled in Sculta (assets/sculta/wraith.sculta);
-	# the creature shader bends it to swim. Fallback: old procedural head.
 	_body = MeshInstance3D.new()
 	_body.name = "Body"
-	_body.mesh = AssetFactory.get_mesh("wraith", func(): return AssetFactory.wraith_head())
+	_body.mesh = Fauna.mesh("wraith")
+	_body.extra_cull_margin = 2.5        # the shader swings its tail and drops its jaw out of the box
 	add_child(_body)
 	_lure = OmniLight3D.new()
 	_lure.light_color = Color(0.2, 0.9, 1.0)
@@ -94,7 +94,7 @@ func _set_state(s: State) -> void:
 			stalk_duration = _rng.randf_range(5.0, 9.0)
 			orbit_dir = -1.0 if _rng.randf() < 0.5 else 1.0
 			if Game.instance and Game.instance.hud and _dist_to_player() < 45.0:
-				Game.instance.hud.message("Something is circling you...", HUD.DANGER)
+				Game.instance.hud.message("Algo te está rondando...", HUD.DANGER)
 		State.PATROL:
 			_pick_waypoint()
 
@@ -151,7 +151,8 @@ func _process(delta: float) -> void:
 		_has_los = get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 	var pl_ground := Terrain.height_at(pl.global_position.x, pl.global_position.z)
 	var pl_in_water := not pl.dead and not pl.in_base and not pl.on_land and pl.env_state != Player.EnvState.AIRBORNE and pl_ground < -3.6
-	var can_see := pl_in_water and dist < detect_range() and _has_los
+	var in_reach := Vector2(pl.global_position.x - home.x, pl.global_position.z - home.z).length() < territory + LEASH
+	var can_see := pl_in_water and in_reach and dist < detect_range() and _has_los
 
 	var desired := Vector3.ZERO
 	var speed := 4.5
@@ -167,7 +168,7 @@ func _process(delta: float) -> void:
 			elif pl.in_base and ram_cooldown <= 0.0 and not base.modules.is_empty() and base.nearest_module_distance(global_position) < 45.0:
 				_set_state(State.RAM_BASE)
 		State.STALK:
-			if not pl_in_water or dist > LOSE_RANGE:
+			if not pl_in_water or not in_reach or dist > LOSE_RANGE:
 				_set_state(State.PATROL)
 			else:
 				var r := lerpf(22.0, 9.0, clampf(state_time / stalk_duration, 0.0, 1.0))
@@ -183,7 +184,7 @@ func _process(delta: float) -> void:
 				if state_time > stalk_duration:
 					_set_state(State.ATTACK)
 					if dist < 40.0:
-						Game.instance.hud.message("!!! WRAITH LUNGING !!!", HUD.DANGER)
+						Game.instance.hud.message("¡El Vent Wraith se abalanza!", HUD.DANGER)
 		State.ATTACK:
 			if not pl_in_water:
 				_set_state(State.RETREAT)
@@ -306,8 +307,6 @@ func _process(delta: float) -> void:
 	if p.y > surf_y:
 		p.y = maxf(floor_y, surf_y)
 		vel.y = minf(vel.y, 0.0)
-	p.x = clampf(p.x, -225.0, 225.0)
-	p.z = clampf(p.z, -225.0, 225.0)
 	global_position = p
 	var old_fwd := -global_transform.basis.z
 	if vel.length() > 0.3:
@@ -363,11 +362,20 @@ func _update_jaw(delta: float) -> void:
 			State.RAM_BASE:
 				target = 0.95
 	_jaw = lerpf(_jaw, target, 1.0 - exp(-rate * delta))
-	_body.set_instance_shader_parameter("jaw_open", _jaw)
+	_open_jaw(_jaw)
+
+
+## The skull tips back as the jaw drops, and takes the lure along.
+func _open_jaw(open: float) -> void:
+	_body.set_instance_shader_parameter("jaw_open", open)
+	var w: Dictionary = Fauna.SWIM["wraith"]
+	var hinge: Vector3 = w["jaw_hinge"]
+	_lure.position = hinge + (LURE_POS - hinge).rotated(Vector3.RIGHT, -open * float(w["jaw_max"]) * float(w["skull"]))
+
 
 ## Test/showcase helper: freeze the AI and hold a mid-stroke pose.
 func pose_showcase(pos: Vector3, facing: Vector3, jaw := 0.0) -> void:
-	_body.set_instance_shader_parameter("jaw_open", jaw)
+	_open_jaw(jaw)
 	set_process(false)
 	global_transform = Transform3D(Basis.looking_at(facing, Vector3.UP), pos)
 	_body.set_instance_shader_parameter("swim_phase", 1.2)

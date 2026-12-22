@@ -27,6 +27,9 @@ const SWIM := {
 			"beat_fore": Vector4(0.55, 0.30, 0.45, 1.0), "limb_hind": Vector3(0.03, 0.003, 0.80), "beat_hind": Vector4(0.20, 0.12, 0.10, 1.5)},
 	"seahorse": {"brightness": 1.0, "amp": 0.0, "flutter": 0.0028, "flutter_speed": 26.0},
 	"batfish": {"amp": 0.004, "wave_len": 0.5, "flutter": 0.002, "flutter_speed": 3.0},
+	# the invented one, driven by vent_wraith.gd
+	"wraith": {"brightness": 1.0, "wave_len": 7.0, "amp": 0.55, "flutter": 0.055, "flutter_speed": 2.6, "wet": 0.75, "caustic_strength": 0.8,
+			"jaw_hinge": Vector3(0.0, -0.37, -0.82), "jaw_max": 0.62, "skull": -0.30},
 }
 
 static var _meshes := {}
@@ -53,7 +56,7 @@ static func mesh(id: String) -> Mesh:
 
 static func _skin(id: String, box: AABB) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/fauna.gdshader")
+	m.shader = load("res://shaders/%s.gdshader" % ("wraith" if id == "wraith" else "fauna"))
 	for map: String in ["albedo", "normal", "look"]:
 		m.set_shader_parameter(map + "_tex", load("res://assets/fauna/%s_%s.png" % [id, map]))
 	m.set_shader_parameter("z_head", box.position.z)

@@ -1,0 +1,264 @@
+// The skin and the swimming of the painted animals (assets/fauna, tools/blender/make_fauna.py):
+// fauna.gdshader for the real ones, wraith.gdshader (#define WRAITH) for the Vent Wraith,
+// which has a jaw to open and lights of its own.
+// Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
+// (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
+// The head points down -Z (z_head) and the body bends in a wave that grows toward the tail;
+// rays beat their wings instead (flap). UV2 says how each vertex moves of its own accord, by
+// part = 1 - UV2.y (glTF counts the second coordinate from the other end):
+//   0..1  a fin: it ripples by UV2.x, with that phase
+//   1, 2  a fore or a hind limb that turns about limb_fore / limb_hind; UV2.x: how much of
+//         the turn the vertex takes (0 at the body, 1 out in the limb)
+//   3, 4  the head of the Wraith: it turns about the joint of its jaw, UV2.x: how much (1 the
+//         lower jaw, below 0 the skull, thrown back); 4 the stalk of its lure
+
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D look_tex : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform float normal_scale = 1.0;
+uniform float brightness = 1.0;
+uniform float wet = 0.5;               // how much the skin shines
+uniform float caustic_strength = 1.5;
+uniform float cut = 0.45;
+
+uniform float z_head = -0.2;
+uniform float body_length = 0.4;
+uniform float wave_len = 0.5;
+uniform float amp = 0.02;
+uniform float still = 0.06;            // how much of the wave the head keeps
+uniform float upright = 0.0;           // 1: the body bends up and down (sea lions), not sideways
+uniform float time_freq = 0.0;         // >0: animate from TIME (multimesh fish)
+uniform float roam = 0.0;              // 1: a resident fish (WorldDecor), see vertex()
+uniform float flap = 0.0;              // >0: ray wing beat amplitude (m at the tip)
+uniform float wing_span = 1.0;
+uniform float flutter = 0.006;         // how far the edges of the fins ripple (m)
+uniform float flutter_speed = 7.0;
+uniform vec3 limb_fore = vec3(0.0);    // the right shoulder and hip; the left ones mirror them
+uniform vec3 limb_hind = vec3(0.0);
+uniform vec4 beat_fore = vec4(0.0);    // up and down, back and forth, twist (radians) and lag along the limb
+uniform vec4 beat_hind = vec4(0.0);
+
+global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
+#include "res://shaders/cave.gdshaderinc"
+
+instance uniform float swim_phase = 0.0;
+instance uniform float swim_amount = 1.0;
+instance uniform float turn = 0.0;
+instance uniform vec3 dye = vec3(1.0);     // no two seahorses have the same colour
+// the whole body bent like a bow, head and tail alike: to its right and up, radians from snout to tail
+instance uniform vec2 curl = vec2(0.0);
+#ifdef WRAITH
+uniform vec3 jaw_hinge = vec3(0.0, -0.34, -0.60);
+uniform float jaw_max = 0.62;          // radians
+uniform float skull = -0.30;           // the share of the skull in the turn
+instance uniform float jaw_open = 0.0;
+instance uniform float glow = 1.0;
+instance uniform vec4 glow_color : source_color = vec4(0.25, 0.9, 1.0, 1.0);
+#endif
+
+varying vec3 wp;
+varying float thin;
+varying float caus;
+varying float lit_sea;                 // 1: broad day in open water, 0: night, the deep or a cave
+
+float caustic_at(vec2 p, float t) {
+	float a = texture(caustics_tex, p / 6.2 + vec2(0.036, 0.020) * t).r;
+	float b = texture(caustics_tex, (mat2(vec2(0.6, 0.8), vec2(-0.8, 0.6)) * p) / 8.2 - vec2(0.022, 0.031) * t).r;
+	float web = min(a, b) * 2.4 + a * b * 1.9;
+	return pow(clamp(web, 0.0, 2.5), 1.42);
+}
+
+// The round of a resident fish: an oval that breathes, never quite the same.
+vec3 roam_path(float a, float r, float bob, float seed) {
+	float e = r * (1.0 + 0.24 * sin(a * 2.0 + seed * 19.0) + 0.12 * sin(TIME * 0.13 + seed * 31.0));
+	return vec3(cos(a) * e, bob * sin(a * 1.5 + seed * 23.0 + TIME * 0.21), sin(a) * e * 0.8);
+}
+
+mat3 about(vec3 axis, float angle) {
+	float c = cos(angle);
+	float s = sin(angle);
+	float k = 1.0 - c;
+	return mat3(vec3(c + axis.x * axis.x * k, axis.y * axis.x * k + axis.z * s, axis.z * axis.x * k - axis.y * s),
+		vec3(axis.x * axis.y * k - axis.z * s, c + axis.y * axis.y * k, axis.z * axis.y * k + axis.x * s),
+		vec3(axis.x * axis.z * k + axis.y * s, axis.y * axis.z * k - axis.x * s, c + axis.z * axis.z * k));
+}
+
+void vertex() {
+	float L = max(body_length, 0.01);
+	float t = clamp((VERTEX.z - z_head) / L, 0.0, 1.0);
+	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float own = o.x * 1.7 + o.z * 2.3;
+	float phase = swim_phase + TIME * time_freq + own * step(0.001, time_freq);
+	vec3 T = TANGENT;
+	float part = 1.0 - UV2.y;
+#ifdef WRAITH
+	if (part > 2.5) {
+		bool stalk = part > 3.5;
+		mat3 r = about(vec3(1.0, 0.0, 0.0), -jaw_open * jaw_max * (stalk ? skull : UV2.x));
+		VERTEX = jaw_hinge + r * (VERTEX - jaw_hinge);
+		NORMAL = r * NORMAL;
+		T = r * T;
+		if (stalk) {
+			VERTEX += UV2.x * vec3(0.20 * sin(TIME * 0.9 + own), 0.07 * sin(TIME * 1.3), 0.10 * cos(TIME * 0.7));
+		}
+	} else
+#endif
+	if (part > 0.999) {
+		// a limb: it turns about its root, the tip a little behind the rest
+		bool fore = part < 1.5;
+		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
+		vec3 pivot = (fore ? limb_fore : limb_hind) * vec3(side, 1.0, 1.0);
+		vec4 beat = fore ? beat_fore : beat_hind;
+		vec3 d = VERTEX - pivot;
+		float ph = phase - beat.w * length(d) + (fore ? 0.0 : 1.9);
+		float w = UV2.x * swim_amount;
+		mat3 r = about(vec3(0.0, 0.0, 1.0), side * beat.x * sin(ph) * w)
+			* about(vec3(0.0, 1.0, 0.0), side * beat.y * cos(ph) * w)
+			* about(vec3(side, 0.0, 0.0), beat.z * cos(ph) * w);
+		VERTEX = pivot + r * d;
+		NORMAL = r * NORMAL;
+		T = r * T;
+	} else {
+		VERTEX += NORMAL * UV2.x * flutter * sin(TIME * flutter_speed + own - part * 6.2831853);
+	}
+	if (flap > 0.0) {
+		// ray: wings beat with a wave running from the root to the tip
+		float u = clamp(abs(VERTEX.x) / wing_span, 0.0, 1.0);
+		float ph = phase - u * 1.6 - VERTEX.z * 0.8;
+		VERTEX.y += sin(ph) * flap * swim_amount * u * u;
+		float dw = sin(ph) * flap * swim_amount * 2.0 * u / wing_span;
+		NORMAL = normalize(NORMAL - vec3(sign(VERTEX.x) * dw * NORMAL.y, 0.0, 0.0));
+		VERTEX.x += sin(phase * 0.5 - VERTEX.z * 2.0) * 0.04 * t * t * L * step(u, 0.12);
+	} else {
+		float k = 6.2831853 / wave_len;
+		float a = amp * swim_amount;
+		float env = still + t * t;
+		float ph = phase - VERTEX.z * k;
+		float bend = sin(ph) * a * env;
+		// the slope of the bend along z, for the normal
+		float d = sin(ph) * a * 2.0 * t / L - cos(ph) * k * a * env;
+		if (upright > 0.5) {
+			VERTEX.y += bend;
+			NORMAL = normalize(vec3(NORMAL.x, NORMAL.y, NORMAL.z - d * NORMAL.y));
+		} else {
+			VERTEX.x += bend;
+			NORMAL = normalize(vec3(NORMAL.x, NORMAL.y, NORMAL.z - d * NORMAL.x));
+		}
+		VERTEX.x += turn * t * t * L * 0.12;
+		NORMAL = normalize(vec3(NORMAL.x, NORMAL.y, NORMAL.z - turn * 2.0 * t * 0.12 * NORMAL.x));
+	}
+	float bow = length(curl);
+	if (bow > 0.001) {
+		vec2 side = curl / bow;
+		float a = (0.5 - (VERTEX.z - z_head) / L) * bow;
+		float r = L / bow;
+		float h = dot(VERTEX.xy, side);
+		VERTEX = vec3(VERTEX.xy + side * (r - (r - h) * cos(a) - h), z_head + 0.5 * L - (r - h) * sin(a));
+		h = dot(NORMAL.xy, side);
+		NORMAL = vec3(NORMAL.xy + side * (h * cos(a) - NORMAL.z * sin(a) - h), NORMAL.z * cos(a) + h * sin(a));
+		h = dot(T.xy, side);
+		T = vec3(T.xy + side * (h * cos(a) - T.z * sin(a) - h), T.z * cos(a) + h * sin(a));
+	}
+	if (time_freq > 0.0) {
+		// no two fish of a school are the same size, nor point quite the same way
+		float id = float(INSTANCE_ID) + 1.0;
+		vec3 s = fract(sin(id * vec3(12.9898, 78.233, 37.719)) * 43758.5453);
+		VERTEX *= mix(0.78, 1.12, s.x);
+		if (roam < 0.5) {
+			mat3 r = about(vec3(0.0, 1.0, 0.0), 0.17 * sin(TIME * mix(0.5, 1.0, s.y) + s.z * 40.0) + 0.09 * sin(TIME * 2.1 + s.x * 90.0))
+				* about(vec3(1.0, 0.0, 0.0), 0.10 * sin(TIME * mix(0.4, 0.9, s.z) + s.y * 60.0));
+			VERTEX = r * VERTEX;
+			NORMAL = r * NORMAL;
+			T = r * T;
+		}
+	}
+	if (roam > 0.5) {
+		// a fish of a small group that lives round one rock: it swims a wandering
+		// oval round its instance's origin, all on the GPU, and gives way to the
+		// diver. INSTANCE_CUSTOM: radius (m), speed (m/s, signed), place on the
+		// round (0..1), how far it rises and sinks (m)
+		float r = max(INSTANCE_CUSTOM.x, 0.1);
+		float seed = INSTANCE_CUSTOM.z;
+		float a = seed * 6.2831853 + TIME * INSTANCE_CUSTOM.y / r;
+		float da = 0.03 * sign(INSTANCE_CUSTOM.y);
+		vec3 at = roam_path(a, r, INSTANCE_CUSTOM.w, seed);
+		vec3 fwd = normalize(roam_path(a + da, r, INSTANCE_CUSTOM.w, seed) - at);
+		vec3 side = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+		mat3 rot = mat3(side, cross(side, fwd), -fwd);
+		vec3 off = o + at - player_pos;
+		float near = length(off);
+		at += normalize(off * vec3(1.0, 0.35, 1.0) + vec3(0.0001)) * max(0.0, 2.0 - near) * 0.8;
+		VERTEX = rot * VERTEX + at / length(MODEL_MATRIX[0].xyz);
+		NORMAL = rot * NORMAL;
+		T = rot * T;
+	}
+	TANGENT = normalize(T - NORMAL * dot(T, NORMAL));
+	BINORMAL = cross(NORMAL, TANGENT) * (dot(BINORMAL, BINORMAL) > 0.0 ? sign(dot(cross(NORMAL, TANGENT), BINORMAL) + 0.0001) : 1.0);
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec4 skin = texture(albedo_tex, UV);
+	ALPHA = skin.a;
+	ALPHA_SCISSOR_THRESHOLD = cut;
+	vec3 look = texture(look_tex, UV).rgb;
+	vec3 nm = texture(normal_tex, UV).xyz * 2.0 - 1.0;
+	nm.xy *= normal_scale;
+	nm.z = sqrt(max(1.0 - dot(nm.xy, nm.xy), 0.02));
+	vec3 n = normalize(TANGENT * nm.x + BINORMAL * nm.y + NORMAL * nm.z);
+	NORMAL = n;
+	thin = look.r;
+
+	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float dark = cave_dark(at);
+	lit_sea = smoothstep(0.015, 0.09, cave_sea.g) * (1.0 - dark);
+	vec3 col = skin.rgb * brightness * dye;
+	// the torch of an eye used to the dark is set for the rock further on: what swims in
+	// front of it would burn white
+	col *= mix(1.0, clamp(0.16 + 0.055 * length(VERTEX), 0.20, 0.62), dark);
+#ifdef WRAITH
+	float shine = look.b;                  // here B is what glows
+	look.b = 0.0;
+#endif
+	ALBEDO = col * (1.0 - 0.62 * look.b);
+	ROUGHNESS = clamp(look.g + 0.25 * dark, 0.08, 1.0);
+	SPECULAR = wet * (1.0 - 0.6 * dark);
+	AO = 1.0 - 0.66 * dark;
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, at);
+
+	// A silver flank is a mirror: it shows the water round it, bright above and dark below
+	vec3 back = mat3(INV_VIEW_MATRIX) * reflect(-VIEW, n);
+	float sea = step(distance(CAMERA_POSITION_WORLD, player_pos), 4.0);
+	vec3 water = mix(vec3(0.30, 0.42, 0.47), cave_sea.rgb * 1.7 + vec3(0.02, 0.03, 0.035), sea);
+	water *= mix(0.35, 2.3, smoothstep(-0.55, 0.95, back.y)) * (1.0 - 0.93 * dark);
+	EMISSION = col * water * look.b;
+#ifdef WRAITH
+	EMISSION += glow_color.rgb * glow * shine;
+#endif
+
+	float dist = length(wp - CAMERA_POSITION_WORLD);
+	caus = caustic_at(wp.xz, TIME) * sea * (1.0 - dark) * exp(-max(-wp.y, 0.0) / 22.0) * (1.0 - smoothstep(-0.35, 0.1, wp.y))
+		* (1.0 - smoothstep(26.0, 52.0, dist)) * smoothstep(-0.1, 0.7, (mat3(INV_VIEW_MATRIX) * n).y);
+}
+
+void light() {
+	float ndl = dot(NORMAL, LIGHT);
+	float lit = clamp(ndl, 0.0, 1.0);
+	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
+	vec3 e = ATTENUATION * LIGHT_COLOR;
+	if (!LIGHT_IS_DIRECTIONAL) {
+		// the diver's torch an arm's length away: an animal must not burn white in it, and
+		// by day it is lost in the light of the sea
+		e /= 1.0 + mix(0.45, 1.1, lit_sea) * max(e.r, max(e.g, e.b));
+	}
+	// flesh lets a little light round the corner; a fin, right through
+	float soft = mix(lit, clamp((ndl + 0.35) / 1.35, 0.0, 1.0), 0.30);
+	float through = thin * clamp(0.15 - ndl * 0.85, 0.0, 1.0);
+	DIFFUSE_LIGHT += e / PI * (soft * boost + through);
+	vec3 h = normalize(LIGHT + VIEW);
+	float nh = clamp(dot(NORMAL, h), 0.0, 1.0);
+	float a = max(ROUGHNESS * ROUGHNESS, 0.004);
+	float d = nh * nh * (a * a - 1.0) + 1.0;
+	float f = 0.04 + 0.96 * pow(1.0 - clamp(dot(VIEW, h), 0.0, 1.0), 5.0);
+	SPECULAR_LIGHT += e * lit * SPECULAR_AMOUNT * min(a * a / (PI * d * d) * f * 0.30, 3.0);
+}

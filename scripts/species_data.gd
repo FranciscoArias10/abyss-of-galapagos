@@ -192,8 +192,8 @@ const ENTRIES := [
 		"status": "monster",
 		"badge": "MONSTRUO · NO COMESTIBLE",
 		"edible_text": "OBJETIVO DE EXTERMINIO — Letal y tóxico. Daña gravemente el traje.",
-		"depth": "30 – 230 m (Fumarolas y Fosa Wolf)",
-		"desc": "Depredador abisal de 15 m con seis ojos bioluminiscentes, colmillos dobles y señuelo carmesí. Atraído por linternas y hábitats: debe ser eliminado para asegurar las profundidades.",
+		"depth": "30 – 230 m (Fumarolas y Fosa de Fernandina)",
+		"desc": "Un pez dragón de 15 m que nadie ha descrito: dos ojos y cuatro lámparas que parecen ojos, agujas que no le caben en la boca y un señuelo que se vuelve carmesí al cazar. Le atraen las linternas y los hábitats.",
 	},
 ]
 
@@ -221,6 +221,6 @@ static func preview_mesh(kind: String) -> Mesh:
 		"edible_clam":
 			return AssetFactory.get_mesh("ore_edible_clam_0", func(): return AssetFactory.ore_mesh("edible_clam", 820))
 		"wraith", "vent_wraith":
-			return AssetFactory.get_mesh("wraith", func(): return AssetFactory.wraith_head())
+			return Fauna.mesh("wraith")
 		_:
 			return AssetFactory.sphere(0.4)

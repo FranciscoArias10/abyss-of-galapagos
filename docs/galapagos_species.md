@@ -45,16 +45,18 @@ Fuentes principales:
 | | Pez cofre / pez caja · Spotted boxfish | *Ostracion meleagris* | 20 cm | cuerpo cúbico, azul (macho) o marrón con puntos blancos | nada con aletas pequeñas, 2–30 m |
 | | Morena verde / cebra · Galápagos & zebra morays | *Gymnothorax* spp., *Gymnomuraena zebra* | 1–1.5 m | verde oliva / bandas blancas y negras | asoma la cabeza desde grietas |
 | | Morena pinta · Jewel moray | *Muraena lentiginosa* | 60 cm | marrón con lunares amarillos bordeados de negro | grietas someras |
-| | Cabrilla bacalao / mero · Sailfin grouper (bacalao) | *Mycteroperca olfax* (casi **E**) | 1.2 m | marrón‑gris o fase dorada, aleta dorsal alta | depredador de fondo rocoso, 5–60 m; pesquería tradicional |
+| ✅ | Cabrilla bacalao / mero · Sailfin grouper (bacalao) | *Mycteroperca olfax* (casi **E**, vulnerable) | 1.2 m | marrón‑gris o fase dorada, aleta dorsal alta | depredador de fondo rocoso, 5–60 m; pesquería tradicional. Ronda despacio el jardín del islote Camaño (`grouper`) |
 | | Mero gigante del Pacífico · Pacific goliath grouper | *Epinephelus quinquefasciatus* | 2.5 m | marrón moteado, enorme | cuevas y naufragios |
 | | Pargo negro · Dog snapper / Pacific dog snapper | *Lutjanus novemfasciatus* | 1 m | rojo‑oscuro, caninos visibles | cuevas y bajo cornisas |
 | | Pargo amarillo · Yellow snapper | *Lutjanus argentiventris* | 60 cm | cabeza rosada, cuerpo amarillo | grupos junto a roca |
+| ✅ | Pargo azul y dorado · Blue‑and‑gold snapper | *Lutjanus viridis* | 30 cm | amarillo limón con cinco rayas azul claro ribeteadas de negro | cardúmenes de día junto a la roca, 3–30 m (`snapper`) |
 | | Burrito / roncador de Galápagos · Galápagos grunt | *Orthopristis forbesi* (**E**) | 30 cm | gris plateado | cardúmenes junto a arrecifes |
 | | Roncador blanco · White-salema / Burrito grunt | *Anisotremus interruptus* | 45 cm | plateado con lunares oscuros en cada escama | grupos grandes de día |
 | ✅ | Pez soldado · Panamic soldierfish | *Myripristis leiognathus* | 20 cm | rojo, ojos enormes, escamas grandes y una barra oscura tras la agalla | nocturno; de día en grupos quietos en las salas de las cuevas (`soldierfish`) |
 | | Pez halcón de manchas · Coral hawkfish | *Cirrhitichthys oxycephalus* | 10 cm | blanco con manchas rojas | posado sobre coral y roca |
 | | Blenio de Galápagos · Panamic fanged blenny | *Ophioblennius steindachneri* | 15 cm | marrón oscuro, mancha roja | en la zona de olas |
-| | Pez sapo / pez murciélago de labios rojos · Red-lipped batfish | *Ogcocephalus darwini* (**E**) | 25 cm | cuerpo aplanado, "labios" rojo intenso, "camina" con aletas | fondo arenoso 3–76 m (icónico) |
+| ✅ | Pez sapo / pez murciélago de labios rojos · Red-lipped batfish | *Ogcocephalus darwini* (**E**) | 25 cm | cuerpo aplanado, "labios" rojo intenso, "camina" con aletas | fondo arenoso 3–76 m (icónico). En los claros de limo del islote Camaño: posado sobre sus aletas, da unos pasos y sale nadando si el buzo se acerca (`batfish`, `garden_life.gd`) |
+| ✅ | Caballito de mar del Pacífico · Pacific seahorse | *Hippocampus ingens* (vulnerable) | 19–30 cm | amarillo, naranja, pardo o granate, con anillos óseos y corona | agarrado con la cola a ramas de mangle hundidas y algas, 1–20 m; se mece con el oleaje (`seahorse`, `garden_life.gd`) |
 | | Pez escorpión · Stone scorpionfish | *Scorpaena plumieri mystes* | 40 cm | camuflaje de roca, aletas con bandas | inmóvil sobre roca, venenoso |
 | | Pez lagarto · Lizardfish | *Synodus lacertinus* | 30 cm | marrón moteado | enterrado en arena, emboscada |
 | | Pez cirujano navaja / pez unicornio | *Naso brevirostris* (vagante) | 50 cm | gris con "cuerno" frontal | ocasional |
@@ -79,7 +81,7 @@ Fuentes principales:
 | | Tiburón sedoso · Silky shark | *Carcharhinus falciformis* | 2.5 m | mar abierto |
 | | Tiburón tigre · Tiger shark | *Galeocerdo cuvier* | 4 m | ocasional |
 | | Tiburón cornudo de Galápagos · Galápagos bullhead shark | *Heterodontus quoyi* | 60 cm | pequeño, de fondo, con manchas |
-| ✅ | Raya águila moteada · Spotted eagle ray | *Aetobatus narinari* (*A. laticeps* en el Pacífico) | 2.5 m de envergadura | dorso negro con puntos blancos; nada en grupos |
+| ✅ | Raya águila moteada · Pacific white‑spotted eagle ray | *Aetobatus laticeps* (separada de *A. narinari*, que es del Atlántico) | 2.5 m de envergadura | dorso negro con puntos blancos; nada en grupos |
 | | Mantarraya gigante · Giant oceanic manta | *Mobula birostris* | 6 m | estaciones de limpieza; Cabo Douglas |
 | | Mobula / diablo · Munk's & Chilean devil rays | *Mobula munkiana*, *M. tarapacana* | 1–3 m | grupos, saltan fuera del agua |
 | | Raya dorada · Golden cownose ray | *Rhinoptera steindachneri* | 1 m | dorada, grupos de decenas en bahías |
@@ -148,7 +150,7 @@ Fuentes principales:
 
 | Estado | Especie | Científico | Notas |
 |---|---|---|---|
-| | Lobo marino de Galápagos **E** | *Zalophus wollebaeki* | 1.5–2.5 m; colonias en playas; **juguetón con buzos bajo el agua**; los machos defienden territorio |
+| ✅ | Lobo marino de Galápagos **E** | *Zalophus wollebaeki* | 1.5–2.5 m; colonias en playas; **juguetón con buzos bajo el agua**; los machos defienden territorio. En el islote Camaño viene a ver al buzo, da vueltas a su alrededor y sube a respirar (`sea_lion`) |
 | | Lobo peletero de Galápagos **E** | *Arctocephalus galapagoensis* | más pequeño, ojos grandes; grietas sombreadas de lava |
 | | Delfín nariz de botella | *Tursiops truncatus* | común cerca de la costa |
 | | Delfín tornillo / girador | *Stenella longirostris* | grandes grupos, saltos girando |
@@ -195,7 +197,7 @@ Fuentes principales:
 |---|---|---|
 | ✅ | Palmas marinas y algas pardas | En Galápagos no hay bosques de kelp gigante como en California, sino algas pardas de las aguas frías del oeste: palmas marinas *Eisenia galapagensis* **E** (estipe corto que se abre en dos brazos con láminas corrugadas colgantes, en rodales sobre roca y arena entre 6 y 36 m; `eisenia`) y matas doradas de *Sargassum* spp. (ejes finos con hojitas dentadas y vejigas de flotación, en cimas y praderas iluminadas; `sargassum`), y los abanicos en rizo de *Padina* con sus bandas claras de cal (`padina`). No hay praderas de hierba marina. Altura limitada bajo la superficie del mar. |
 | ✅ | Algas verdes, césped de roca, musgo marino y coralinas | *Caulerpa* (estolones rastreros con frondes de pluma o de racimos de uva, `caulerpa`), los dedos verdes ramificados de *Codium* (como *C. isabelae*, descrito de Isabela; `codium`) y césped mixto de roca (mechones de algas rojas, oliva y verdes con abanicos de *Dictyota*, `rock_algae_turf`) montados sobre las rocas volcánicas y moviéndose con la corriente (`algae_cutout.gdshader`); lechuga de mar *Ulva* como recurso comestible (`ulva`); biopelícula de musgo marino (`moss_*.png`) y costras rosadas de algas coralinas (*Lithothamnion*, *Lithophyllum*): pintadas en el basalto y, en relieve, costras calcáreas rosas o lilas con nódulos y el borde de crecimiento pálido (`coralline_crust`), sobre todo en cimas y paredes donde ramonean los erizos lápiz. |
-| | Manglares | Rojo, negro, blanco y botoncillo (*Rhizophora*, *Avicennia*, *Laguncularia*, *Conocarpus*): bahías someras con crías de tiburón y rayas |
+| ✅ | Manglares | Rojo, negro, blanco y botoncillo (*Rhizophora*, *Avicennia*, *Laguncularia*, *Conocarpus*): bahías someras con crías de tiburón y rayas. En el juego, solo los troncos y ramas de mangle hundidos entre las algas del islote Camaño, donde se agarran los caballitos (`camano.gd`) |
 | ✅ | Arena | Playas de arena blanca coralina (fragmentos de coral y conchas), arena verde de olivino (Punta Cormorant), arena negra basáltica y roja (Rábida) |
 | ✅ | Roca | Basalto (lava pahoehoe en cuerdas y aa rugosa), tobas volcánicas, columnas de basalto, vesículas (burbujas) en la roca |
 
@@ -203,8 +205,8 @@ Fuentes principales:
 
 ### Próximos pasos sugeridos (por impacto en el juego)
 
-1. **Lobo marino** (juega alrededor del buzo) y **iguana marina** buceando junto a la costa: las dos imágenes más icónicas bajo el agua.
-2. **Pez murciélago de labios rojos** en fondos de arena, junto a los jardines de anguilas.
+1. **Iguana marina** buceando junto a la costa a por algas: la imagen icónica que falta.
+2. **Lobo marino** y **pez murciélago** fuera de Camaño: en las bahías de arena y junto a los jardines de anguilas.
 3. **Manta** y **pez luna** en zonas concretas (puntos de interés); **langostas espinosas** en las cuevas.
 4. **Pingüino** y **piquero de patas azules** zambulléndose desde la superficie.
 5. Orilla: **zayapas** rojas sobre la lava, iguanas tomando sol, lobos marinos en la playa.
