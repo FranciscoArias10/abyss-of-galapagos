@@ -1,0 +1,40 @@
+"""The animals of the game: models and painted skins of real Galápagos species.
+
+    blender --background --factory-startup --python tools/blender/make_fauna.py [-- salema whitetip ...]
+
+With names after --, only those. Writes assets/fauna/<id>.glb and its three textures
+(fauna_common.py says what each holds); then import, run tools/texture_imports.py and
+import again. To look at an animal without starting the game:
+    godot --path . -s tools/fauna_viewer.gd -- <id> [--out=picture.png]
+"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bpy  # noqa: E402
+
+import fauna_big  # noqa: E402
+import fauna_fish  # noqa: E402
+import fauna_garden  # noqa: E402
+
+SPECIES = {}
+SPECIES.update(fauna_fish.SPECIES)
+SPECIES.update(fauna_big.SPECIES)
+SPECIES.update(fauna_garden.SPECIES)
+
+
+def main():
+    want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    for name in want:
+        if name not in SPECIES:
+            raise SystemExit("unknown animal %s: %s" % (name, ", ".join(sorted(SPECIES))))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    for name in want or SPECIES:
+        t0 = time.time()
+        SPECIES[name]()
+        print("  %s done in %.1f s" % (name, time.time() - t0))
+
+
+if __name__ == "__main__":
+    main()

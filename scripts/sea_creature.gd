@@ -23,7 +23,6 @@ var _phase := 0.0
 var _retarget := 0.0
 var _bank := 0.0
 var _turn := 0.0
-var _flippers: Array = []   # [node, side, front]
 var _cfg: Array
 var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks and the seabed (layer 1)
 var _idle_t := 0.0   # time since an unseen creature last moved
@@ -46,25 +45,13 @@ func _ready() -> void:
 	add_child(_body)
 	match kind:
 		"shark":
-			_body.mesh = AssetFactory.get_mesh("sl_hammerhead", CreatureMeshes.hammerhead)
+			_body.mesh = Fauna.mesh("hammerhead")
 			scale = Vector3.ONE * _rng.randf_range(0.85, 1.15)
 		"ray":
-			_body.mesh = AssetFactory.get_mesh("sl_eagle_ray", CreatureMeshes.eagle_ray)
+			_body.mesh = Fauna.mesh("eagle_ray")
 			scale = Vector3.ONE * _rng.randf_range(0.8, 1.2)
 		"turtle":
-			_body.mesh = AssetFactory.get_mesh("sl_turtle", CreatureMeshes.turtle_body)
-			var front := AssetFactory.get_mesh("sl_turtle_front", func(): return CreatureMeshes.turtle_flipper(0.55))
-			var rear := AssetFactory.get_mesh("sl_turtle_rear", func(): return CreatureMeshes.turtle_flipper(0.22))
-			for sx in [-1.0, 1.0]:
-				for is_front in [true, false]:
-					var pivot := Node3D.new()
-					pivot.position = Vector3(sx * (0.3 if is_front else 0.22), -0.03, -0.22 if is_front else 0.36)
-					var fm := MeshInstance3D.new()
-					fm.mesh = front if is_front else rear
-					fm.scale = Vector3(sx, 1, 1)   # mirror the left flipper
-					pivot.add_child(fm)
-					add_child(pivot)
-					_flippers.append([pivot, sx, is_front])
+			_body.mesh = Fauna.mesh("turtle")
 			scale = Vector3.ONE * _rng.randf_range(0.9, 1.25)
 	_body.visibility_range_end = 140.0
 	_pick_target()
@@ -215,11 +202,3 @@ func _process(delta: float) -> void:
 	_body.set_instance_shader_parameter("swim_phase", _phase)
 	_body.set_instance_shader_parameter("swim_amount", clampf(0.6 + spd / speed * 0.4, 0.5, 1.2))
 	_body.set_instance_shader_parameter("turn", _turn if kind == "shark" else 0.0)
-	for f in _flippers:
-		var n: Node3D = f[0]
-		var sx: float = f[1]
-		if f[2]:
-			# front flippers: big, slow underwater "flight" strokes
-			n.rotation = Vector3(0.0, sx * (0.25 + cos(_phase) * 0.35), sx * (-sin(_phase) * 0.7 - 0.1))
-		else:
-			n.rotation = Vector3(0.0, sx * (-0.6 + sin(_phase * 0.5) * 0.15), sx * sin(_phase + 1.0) * 0.2)

@@ -103,7 +103,7 @@ void fragment() {
 	vec3 rao = use_textures > 0.5 ? texture(rough_ao_tex, uv).rgb : vec3(roughness, 1.0, 0.0);
 
 	float dark = cave_dark(wp);
-	vec3 c = cave_tame(tint * tex_alb * COLOR.rgb * brightness, VERTEX, dark);
+	vec3 c = cave_tame(tint * tex_alb * clamp(COLOR.rgb, 0.0, 1.0) * brightness, VERTEX, dark);
 	ALBEDO = c;
 	ROUGHNESS = use_textures > 0.5 ? clamp(rao.r * (0.55 + roughness * 0.6), 0.18, 0.98) : roughness;
 	AO = mix(1.0, mix(0.45, 1.0, rao.g), use_textures) * (1.0 - 0.66 * dark);
@@ -119,7 +119,7 @@ void fragment() {
 		NORMAL_MAP_DEPTH = normal_scale;
 	}
 
-	float em_mask = mix(1.0, COLOR.a, emission_from_alpha) * mix(1.0, rao.b, emission_from_tex);
+	float em_mask = mix(1.0, clamp(COLOR.a, 0.0, 1.0), emission_from_alpha) * mix(1.0, rao.b, emission_from_tex);
 	EMISSION = emission_color.rgb * emission_strength * em_mask * (1.0 - 0.8 * dark);
 
 	float dist = length(wp - CAMERA_POSITION_WORLD);

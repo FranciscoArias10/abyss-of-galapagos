@@ -1,0 +1,143 @@
+extends SceneTree
+## A picture of an animal of assets/fauna from several sides, without starting the game and
+## without importing it: the first two rows in plain light, the third as in the sea.
+##   godot --path . -s tools/fauna_viewer.gd -- surgeonfish [--out=picture.png] [--view=side,head]
+## --view=NAMES: only those, larger (side, front, top, below, tail, head, sea, seahead).
+
+const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 snout, 1 tail), in the sea
+	"side": [90.0, 0.0, 1.12, 0.5, false], "front": [28.0, 6.0, 0.95, 0.42, false], "top": [90.0, 88.0, 1.12, 0.5, false],
+	"below": [70.0, -40.0, 1.05, 0.45, false], "tail": [142.0, 12.0, 0.95, 0.5, false], "head": [72.0, 4.0, 0.42, 0.16, false],
+	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
+
+var out := "user://fauna.png"
+var views: PackedStringArray = ["side", "head", "front", "tail", "top", "below", "sea", "seahead", "seafar"]
+
+
+func _init() -> void:
+	var names: PackedStringArray = []
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			out = a.substr(6)
+		elif a.begins_with("--view="):
+			views = a.substr(7).split(",")
+		else:
+			names.append(a)
+	_run.call_deferred(names)
+
+
+func _run(names: PackedStringArray) -> void:
+	for n in names:
+		await _picture(n, out if names.size() == 1 else out.replace(".png", "_%s.png" % n))
+	quit()
+
+
+static func texture(path: String) -> ImageTexture:
+	var img := Image.load_from_file(path)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+static func mesh_of(path: String) -> Mesh:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(path, state) != OK:
+		return null
+	var found: Array[Node] = [doc.generate_scene(state)]
+	while not found.is_empty():
+		var n: Node = found.pop_back()
+		var m: Variant = n.get("mesh")
+		if m is ImporterMesh:
+			return m.get_mesh()
+		if m is Mesh:
+			return m
+		found.append_array(n.get_children())
+	return null
+
+
+func _picture(id: String, path: String) -> void:
+	var dir := ProjectSettings.globalize_path("res://assets/fauna/" + id)
+	var mesh := mesh_of(dir + ".glb")
+	if mesh == null:
+		print("no mesh for ", id)
+		return
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/fauna.gdshader")
+	m.set_shader_parameter("albedo_tex", texture(dir + "_albedo.png"))
+	m.set_shader_parameter("normal_tex", texture(dir + "_normal.png"))
+	m.set_shader_parameter("look_tex", texture(dir + "_look.png"))
+	var box := mesh.get_aabb()
+	var tall := box.size.y > box.size.z                     # a seahorse: its head is at the top
+	var size := maxf(maxf(box.size.z, box.size.x), box.size.y * 1.35)
+	m.set_shader_parameter("z_head", box.position.z)
+	m.set_shader_parameter("body_length", box.size.z)
+	m.set_shader_parameter("amp", 0.0)
+	m.set_shader_parameter("flutter", 0.0)
+	print("%s: %d triangles, %.2f x %.2f x %.2f m" % [id, mesh.get_faces().size() / 3, box.size.x, box.size.y, box.size.z])
+
+	var cols := 3 if views.size() > 4 else (2 if views.size() > 1 else 1)
+	var rows := ceili(views.size() / float(cols))
+	var cell := Vector2i(1920 / cols, 1440 / rows) if cols > 1 else Vector2i(1600, 1000)
+	var sheet := Image.create(cell.x * cols, cell.y * rows, false, Image.FORMAT_RGB8)
+	var vp := SubViewport.new()
+	vp.size = cell
+	vp.own_world_3d = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp)
+	var env := Environment.new()
+	var we := WorldEnvironment.new()
+	we.environment = env
+	vp.add_child(we)
+	var sun := DirectionalLight3D.new()
+	vp.add_child(sun)
+	var fill := DirectionalLight3D.new()
+	vp.add_child(fill)
+	var fish := MeshInstance3D.new()
+	fish.mesh = mesh
+	fish.material_override = m
+	vp.add_child(fish)
+	var cam := Camera3D.new()
+	cam.near = 0.01
+	cam.fov = 28.0
+	vp.add_child(cam)
+	env.background_mode = Environment.BG_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	for i in views.size():
+		var v: Array = VIEWS[views[i]]
+		var sea: bool = v[4]
+		var water := Color(0.06, 0.38, 0.46)
+		env.background_color = water if sea else Color(0.42, 0.45, 0.48)
+		env.ambient_light_color = water.lightened(0.35) if sea else Color(0.8, 0.86, 0.92)
+		env.ambient_light_energy = 0.55 if sea else 0.35
+		env.tonemap_exposure = 1.15 if sea else 1.0
+		env.adjustment_enabled = sea
+		env.adjustment_contrast = 1.10
+		env.adjustment_saturation = 1.18
+		sun.light_energy = 1.05 if sea else 0.95
+		sun.rotation_degrees = Vector3(-62, 40, 0) if sea else Vector3(-48, 60, 0)
+		sun.light_color = Color(0.75, 0.95, 1.0) if sea else Color(1, 0.98, 0.95)
+		fill.visible = not sea
+		fill.light_energy = 0.22
+		fill.rotation_degrees = Vector3(20, 120, 0)
+		var target := Vector3(0, box.get_center().y, box.position.z + box.size.z * float(v[3]))
+		if views[i] in ["side", "top", "below", "sea", "seafar"]:
+			target = box.get_center()
+		elif tall:
+			target = Vector3(box.get_center().x, box.end.y - box.size.y * float(v[3]), box.get_center().z)
+		var aspect := cell.x / float(cell.y)
+		var d := size * float(v[2]) * 0.5 / tan(deg_to_rad(14.0)) / aspect
+		var b := Basis.from_euler(Vector3(deg_to_rad(-float(v[1])), deg_to_rad(180.0 - float(v[0])), 0))
+		cam.transform = Transform3D(b, target + b.z * d)
+		RenderingServer.global_shader_parameter_set("player_pos", cam.position if sea else Vector3(0, 500, 0))
+		var glow := water.srgb_to_linear() * 1.05
+		RenderingServer.global_shader_parameter_set("cave_sea", Vector4(glow.r, glow.g, glow.b, 0.03))
+		for k in 3:
+			await process_frame
+		await RenderingServer.frame_post_draw
+		var img := vp.get_texture().get_image()
+		img.convert(Image.FORMAT_RGB8)
+		sheet.blit_rect(img, Rect2i(Vector2i.ZERO, cell), Vector2i((i % cols) * cell.x, (i / cols) * cell.y))
+	vp.queue_free()
+	sheet.save_png(path)
+	print("saved ", path)

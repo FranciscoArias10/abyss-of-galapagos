@@ -35,17 +35,20 @@ void vertex() {
 
 void fragment() {
 	vec3 n = normalize(NORMAL);
+	// (at the edge of a triangle smoothed by MSAA what the vertices carry runs out of range:
+	// a black speck here, a white one there)
+	vec4 paint = clamp(COLOR, 0.0, 1.0);
 	float facing = clamp(dot(n, VIEW), 0.0, 1.0);
 	// growth lines across the prism faces
 	float line = hash1(floor(UV.y * 260.0) + floor(UV.x) * 31.0) - 0.5;
-	vec3 col = COLOR.rgb;
+	vec3 col = paint.rgb;
 	col *= 1.0 + line * 0.10 * step(0.0001, abs(UV.y));
 	// looking into a clear face the light has gone through water-coloured depths
 	vec3 deep = col * vec3(0.30, 0.52, 0.60);
 	col = mix(col, deep, clarity * facing * (0.55 + 0.45 * hash1(floor(UV.x) + 3.0)));
 	ALBEDO = col * brightness;
-	float shiny = max(COLOR.a, 1.0 - matte);
-	METALLIC = COLOR.a * 0.55;
+	float shiny = max(paint.a, 1.0 - matte);
+	METALLIC = paint.a * 0.55;
 	ROUGHNESS = mix(0.92, roughness, shiny);
 	SPECULAR = 0.5 * shiny;
 
@@ -62,7 +65,7 @@ void fragment() {
 	// (in the dark there is only the torch to flash back, and it must not burn them white)
 	dark = cave_dark(wp);
 	EMISSION = glint.rgb * glint_strength * shiny * (flash * 0.9 + edge * 0.10) * (1.0 - 0.85 * dark)
-			+ COLOR.rgb * glint_strength * mix(0.02, 0.14, far) * (1.0 - 0.6 * dark);
+			+ paint.rgb * glint_strength * mix(0.02, 0.14, far) * (1.0 - 0.6 * dark);
 	ALBEDO = cave_tame(ALBEDO, VERTEX, dark);
 	AO = 1.0 - 0.9 * dark;
 	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, wp);

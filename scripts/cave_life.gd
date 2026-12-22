@@ -278,7 +278,7 @@ static func _shoals(job: Dictionary, d: Dictionary) -> bool:
 		used.append(c)
 		var shoal := [[], []]
 		WorldDecor._ring_of_fish(shoal, rng, c, r, rng.randi_range(5, 12), 0.22)
-		WorldDecor._emit_residents({"chunk": job["root"]}, "sl_soldier", "soldierfish", shoal)
+		WorldDecor._emit_residents({"chunk": job["root"]}, "soldierfish", shoal)
 		left -= 1
 	return true
 
@@ -337,7 +337,7 @@ static func _sharks(job: Dictionary, d: Dictionary) -> bool:
 		var c := xf * Vector3(hub.x, hub.y, hub.z)
 		var shark := CaveShark.new()
 		shark.top_level = true
-		shark.setup(AssetFactory.get_mesh("sl_whitetip", CreatureMeshes.whitetip), xf * bed, way, rng.randi(), rng.randf() < 0.25, Vector4(c.x, c.y, c.z, hub.w))
+		shark.setup(Fauna.mesh("whitetip"), xf * bed, way, rng.randi(), rng.randf() < 0.25, Vector4(c.x, c.y, c.z, hub.w))
 		if shark.scrape(job["space"]) != Vector3.INF:
 			shark.free()
 			continue

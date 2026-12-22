@@ -873,6 +873,9 @@ func _apply_test_args() -> void:
 			var n := find_child(nm, true, false)
 			if n:
 				n.set_deferred("visible", false)
+	if args.has("quality"):   # test: --quality=0..3 for this run only
+		Settings.quality = int(args["quality"])
+		Settings.apply()
 	if args.has("time"):
 		time_of_day = float(args["time"])
 	if args.has("give"):
@@ -921,10 +924,7 @@ func _apply_test_args() -> void:
 			player.global_position = fp + Vector3(0, 0.3, 3.5)
 			player.set_look(0.0, deg_to_rad(-4.0))
 	if args.has("school"):
-		var meshes := {"salema": CreatureMeshes.salema, "creole": CreatureMeshes.creolefish,
-			"angel": CreatureMeshes.king_angelfish, "surgeon": CreatureMeshes.yellowtail_surgeonfish,
-			"idol": CreatureMeshes.moorish_idol, "parrot": CreatureMeshes.bluechin_parrotfish}
-		var fm: Mesh = AssetFactory.get_mesh("sl_" + args["school"], meshes[args["school"]])
+		var fm := Fauna.mesh(args["school"])
 		var sc := FishSchool.new()
 		var fwd := -player.camera.global_transform.basis.z
 		var sd := float(args.get("schooldist", "11"))
@@ -941,16 +941,22 @@ func _apply_test_args() -> void:
 		dc.anim.seek(float(args.get("animt", "0")), true)
 		if args.has("animpause"):
 			dc.anim.pause()
-	if args.has("specimens"):   # test: the reef species side by side, side-on
-		var builders := [CreatureMeshes.king_angelfish, CreatureMeshes.yellowtail_surgeonfish,
-			CreatureMeshes.moorish_idol, CreatureMeshes.bluechin_parrotfish]
+	if args.has("specimens"):   # test: animals side by side, their left flank to the diver
+		var ids := (args["specimens"] as String).split(",", false)
+		if ids.is_empty():
+			ids = ["angelfish", "surgeonfish", "moorish_idol", "parrotfish"]
 		var cb := player.camera.global_transform.basis
-		for i in builders.size():
+		var cols := ceili(sqrt(ids.size() * 1.2))
+		var rows := ceili(float(ids.size()) / cols)
+		var far := float(args.get("dist", "2.2"))
+		for i in ids.size():
 			var mi := MeshInstance3D.new()
-			mi.mesh = builders[i].call()
+			mi.mesh = Fauna.mesh(ids[i])
 			add_child(mi)
-			mi.global_position = player.camera.global_position - cb.z * 2.2 + cb.x * (float(i % 2) - 0.5) * 0.55 + cb.y * (0.17 - 0.34 * float(i / 2))
-			mi.global_basis = Basis(cb.y, PI * 0.5) * cb   # head to the left
+			var wide := far * 1.5 / cols
+			mi.global_position = (player.camera.global_position - cb.z * far + cb.x * ((i % cols) - (cols - 1) * 0.5) * wide
+					- cb.y * ((i / cols) - (rows - 1) * 0.5) * wide * 0.62)
+			mi.global_basis = Basis(cb.y, PI * 0.5 + deg_to_rad(float(args.get("yaw", "0")))) * cb   # head to the left
 	if args.has("sealife"):
 		var best: SeaCreature = null
 		for n in find_children("*", "Node3D", true, false):
@@ -1173,8 +1179,8 @@ func _fauna_check() -> void:
 			_fauna_at = Vector3(c.x, Terrain.height_at(c.x, c.y), c.y)
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 4242
-			var surgeon := AssetFactory.get_mesh("sl_surgeon", CreatureMeshes.yellowtail_surgeonfish)
-			var salema := AssetFactory.get_mesh("sl_salema", CreatureMeshes.salema)
+			var surgeon := Fauna.mesh("surgeonfish")
+			var salema := Fauna.mesh("salema")
 			for i in 4:
 				WorldDecor._creature(self, rng, "turtle", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 26.0)
 				WorldDecor._creature(self, rng, "ray", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 30.0)

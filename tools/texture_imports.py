@@ -3,7 +3,8 @@
     python tools/texture_imports.py [--dry]
 
 Every material texture of the Blender-baked rocks (assets/reef/rocks), reef
-flora (assets/textures/reef) and the close-up maps of the seafloor is imported VRAM-compressed with mipmaps (a
+flora (assets/textures/reef), the animals (assets/fauna) and the close-up maps
+of the seafloor is imported VRAM-compressed with mipmaps (a
 quarter of the memory of lossless, and no shimmer in the distance); normal maps
 use the normal-map mode (RGTC: two channels, Z rebuilt by NORMAL_MAP, so only
 shaders that write NORMAL_MAP may use them). The alpha-cut algae keep their
@@ -38,6 +39,10 @@ SETS = [
     ("assets/textures/seafloor/grain.png", 2, DATA),
     ("assets/textures/seafloor/grit_normal.png", 1),
     ("assets/textures/seafloor/lava_normal.png", 1),
+    # the animals' skins (make_fauna.py): their edges are painted past what is cut away
+    ("assets/fauna/*_albedo.png", 2, DATA),
+    ("assets/fauna/*_look.png", 2),
+    ("assets/fauna/*_normal.png", 1),
 ]
 
 PARAMS = """compress/mode=2

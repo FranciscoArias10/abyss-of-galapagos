@@ -80,16 +80,16 @@ static func mesh_from_scene(scene: PackedScene, id := "") -> ArrayMesh:
 
 
 ## Swaps imported glTF materials (matched by name) for the game's realistic
-## materials: creature swim shader, weathered habitat hull, state-driven
-## lights and glass.
+## materials: the Vent Wraith's hide, weathered habitat hull, state-driven
+## lights and glass. (The animals bring their own painted skins: Fauna.)
 static func resolve_material(m: Material, id: String) -> Material:
 	var n := m.resource_name
 	var key := id.get_slice("_", 0) + "/" + n
 	if _shared.has("res:" + key):
 		return _shared["res:" + key]
 	var out: Material = m
-	if id.begins_with("wraith") or id.begins_with("fish"):
-		out = creature_material(m as StandardMaterial3D, id.begins_with("fish"))
+	if id.begins_with("wraith"):
+		out = creature_material(m as StandardMaterial3D)
 	else:
 		match n:
 			"hull": out = hull_material()
@@ -118,7 +118,7 @@ static var _creature_shader: Shader
 static var _scale_tex: Texture2D
 
 
-static func creature_material(src: StandardMaterial3D, fish: bool) -> ShaderMaterial:
+static func creature_material(src: StandardMaterial3D) -> ShaderMaterial:
 	if _creature_shader == null:
 		_creature_shader = load("res://shaders/creature.gdshader")
 		var nt := NoiseTexture2D.new()
@@ -137,7 +137,7 @@ static func creature_material(src: StandardMaterial3D, fish: bool) -> ShaderMate
 	m.shader = _creature_shader
 	var name := src.resource_name if src else ""
 	var glow := name in ["eye", "photophore", "lure"]
-	var skin := name in ["wraith_skin", "fish_body"]
+	var skin := name == "wraith_skin"
 	if src:
 		m.set_shader_parameter("albedo", src.albedo_color)
 		m.set_shader_parameter("metallic", src.metallic)
@@ -149,51 +149,41 @@ static func creature_material(src: StandardMaterial3D, fish: bool) -> ShaderMate
 	m.set_shader_parameter("countershade", 0.65 if skin else 0.0)
 	m.set_shader_parameter("scale_strength", 0.45 if skin else 0.12)
 	m.set_shader_parameter("scale_tex", _scale_tex)
-	if fish:
-		m.set_shader_parameter("z_head", -0.3)
-		m.set_shader_parameter("body_length", 0.62)
-		m.set_shader_parameter("wave_len", 0.75)
-		m.set_shader_parameter("amp", 0.06)
-		m.set_shader_parameter("time_freq", 11.0)
-		m.set_shader_parameter("scale_density", 40.0)
-		m.set_shader_parameter("belly_color", Color(0.85, 0.88, 0.9))
-		m.set_shader_parameter("rim", 0.5)
-	else:
-		# Vent Wraith: blue-black leathery hide with bronze-olive blotches,
-		# pale scarred belly, fine pores; the jaw hinges open to bite
-		m.set_shader_parameter("belly_color", Color(0.3, 0.25, 0.24))
-		m.set_shader_parameter("belly_line", -0.15)
-		m.set_shader_parameter("belly_soft", 0.45)
-		m.set_shader_parameter("jaw_hinge", Vector3(0.0, -0.6, 0.2))
-		match name:
-			"wraith_skin":
-				m.set_shader_parameter("albedo", Color(0.075, 0.095, 0.115))
-				m.set_shader_parameter("metallic", 0.05)
-				m.set_shader_parameter("roughness", 0.55)
-				m.set_shader_parameter("mottle_color", Color(0.24, 0.22, 0.13, 0.75))
-				m.set_shader_parameter("mottle_scale", 0.7)
-				m.set_shader_parameter("stripe_color", Color(0.12, 0.2, 0.22, 0.35))
-				m.set_shader_parameter("stripe_freq", 1.6)
-				m.set_shader_parameter("stripe_axis", 1.0)
-				m.set_shader_parameter("stripe_sharp", 0.18)
-				m.set_shader_parameter("scale_strength", 0.08)
-				m.set_shader_parameter("pore_strength", 0.12)
-				m.set_shader_parameter("mouth_mask", -1.0)
-			"wraith_belly":
-				m.set_shader_parameter("jaw_part", 1.0)
-				m.set_shader_parameter("mouth_mask", 1.0)
-				m.set_shader_parameter("albedo", Color(0.07, 0.07, 0.08))
-				m.set_shader_parameter("countershade", 0.8)
-				m.set_shader_parameter("belly_line", -0.6)
-				m.set_shader_parameter("belly_soft", 0.25)
-				m.set_shader_parameter("mottle_color", Color(0.17, 0.16, 0.09, 0.4))
-				m.set_shader_parameter("pore_strength", 0.1)
-				m.set_shader_parameter("roughness", 0.6)
-			"bone_jaw":
-				m.set_shader_parameter("jaw_part", 1.0)
-			"fin":
-				m.set_shader_parameter("mottle_color", Color(0.02, 0.04, 0.05, 0.6))
-				m.set_shader_parameter("mottle_scale", 2.5)
+	# Vent Wraith: blue-black leathery hide with bronze-olive blotches,
+	# pale scarred belly, fine pores; the jaw hinges open to bite
+	m.set_shader_parameter("belly_color", Color(0.3, 0.25, 0.24))
+	m.set_shader_parameter("belly_line", -0.15)
+	m.set_shader_parameter("belly_soft", 0.45)
+	m.set_shader_parameter("jaw_hinge", Vector3(0.0, -0.6, 0.2))
+	match name:
+		"wraith_skin":
+			m.set_shader_parameter("albedo", Color(0.075, 0.095, 0.115))
+			m.set_shader_parameter("metallic", 0.05)
+			m.set_shader_parameter("roughness", 0.55)
+			m.set_shader_parameter("mottle_color", Color(0.24, 0.22, 0.13, 0.75))
+			m.set_shader_parameter("mottle_scale", 0.7)
+			m.set_shader_parameter("stripe_color", Color(0.12, 0.2, 0.22, 0.35))
+			m.set_shader_parameter("stripe_freq", 1.6)
+			m.set_shader_parameter("stripe_axis", 1.0)
+			m.set_shader_parameter("stripe_sharp", 0.18)
+			m.set_shader_parameter("scale_strength", 0.08)
+			m.set_shader_parameter("pore_strength", 0.12)
+			m.set_shader_parameter("mouth_mask", -1.0)
+		"wraith_belly":
+			m.set_shader_parameter("jaw_part", 1.0)
+			m.set_shader_parameter("mouth_mask", 1.0)
+			m.set_shader_parameter("albedo", Color(0.07, 0.07, 0.08))
+			m.set_shader_parameter("countershade", 0.8)
+			m.set_shader_parameter("belly_line", -0.6)
+			m.set_shader_parameter("belly_soft", 0.25)
+			m.set_shader_parameter("mottle_color", Color(0.17, 0.16, 0.09, 0.4))
+			m.set_shader_parameter("pore_strength", 0.1)
+			m.set_shader_parameter("roughness", 0.6)
+		"bone_jaw":
+			m.set_shader_parameter("jaw_part", 1.0)
+		"fin":
+			m.set_shader_parameter("mottle_color", Color(0.02, 0.04, 0.05, 0.6))
+			m.set_shader_parameter("mottle_scale", 2.5)
 	return m
 
 
@@ -278,7 +268,6 @@ static func shared(id: String) -> Material:
 		"wraith_skin": m = mat(Color(0.04, 0.05, 0.07), 0.3, 0.25)
 		"wraith_belly": m = mat(Color(0.12, 0.1, 0.12), 0.4, 0.1)
 		"bone": m = mat(Color(0.85, 0.82, 0.7), 0.5, 0.0, Color(0.6, 0.9, 0.8), 0.25)
-		"fish": m = mat(Color(0.55, 0.65, 0.75), 0.3, 0.6)
 		"metal": m = mat(Color(0.6, 0.63, 0.66), 0.4, 0.7)
 		"dark_metal": m = mat(Color(0.18, 0.2, 0.22), 0.5, 0.7)
 		"orange": m = mat(Color(0.95, 0.45, 0.05), 0.5, 0.2)
@@ -1262,14 +1251,6 @@ static func wraith_tail() -> ArrayMesh:
 	var skin := shared("wraith_skin")
 	parts.append([sphere(1.0, 10, 6), xf(Vector3.ZERO, Vector3.ZERO, Vector3(0.5, 0.5, 1.0)), skin])
 	parts.append([prism(Vector3(0.06, 2.4, 1.6)), xf(Vector3(0, 0, 1.0), Vector3(PI * 0.5, 0, 0)), shared("wraith_belly")])
-	return merge(parts)
-
-
-static func fish_mesh() -> ArrayMesh:
-	var parts := []
-	var m := shared("fish")
-	parts.append([sphere(1.0, 8, 5), xf(Vector3.ZERO, Vector3.ZERO, Vector3(0.1, 0.18, 0.45)), m])
-	parts.append([prism(Vector3(0.02, 0.35, 0.25)), xf(Vector3(0, 0, 0.5), Vector3(PI * 0.5, 0, 0)), m])
 	return merge(parts)
 
 

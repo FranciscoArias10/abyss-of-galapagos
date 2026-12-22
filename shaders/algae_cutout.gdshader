@@ -93,7 +93,7 @@ void fragment() {
 	}
 
 	vec3 tint = mix(albedo.rgb, albedo_alt.rgb, colony_var);
-	vec3 c = tint * tex_sample.rgb * COLOR.rgb * brightness;
+	vec3 c = tint * tex_sample.rgb * clamp(COLOR.rgb, 0.0, 1.0) * brightness;
 	ALBEDO = c;
 	ROUGHNESS = roughness;
 	SPECULAR = 0.28;

@@ -11,7 +11,6 @@ func _init() -> void:
 		"wraith_head": AssetFactory.wraith_head(),
 		"wraith_segment": AssetFactory.wraith_segment(),
 		"wraith_tail": AssetFactory.wraith_tail(),
-		"fish": AssetFactory.fish_mesh(),
 		"rock_0": AssetFactory.rock_mesh(100, 1.0, 0.7, 0.5),
 		"basalt_columns_0": AssetFactory.basalt_columns(200),
 		"vent_0": AssetFactory.vent_chimney(300),

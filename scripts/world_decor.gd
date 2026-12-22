@@ -1419,15 +1419,15 @@ static func _eel_garden(job: Dictionary, rng: RandomNumberGenerator, rp: Callabl
 # ------------------------------------------------------------------ resident fish
 
 ## The fish that live round the rocks of a chunk, in small groups that circle over
-## and beside them (creature.gdshader, roam: no script runs for them):
-## [mesh key, CreatureMeshes builder, how many (min, max), radius of their round,
-## metres over the rock, speed m/s, how often, deepest water]
+## and beside them (fauna.gdshader, roam: no script runs for them):
+## [Fauna id, how many (min, max), radius of their round, metres over the rock,
+## speed m/s, how often, deepest water]
 const RESIDENTS := [
-	["sl_angel", "king_angelfish", 1, 3, 1.2, 2.6, 0.5, 1.6, 0.45, 0.30, 45.0],
-	["sl_idol", "moorish_idol", 2, 4, 1.2, 2.4, 0.5, 1.8, 0.45, 0.18, 40.0],
-	["sl_parrot", "bluechin_parrotfish", 2, 4, 1.6, 3.2, 0.5, 1.5, 0.55, 0.16, 30.0],
-	["sl_surgeon", "yellowtail_surgeonfish", 5, 12, 1.8, 3.4, 0.6, 2.0, 0.60, 0.16, 26.0],
-	["sl_creole", "creolefish", 8, 18, 1.4, 3.0, 1.4, 3.4, 0.60, 0.20, 70.0],
+	["angelfish", 1, 3, 1.2, 2.6, 0.5, 1.6, 0.45, 0.30, 45.0],
+	["moorish_idol", 2, 4, 1.2, 2.4, 0.5, 1.8, 0.45, 0.18, 40.0],
+	["parrotfish", 2, 4, 1.6, 3.2, 0.5, 1.5, 0.55, 0.16, 30.0],
+	["surgeonfish", 5, 12, 1.8, 3.4, 0.6, 2.0, 0.60, 0.16, 26.0],
+	["creolefish", 8, 18, 1.4, 3.0, 1.4, 3.4, 0.60, 0.20, 70.0],
 ]
 
 
@@ -1441,26 +1441,26 @@ static func _resident_fish(job: Dictionary, rng: RandomNumberGenerator, rocks: A
 		var at: Vector3 = (e["xf"] as Transform3D).origin
 		var roll := rng.randf()
 		var ki := 0
-		while ki < RESIDENTS.size() - 1 and roll >= float(RESIDENTS[ki][9]):
-			roll -= float(RESIDENTS[ki][9])
+		while ki < RESIDENTS.size() - 1 and roll >= float(RESIDENTS[ki][8]):
+			roll -= float(RESIDENTS[ki][8])
 			ki += 1
 		var k: Array = RESIDENTS[ki]
-		var r := rng.randf_range(k[4], k[5])
+		var r := rng.randf_range(k[3], k[4])
 		var a := rng.randf() * TAU
 		var c := Vector3(at.x + cos(a) * float(e["foot"]) * rng.randf_range(0.2, 1.1), 0.0, at.z + sin(a) * float(e["foot"]) * rng.randf_range(0.2, 1.1))
 		var under := Seabed.ground_y(c.x, c.z)
-		if -under > float(k[10]) or under > -3.0:
+		if -under > float(k[9]) or under > -3.0:
 			continue
 		var top := Seabed.rock_below(c.x, c.z, under + 14.0, under)
 		var y := maxf(under, (top["position"] as Vector3).y if not top.is_empty() else under)
-		c.y = y + rng.randf_range(k[6], k[7])
+		c.y = y + rng.randf_range(k[5], k[6])
 		if c.y > -1.6 or not _round_free(c, r) or Formations.shade(c) > 0.3:
 			continue
 		if not groups.has(ki):
 			groups[ki] = [[], []]
-		_ring_of_fish(groups[ki], rng, c, r, rng.randi_range(k[2], k[3]), k[8])
+		_ring_of_fish(groups[ki], rng, c, r, rng.randi_range(k[1], k[2]), k[7])
 	for ki: int in groups:
-		_emit_residents(job, RESIDENTS[ki][0], RESIDENTS[ki][1], groups[ki])
+		_emit_residents(job, RESIDENTS[ki][0], groups[ki])
 	return true
 
 
@@ -1476,19 +1476,19 @@ static func _ring_of_fish(group: Array, rng: RandomNumberGenerator, c: Vector3, 
 		group[1].append(Color(r * rng.randf_range(0.82, 1.1), way * speed * rng.randf_range(0.92, 1.08), place, rng.randf_range(0.1, 0.35)))
 
 
-static func _emit_residents(job: Dictionary, key: String, builder: String, group: Array) -> void:
+static func _emit_residents(job: Dictionary, id: String, group: Array) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = AssetFactory.get_mesh(key, Callable(CreatureMeshes, builder))
+	mm.mesh = Fauna.mesh(id)
 	mm.instance_count = (group[0] as Array).size()
 	for i in mm.instance_count:
 		mm.set_instance_transform(i, group[0][i])
 		mm.set_instance_custom_data(i, group[1][i])
 	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "Residents_" + key
+	mmi.name = "Residents_" + id
 	mmi.multimesh = mm
-	mmi.material_override = _roaming(key, mm.mesh)
+	mmi.material_override = Fauna.roaming(id)
 	mmi.extra_cull_margin = 5.0
 	mmi.visibility_range_end = 48.0
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1524,7 +1524,7 @@ static func _shelter_fauna(job: Dictionary, rng: RandomNumberGenerator, rocks: A
 				_ring_of_fish(shoal, rng, at, r, rng.randi_range(5, 11), 0.22)
 				groups -= 1
 		if not (shoal[0] as Array).is_empty():
-			_emit_residents(job, "sl_soldier", "soldierfish", shoal)
+			_emit_residents(job, "soldierfish", shoal)
 		if not await _resting_sharks(job, rng, e, c):
 			return false
 		if Game.instance and not e.has("stocked"):
@@ -1581,7 +1581,7 @@ static func _resting_sharks(job: Dictionary, rng: RandomNumberGenerator, e: Dict
 		beds.append(at)
 		var shark := CaveShark.new()
 		(job["chunk"] as Node3D).add_child(shark)
-		shark.setup(AssetFactory.get_mesh("sl_whitetip", CreatureMeshes.whitetip), bed, way, rng.randi(), beds.size() == 3 or (beds.size() == 1 and rng.randf() < 0.3))
+		shark.setup(Fauna.mesh("whitetip"), bed, way, rng.randi(), beds.size() == 3 or (beds.size() == 1 and rng.randf() < 0.3))
 	return true
 
 
@@ -1594,17 +1594,6 @@ static func _round_free(c: Vector3, r: float) -> bool:
 			if q.y > -1.0 or Seabed.solid(q):
 				return false
 	return true
-
-
-static var _roam_mats := {}
-
-
-static func _roaming(key: String, mesh: Mesh) -> ShaderMaterial:
-	if not _roam_mats.has(key):
-		var m := mesh.surface_get_material(0).duplicate() as ShaderMaterial
-		m.set_shader_parameter("roam", 1.0)
-		_roam_mats[key] = m
-	return _roam_mats[key]
 
 
 # ------------------------------------------------------------------ landmarks
@@ -1648,13 +1637,13 @@ static func sea_point(rng: RandomNumberGenerator, center: Vector2, r: float, min
 
 
 static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
-	var fish := AssetFactory.get_mesh("fish", func(): return AssetFactory.fish_mesh())
-	var salema := AssetFactory.get_mesh("sl_salema", CreatureMeshes.salema)
-	var creole := AssetFactory.get_mesh("sl_creole", CreatureMeshes.creolefish)
-	var angel := AssetFactory.get_mesh("sl_angel", CreatureMeshes.king_angelfish)
-	var surgeon := AssetFactory.get_mesh("sl_surgeon", CreatureMeshes.yellowtail_surgeonfish)
-	var idol := AssetFactory.get_mesh("sl_idol", CreatureMeshes.moorish_idol)
-	var parrot := AssetFactory.get_mesh("sl_parrot", CreatureMeshes.bluechin_parrotfish)
+	var snapper := Fauna.mesh("snapper")
+	var salema := Fauna.mesh("salema")
+	var creole := Fauna.mesh("creolefish")
+	var angel := Fauna.mesh("angelfish")
+	var surgeon := Fauna.mesh("surgeonfish")
+	var idol := Fauna.mesh("moorish_idol")
+	var parrot := Fauna.mesh("parrotfish")
 	# real Galápagos reef fish: surgeonfish rove in big schools, the others
 	# keep near the bottom in small groups
 	for i in 5:
@@ -1667,7 +1656,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 		_school(root, rng, parrot, sea_point(rng, Vector2.ZERO, 160.0), 3, 8, Vector3(3, 0.8, 3), 0.3, -1.0)
 	# the dive site: rich and busy
 	for i in 9:
-		_school(root, rng, fish, sea_point(rng, Vector2.ZERO, 150.0), 18, 40, Vector3(3, 1.2, 3), 1.0, 0.45)
+		_school(root, rng, snapper, sea_point(rng, Vector2.ZERO, 150.0), 18, 40, Vector3(3, 1.2, 3), 1.0, 0.45)
 	for i in 6:
 		_school(root, rng, salema, sea_point(rng, Vector2.ZERO, 170.0), 60, 90, Vector3(3.5, 1.4, 3.5), 0.7, 0.5)
 	for i in 6:
@@ -1679,7 +1668,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 	for i in 6:
 		_creature(root, rng, "turtle", sea_point(rng, Vector2.ZERO, 120.0), 35.0)
 	# every island's coast has its own life
-	var kinds := [salema, creole, fish]
+	var kinds := [salema, creole, snapper]
 	var reef := [surgeon, angel, idol, parrot]
 	for isl: Dictionary in Terrain.meta.get("islands", []):
 		var spots: Array = isl.get("spots", [])
