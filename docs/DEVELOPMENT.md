@@ -113,7 +113,7 @@ nada.
   esconden al acercarse el buzo, `flora.gdshader` → `burrow`), estrellas y
   pepinos de mar, jardines sobre las coladas, y **peces residentes**
   (`RESIDENTS`, `_emit_residents`): grupitos que dan vueltas a una roca y se
-  apartan del buzo sin ningún script, todo en el shader (`creature.gdshader` →
+  apartan del buzo sin ningún script, todo en el shader (`fauna.gdshaderinc` →
   `roam`). `reach_of` da la distancia a la que se deja de dibujar cada cosa
   según su tamaño. Nada se planta a menos de `CAVE_RIM` de la boca de una cueva.
 - `seabed.gd`: dónde las cosas tocan el fondo. Altura **exacta** del terreno
@@ -149,17 +149,20 @@ nada.
 - `asset_factory.gd`: **modelado procedural** de casi todo (rocas, basalto,
   flora, menas, equipo) a partir de primitivas + ruido; cachea mallas por id.
   Si existe `assets/custom/<id>.glb` (o `.obj`), lo usa en su lugar.
-- `creature_meshes.gd`: fauna de Galápagos procedural (cuerpos "lofted" con
-  secciones elípticas, aletas como placas): tiburón martillo, raya, tortuga y
-  peces de arrecife (`king_angelfish`, `yellowtail_surgeonfish`,
-  `moorish_idol`, `bluechin_parrotfish`...). Los modelos nuevos (`soldierfish`,
-  `whitetip`) usan ayudas mejores que conviene copiar: perfil suave a partir de
-  una tabla (`_along`), aletas con radios (`fin`) o de tiburón (`blade`) y
-  líneas dibujadas sobre la piel (`_ink`: branquias, boca, barras). Sus colores
-  van en los vértices y son **lineales** (más oscuros de lo que parecen en sRGB).
-- `sea_creature.gd` (fauna grande que deambula), `fish_school.gd` (cardúmenes
-  con MultiMesh), `vent_wraith.gd` (el depredador: IA PATROL → STALK → ATTACK
-  → RETREAT / RAMS_BASE). Todos aplican contención estricta al volumen de agua
+- `fauna.gd` (`Fauna`): **los animales**. `Fauna.mesh(id)` da la malla de
+  `assets/fauna/<id>.glb` con su piel pintada y el shader `fauna.gdshader`; la
+  tabla `SWIM` dice cómo se mueve cada uno (largo de la onda del cuerpo, cuánto
+  barre la cola, dónde se articulan las aletas o las patas). Todos salen del
+  taller de Blender `make_fauna.py` (sección 4.1). El usuario los pidió
+  **realistas, no de caricatura**: proporciones reales y piel pintada mirando
+  fotos de la especie, nunca primitivas con colores lisos.
+- `sea_creature.gd` (fauna grande que deambula; `KINDS`: tiburones, raya,
+  tortuga, mero y lobo marino, que juega alrededor del buzo y sube a respirar),
+  `fish_school.gd` (cardúmenes con MultiMesh), `marine_iguana.gd` (las iguanas
+  de Camaño), `garden_life.gd` (caballitos y peces murciélago),
+  `vent_wraith.gd` (el depredador: IA PATROL → STALK → ATTACK → RETREAT /
+  RAM_BASE; persigue hasta `LEASH` = 90 m fuera de su territorio). Los que
+  nadan aplican contención estricta al volumen de agua
   (nunca se meten bajo la arena ni salen al aire) y el Vent Wraith muerde con
   precisión sin enterrar el hocico. Además de las columnas de las huellas de
   roca (`WorldDecor.push_out_of_rocks`), usan **sensores de rayos** contra la
@@ -179,6 +182,21 @@ nada.
   scripts bajaron de ~41 ms a ~6 ms por fotograma.
 - `resource_node.gd`: menas recolectables (E). `settle()` las asienta en un sitio
   libre cuando su chunk se llena; las de las cuevas vuelven a crecer a los 150 s.
+
+### Islote Camaño
+Al sur de Santa Cruz: un islote de lava y, a su pie, una terraza a 10–13 m
+cubierta de algas, hecha a partir de la foto que pasó el usuario.
+- `camano.gd` (`Camano`): el sitio. `level()` da forma al suelo; `edge()` y
+  `clear()` dejan fuera las rocas y la flora del fondo abierto; `water()` pone
+  el agua verde; `animals()`, los animales que van y vienen. Las matas se
+  plantan en segundo plano a menos de 88 m, en cuadros de 5 m, y solo se dibujan
+  hasta donde se distinguen del suelo, pintado con la misma alfombra.
+- `garden_life.gd`: caballitos agarrados a los mangles hundidos, que se mecen
+  con el oleaje, y peces murciélago sobre el limo, que huyen si uno se acerca.
+- `marine_iguana.gd`: unas pastan en las laderas (`Camano.PASTURES`, roca que se
+  deja libre para ellas), sueltan la roca al minuto, suben a respirar y vuelven;
+  otras toman el sol arriba, entre las piedras de `Camano.stones()`.
+- Todo lo hace `tools/blender/make_camano.py` por etapas (ver 4.1).
 
 ### Cuevas submarinas
 Seis diseños de `tools/blender/make_caves.py` repartidos en 25 sitios
@@ -354,7 +372,8 @@ depósito Mk2 para ver el fondo y volver).
 `water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
 Snell), `seafloor` (arena de verdad: ondas que se bifurcan, granos, conchas y
 guijarros según la zona, coladas de lava que asoman con el borde comido por la
-arena, césped de algas y cáusticas), `volcanic_rock`
+arena, césped de algas y cáusticas; fuera del agua, la tierra seca con el color
+de `Terrain.color_for`), `volcanic_rock`
 (las rocas de Blender: sus mapas horneados albedo/normal/ORM; de cerca, encima, la
 misma lava del fondo (`lava_*`, relieve, grietas y costras rosas) por los tres
 ejes según la cara real de la piedra y no su normal suavizada, que dejaba
@@ -367,8 +386,10 @@ columnas), `god_rays` (haces de sol bajo el agua, ver abajo), `flora` (corales,
 palmas marinas, anguilas jardineras… opacos con Early-Z), `algae_cutout` (césped de roca,
 *Caulerpa* y *Sargassum* recortados por alfa que ondean con la corriente; sube
 la cobertura según el mip que muestrea y, con `foliage_normals`, sombrea cada
-mata como una sola masa por las dos caras), `creature` (patrones de fauna,
-escamas una a una con `scale_edge` y ondulación al nadar), `ore` (cristales
+mata como una sola masa por las dos caras), `fauna.gdshaderinc` (la piel de los animales: aletas que
+dejan pasar la luz, flancos que reflejan el agua, cuerpo que ondula, aletas y
+patas que se articulan; la usan `fauna` y, con mandíbula y luces, `wraith`),
+`carpet`, `wood` y `garden.gdshaderinc` (las algas y los mangles de Camaño), `ore` (cristales
 facetados), `cave_rock` (la roca de las cuevas: por dentro del tubo no manda la
 gravedad sino el flujo de la lava; costras de esponja en la penumbra, limo en el
 suelo), `cave_line` (el hilo guía, que devuelve la luz de la linterna),
@@ -435,6 +456,29 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   calidad final (0,2) tarda 1–2 min por cueva; para bocetos, `--voxel=0.3`.
 - `make_bottom_life.py`: estrellas y pepinos de mar, anguilas jardineras y
   cangrejo cigarra → `assets/reef/`. Los colores van en los vértices.
+- `make_fauna.py [-- id ...]`: **los animales** → `assets/fauna/<id>.glb` y tres
+  texturas (`_albedo`, con el recorte de las aletas en el alfa; `_normal`;
+  `_look`: R luz que atraviesa, G rugosidad, B plata). El taller está en
+  `fauna_common.py`: cada cuerpo o aleta es una rejilla de puntos con su trozo de
+  textura, y cada texel sabe en qué parte del animal cae, así que la piel se
+  pinta con funciones del lugar (escamas, líneas, branquias, ojo). Las especies:
+  `fauna_fish.py` (peces de arrecife), `fauna_big.py` (tiburones, raya, tortuga,
+  lobo marino), `fauna_garden.py` (caballito, murciélago), `fauna_iguana.py` y
+  `fauna_wraith.py` (el único inventado). UV2 lleva el movimiento: x cuánto sigue
+  a su articulación, y cuál es; el glTF la guarda del revés (en el shader,
+  `part = 1.0 - UV2.y`). Para verlo sin abrir el juego ni importar:
+  `godot --path . -s tools/fauna_viewer.gd -- iguana --view=side,head --out=C:/ruta/a.png`
+  (con `FAUNA_DRAFT=0.5`, texturas a la mitad, tarda segundos). Después:
+  importar, `python tools/texture_imports.py` e importar otra vez.
+  **Especie nueva**: su función en uno de esos archivos, su línea en
+  `Fauna.SWIM`, quién la mueve (`SeaCreature.KINDS`, un cardumen o un script
+  propio) y su ficha en `species_data.gd`.
+- `make_camano.py [-- cells sheet ground plants wood bark map]`: el jardín del
+  islote Camaño → `assets/camano/`. `camano_algae.py` modela cada brote de alga
+  hasta el último filamento y lo fotografía; de esa hoja se recortan las matas
+  (`camano_cards.py`) y la alfombra del suelo. `camano_wood.py`, los mangles
+  hundidos y las ramitas donde se agarra un caballito. `map` decide dónde está
+  cada cosa.
 - `make_ores.py`: los minerales (cuarzo, calcopirita con malaquita, ilmenita)
   como cristales sobre una piedra del propio set volcánico → `assets/ores/`;
   los dibuja `ore.gdshader`.
@@ -511,8 +555,10 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 
 `assets/sculta/*.sculta` → `.\tools\build_sculta.ps1 <id>` →
 `assets/custom/<id>.glb` (sustituye a la malla procedural del mismo id).
-Los modelos complejos se generan con PowerShell (`tools/gen_fish.ps1`,
-`gen_wraith.ps1`, `gen_base_kit.ps1`) porque las macros de Sculta tienen un
+Hoy solo lo usan la base y sus aparatos; el pez y el Wraith de Sculta
+(`gen_fish.ps1`, `gen_wraith.ps1`) ya no se ven en el juego: los animales salen
+de `make_fauna.py`.
+Los modelos complejos se generan con PowerShell (`gen_base_kit.ps1`) porque las macros de Sculta tienen un
 límite de expansión. Notas: Z arriba, +Y = adelante de Godot (−Z); `scale()`
 pivota en el origen (escalar antes de mover); los scripts generadores deben
 ser **solo ASCII** (PowerShell 5.1 lee mal UTF-8 sin BOM). Ojo con los
@@ -522,12 +568,9 @@ Windows (coma en español) y Sculta lee `0,75` como dos números; formatea con
 
 ### 4.3 Modelado procedural en GDScript
 
-`AssetFactory` y `CreatureMeshes` crean mallas con `SurfaceTool`
-(secciones elípticas a lo largo de −Z, placas para aletas, colores de
-vértice). Para un pez nuevo: copiar un constructor de `creature_meshes.gd`
-(p. ej. `king_angelfish()`), registrarlo en `world_decor.gd` y en el mapa
-`--school` de `main.gd`, y comprobarlo con `--specimens` / `--school=`.
-Solo especies que existen de verdad en Galápagos: catálogo en
+`AssetFactory` crea mallas con `SurfaceTool` (basalto, burbujas, piezas de
+respaldo). Los animales ya **no** se hacen así, sino en Blender (4.1,
+`make_fauna.py`). Solo especies que existen de verdad en Galápagos: catálogo en
 `docs/galapagos_species.md`.
 
 ### 4.4 Datos del mundo y sonido
@@ -583,7 +626,9 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--time=H` | hora del día |
 | `--tp` | cámara detrás del buzo (solo depuración) |
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
-| `--specimens`, `--school=angel\|surgeon\|idol\|parrot`, `--sealife=`, `--fish=` | fauna |
+| `--specimens=id,id [--dist=M]`, `--school=id`, `--sealife=tipo [--dist=M]` | animales de `assets/fauna` en fila, un cardumen delante, o la cámara junto a uno de los que deambulan |
+| `--track=tipo` | la vista sigue al más cercano (`sea_lion`, `grouper`, `iguana`, `wraith`…) e imprime a qué distancia y qué hace |
+| `--quality=0..3` | calidad gráfica solo para esa ejecución (3 = Ultra) |
 | `--near=malla [--near_dist=M] [--near_t=S]` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño (o a M metros); con `--near_t` lo busca en el segundo S, para lo que vive en una cueva, que tarda en poblarse |
 | `--site=ID[,N] --at=x,y,z --to=x,y,z` | pone la cámara junto a la formación o la cueva N de ese diseño, en sus propias coordenadas (la primera galería corre hacia +x; y = 0 es el borde de la boca). Con `--exact --hover` |
 | `--dive=far\|all\|sharks [--part=0/3] [--mortal]` | con `--site=cave_…`: un piloto (`tools/cave_pilot.gd`) nada con las teclas hasta el rincón más lejano y vuelve (`far`), recorre cada galería y sala (`all`) o sigue a cada tiburón en su ronda (`sharks`); imprime el aire gastado y dónde se atasca. Con `--headless --fixed-fps 30` va mucho más rápido que el tiempo real |
@@ -649,6 +694,8 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   ms): salida 10,6 / 6,6; junto a la boca de la cueva del canal 10,7 / 10,0;
   dentro del pozo 12,8 / 9,0; en las salas 12–13 / 4–7; en las cámaras
   profundas, sin sol ni terreno, 6,4 / 7,1. El límite para 60 FPS es 16,6.
+  En Ultra (`--quality=3`, lo que usa el usuario): salida 22–24; jardín de Camaño
+  24–27; ladera de las iguanas 20,5; fumarolas con el Wraith 17,5.
   El tiempo de GPU cambia hasta 5 ms
   de una ejecución a otra con la misma escena: compara A/B alternando y
   repitiendo. Para desglosarlo por pasada (prepase de profundidad, sombras,
@@ -671,7 +718,7 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 ## 7. Ideas pendientes (ya habladas con el usuario)
 - Trepar a las rocas al salir del agua: los clips `swim_to_edge`, `climb`,
   `climb_up` ya están reconvertidos en `anims.glb` pero no se usan.
-- Más especies del catálogo `docs/galapagos_species.md` (lobo marino,
-  iguana marina, aves...).
+- Más especies del catálogo `docs/galapagos_species.md` (manta, pez luna,
+  pingüino, piquero, zayapas...).
 - Menú de vestuario (el sistema de ropa ya existe), pelo.
 - Confirmar la licencia del cuerpo base antes de subir a GitHub.

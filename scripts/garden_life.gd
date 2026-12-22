@@ -16,7 +16,7 @@ var garden: Camano
 var horses: Array[Dictionary] = []
 var bats: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
-var _puff: GPUParticles3D
+var _puffs: Array[GPUParticles3D] = []     # by turns: one where it leaves, one where it lands
 var _clock := 0.0
 
 
@@ -30,14 +30,55 @@ func setup(of: Camano, rows: Array, holds: Array, bare: Array) -> void:
 		_seat(holds[int(h[0])][int(h[1])], float(h[2]), DYES[int(h[3])], float(h[4]))
 	for s: Array in bare:
 		_lay(Vector2(s[0], s[1]), float(s[2]))
-	_puff = AssetFactory.make_particles(26, 2.6, 0.16, Color(0.26, 0.22, 0.11, 0.42), Vector3(0.07, 0.01, 0.07),
-			Vector2(0.04, 0.24), Vector3(0.0, -0.015, 0.0), Vector3.UP, 78.0)
-	_puff.one_shot = true
-	_puff.emitting = false
-	_puff.explosiveness = 0.85
-	(_puff.process_material as ParticleProcessMaterial).damping_min = 0.10
-	(_puff.process_material as ParticleProcessMaterial).damping_max = 0.22
-	add_child(_puff)
+	for i in 3:
+		_puffs.append(_silt())
+		add_child(_puffs[i])
+
+
+## The silt a batfish stirs up: wisps without an edge, that swell as they thin out.
+func _silt() -> GPUParticles3D:
+	var p := AssetFactory.make_particles(38, 4.2, 0.24, Color(0.41, 0.34, 0.21, 0.36), Vector3(0.08, 0.01, 0.08),
+			Vector2(0.03, 0.26), Vector3(0.0, -0.004, 0.0), Vector3.UP, 84.0)
+	p.one_shot = true
+	p.emitting = false
+	p.explosiveness = 0.9
+	var pm := p.process_material as ParticleProcessMaterial
+	pm.damping_min = 0.10
+	pm.damping_max = 0.24
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.scale_min = 0.8
+	pm.scale_max = 1.9
+	var grow := Curve.new()
+	grow.add_point(Vector2(0.0, 0.18))
+	grow.add_point(Vector2(0.3, 0.62))
+	grow.add_point(Vector2(1.0, 1.0))
+	pm.scale_curve = CurveTexture.new()
+	(pm.scale_curve as CurveTexture).curve = grow
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0))
+	g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.07, Color.WHITE)
+	g.add_point(0.45, Color(1, 1, 1, 0.45))
+	pm.color_ramp = GradientTexture1D.new()
+	(pm.color_ramp as GradientTexture1D).gradient = g
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.05
+	var im := Image.create_empty(48, 48, false, Image.FORMAT_RGBA8)
+	for y in 48:
+		for x in 48:
+			var r := Vector2(x - 23.5, y - 23.5).length() / 24.0
+			im.set_pixel(x, y, Color(1, 1, 1, pow(maxf(1.0 - r, 0.0), 1.5) * clampf(0.6 + 1.5 * noise.get_noise_2d(x, y), 0.0, 1.0)))
+	var m := (p.draw_pass_1 as QuadMesh).material as StandardMaterial3D
+	m.albedo_texture = ImageTexture.create_from_image(im)
+	m.vertex_color_use_as_albedo = true
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
+	m.roughness = 1.0
+	m.metallic_specular = 0.0
+	m.proximity_fade_enabled = true
+	m.proximity_fade_distance = 0.09
+	return p
 
 
 func _animal(id: String, size: float) -> MeshInstance3D:
@@ -190,5 +231,7 @@ func _put(b: Dictionary, sway: float, beat: float) -> void:
 
 
 func _stir(at: Vector3) -> void:
-	_puff.global_position = at
-	_puff.restart()
+	var p: GPUParticles3D = _puffs.pop_front()
+	_puffs.append(p)
+	p.global_position = at
+	p.restart()
