@@ -51,7 +51,7 @@ Fuentes principales:
 | | Pargo amarillo · Yellow snapper | *Lutjanus argentiventris* | 60 cm | cabeza rosada, cuerpo amarillo | grupos junto a roca |
 | | Burrito / roncador de Galápagos · Galápagos grunt | *Orthopristis forbesi* (**E**) | 30 cm | gris plateado | cardúmenes junto a arrecifes |
 | | Roncador blanco · White-salema / Burrito grunt | *Anisotremus interruptus* | 45 cm | plateado con lunares oscuros en cada escama | grupos grandes de día |
-| | Pez soldado · Panamic soldierfish | *Myripristis leiognathus* | 20 cm | rojo, ojos enormes | nocturno, en cuevas de día |
+| ✅ | Pez soldado · Panamic soldierfish | *Myripristis leiognathus* | 20 cm | rojo, ojos enormes, escamas grandes y una barra oscura tras la agalla | nocturno; de día en grupos quietos en las salas de las cuevas (`soldierfish`) |
 | | Pez halcón de manchas · Coral hawkfish | *Cirrhitichthys oxycephalus* | 10 cm | blanco con manchas rojas | posado sobre coral y roca |
 | | Blenio de Galápagos · Panamic fanged blenny | *Ophioblennius steindachneri* | 15 cm | marrón oscuro, mancha roja | en la zona de olas |
 | | Pez sapo / pez murciélago de labios rojos · Red-lipped batfish | *Ogcocephalus darwini* (**E**) | 25 cm | cuerpo aplanado, "labios" rojo intenso, "camina" con aletas | fondo arenoso 3–76 m (icónico) |
@@ -65,7 +65,7 @@ Fuentes principales:
 | | Wahoo · Wahoo | *Acanthocybium solandri* | 2 m | azul con barras verticales | mar abierto |
 | | Pez luna · Ocean sunfish (mola) | *Mola mola* | 2–3 m | disco gris enorme | limpieza en estaciones de Punta Vicente Roca, 20–50 m |
 | | Pez vela · Sailfish / Pez espada | *Istiophorus platypterus* / *Xiphias gladius* | 3 m | azul, vela dorsal | océano abierto |
-| | Anguila jardinera · Cortez garden eel | *Heteroconger digueti* | 50 cm | fina, sale de la arena | "jardines" en pendientes arenosas, 10–40 m |
+| ✅ | Anguila jardinera de Galápagos · Galápagos garden eel | *Heteroconger klausewitzi* | 70 cm | fina, parda con puntos claros, medio cuerpo fuera de la arena, de cara a la corriente | "jardines" de decenas en los claros de arena de todo el mapa; se esconden al acercarse el buzo (`garden_eel`). La de Cortés, *H. digueti*, es del golfo de California |
 
 ## 2. Tiburones y rayas (condrictios)
 
@@ -73,7 +73,7 @@ Fuentes principales:
 |---|---|---|---|---|
 | ✅ | Tiburón martillo festoneado · Scalloped hammerhead | *Sphyrna lewini* | 3–4 m | grandes cardúmenes en Darwin y Wolf; 10–60 m |
 | | Tiburón de Galápagos · Galápagos shark | *Carcharhinus galapagensis* | 3 m | gris‑bronce; aguas abiertas cerca de islas |
-| | Tiburón punta blanca de arrecife · Whitetip reef shark | *Triaenodon obesus* | 1.6 m | descansa en cuevas y canales de día (Las Grietas, Canal de Itabaca) |
+| ✅ | Tiburón punta blanca de arrecife · Whitetip reef shark | *Triaenodon obesus* | 1.6 m | de día duerme en la arena de las cuevas; si el buzo se acerca sale, da una vuelta fuera y vuelve a su cama (`whitetip`, `cave_shark.gd`). Inofensivo |
 | | Tiburón punta negra · Blacktip shark | *Carcharhinus limbatus* | 1.5 m | aguas someras, crías en manglares |
 | | Tiburón ballena · Whale shark | *Rhincodon typus* | 12 m | Darwin y Wolf, junio–noviembre; casi todo hembras preñadas |
 | | Tiburón sedoso · Silky shark | *Carcharhinus falciformis* | 2.5 m | mar abierto |
@@ -169,14 +169,14 @@ Fuentes principales:
 | | Zayapa / cangrejo rojo de las rocas | *Grapsus grapsus* | rojo‑naranja brillante sobre la lava negra de la orilla (icónico) |
 | | Cangrejo fantasma | *Ocypode* spp. | playas de arena |
 | | Langosta espinosa verde / roja | *Panulirus gracilis*, *P. penicillatus* | grietas de noche |
-| | Langosta china / chopa | *Scyllarides astori* | plana, en cuevas |
+| ✅ | Langosta china / cangrejo cigarra | *Scyllarides astori* | plana, rojiza, posada en las paredes y el suelo de las cuevas (`slipper_lobster`) |
 | ✅ | Percebe gigante / bellota de mar | *Megabalanus peninsularis* | racimos de conos volcánicos de seis placas con estrías rosa‑morado sobre blanco, en roca somera (hasta unos 14 m): casi todos cerrados con su tapa clara, algunos abanicando los cirros oscuros y alguna concha vacía, donde viven los trambollos (`barnacle`) |
 | | Pulpo de Galápagos | *Octopus oculifer* (**E**) | cambia color, en roca |
 | | Calamar de Humboldt | *Dosidicus gigas* | aguas profundas, de noche |
-| | Pepino de mar de Galápagos | *Isostichopus fuscus* | fondo rocoso y arena |
+| ✅ | Pepino de mar de Galápagos | *Isostichopus fuscus* | pardo con verrugas naranjas, en roca y arena (`sea_cucumber`) |
 | ✅ | Erizo lápiz | *Eucidaris galapagensis* (**E**) | el gran ramoneador de los arrecifes rocosos: caparazón pardo rojizo con bandas claras y púas gruesas y romas sobre un collar liso, cubiertas de película de algas y costra coralina rosa; en cimas y paredes de roca y en la arena al pie (`pencil_urchin`) |
 | ✅ | Erizo verde / de espinas largas | *Lytechinus semituberculatus*, *Diadema mexicanum* | rocas someras (`urchin_cluster`) |
-| | Estrella de mar chocolate / panámica | *Nidorellia armata*, *Pentaceraster cumingi* | fondo rocoso |
+| ✅ | Estrella de mar chocolate / panámica | *Nidorellia armata*, *Pentaceraster cumingi* | las dos más comunes del fondo rocoso: crema con botones pardos, y gris verdosa con botones rojos (`sea_star_0`, `sea_star_1`) |
 | | Estrella corona de espinas | *Acanthaster planci* | sobre coral |
 | | Babosas de mar / nudibranquios | *Tambja*, *Flabellina*, *Hypselodoris* spp. | colores vivos |
 | ✅ | Gorgonias / abanicos y arbustos de mar | *Pacifigorgia*, *Muricea*, *Leptogorgia*, *Paragorgia* spp. | abanicos de encaje *Pacifigorgia* rojos, morados o amarillos, dos por colonia, en cimas, paredes (paralelos a la cara) y fondos profundos (`sea_fan`) |
@@ -193,8 +193,8 @@ Fuentes principales:
 
 | Estado | Elemento | Notas |
 |---|---|---|
-| ✅ | Palmas marinas y algas pardas | En Galápagos no hay bosques de kelp gigante como en California, sino algas pardas de las aguas frías del oeste: palmas marinas *Eisenia galapagensis* **E** (estipe corto que se abre en dos brazos con láminas corrugadas colgantes, en rodales sobre roca y arena entre 6 y 36 m; `eisenia`) y matas doradas de *Sargassum* spp. (ejes finos con hojitas dentadas y vejigas de flotación, en cimas y praderas iluminadas; `sargassum`). Altura limitada bajo la superficie del mar. |
-| ✅ | Algas verdes, césped de roca, musgo marino y coralinas | *Caulerpa* (estolones rastreros con frondes de pluma o de racimos de uva, `caulerpa`) y césped mixto de roca (mechones de algas rojas, oliva y verdes con abanicos de *Dictyota*, `rock_algae_turf`) montados sobre las rocas volcánicas y moviéndose con la corriente (`algae_cutout.gdshader`); lechuga de mar *Ulva* como recurso comestible (`ulva`); biopelícula de musgo marino (`moss_*.png`) y costras rosadas de algas coralinas (*Lithothamnion*, *Lithophyllum*): pintadas en el basalto y, en relieve, costras calcáreas rosas o lilas con nódulos y el borde de crecimiento pálido (`coralline_crust`), sobre todo en cimas y paredes donde ramonean los erizos lápiz. |
+| ✅ | Palmas marinas y algas pardas | En Galápagos no hay bosques de kelp gigante como en California, sino algas pardas de las aguas frías del oeste: palmas marinas *Eisenia galapagensis* **E** (estipe corto que se abre en dos brazos con láminas corrugadas colgantes, en rodales sobre roca y arena entre 6 y 36 m; `eisenia`) y matas doradas de *Sargassum* spp. (ejes finos con hojitas dentadas y vejigas de flotación, en cimas y praderas iluminadas; `sargassum`), y los abanicos en rizo de *Padina* con sus bandas claras de cal (`padina`). No hay praderas de hierba marina. Altura limitada bajo la superficie del mar. |
+| ✅ | Algas verdes, césped de roca, musgo marino y coralinas | *Caulerpa* (estolones rastreros con frondes de pluma o de racimos de uva, `caulerpa`), los dedos verdes ramificados de *Codium* (como *C. isabelae*, descrito de Isabela; `codium`) y césped mixto de roca (mechones de algas rojas, oliva y verdes con abanicos de *Dictyota*, `rock_algae_turf`) montados sobre las rocas volcánicas y moviéndose con la corriente (`algae_cutout.gdshader`); lechuga de mar *Ulva* como recurso comestible (`ulva`); biopelícula de musgo marino (`moss_*.png`) y costras rosadas de algas coralinas (*Lithothamnion*, *Lithophyllum*): pintadas en el basalto y, en relieve, costras calcáreas rosas o lilas con nódulos y el borde de crecimiento pálido (`coralline_crust`), sobre todo en cimas y paredes donde ramonean los erizos lápiz. |
 | | Manglares | Rojo, negro, blanco y botoncillo (*Rhizophora*, *Avicennia*, *Laguncularia*, *Conocarpus*): bahías someras con crías de tiburón y rayas |
 | ✅ | Arena | Playas de arena blanca coralina (fragmentos de coral y conchas), arena verde de olivino (Punta Cormorant), arena negra basáltica y roja (Rábida) |
 | ✅ | Roca | Basalto (lava pahoehoe en cuerdas y aa rugosa), tobas volcánicas, columnas de basalto, vesículas (burbujas) en la roca |
@@ -204,7 +204,7 @@ Fuentes principales:
 ### Próximos pasos sugeridos (por impacto en el juego)
 
 1. **Lobo marino** (juega alrededor del buzo) y **iguana marina** buceando junto a la costa: las dos imágenes más icónicas bajo el agua.
-2. **Pez murciélago de labios rojos** en fondos de arena y **anguilas jardineras**: dan vida a la arena.
-3. **Tiburón punta blanca** descansando en cuevas, **manta** y **pez luna** en zonas concretas (puntos de interés).
+2. **Pez murciélago de labios rojos** en fondos de arena, junto a los jardines de anguilas.
+3. **Manta** y **pez luna** en zonas concretas (puntos de interés); **langostas espinosas** en las cuevas.
 4. **Pingüino** y **piquero de patas azules** zambulléndose desde la superficie.
 5. Orilla: **zayapas** rojas sobre la lava, iguanas tomando sol, lobos marinos en la playa.

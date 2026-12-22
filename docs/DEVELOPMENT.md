@@ -13,7 +13,8 @@ nada.
 - Juego de supervivencia submarina en **primera persona** en las Galápagos
   (estilo Subnautica): nadar, caminar por las islas, recolectar minerales,
   construir un hábitat, evitar al depredador (Vent Wraith).
-- Motor: **Godot 4.7.2** (versión de Steam), GDScript. Escena principal
+- Motor: **Godot 4.8** (versión de Steam, que se actualiza sola; el proyecto
+  empezó con la 4.7), GDScript. Escena principal
   `scenes/main.tscn` → `scripts/main.gd` construye **todo el mundo por código**.
 - El usuario escribe en **español**; los textos de la interfaz están en
   español (algunos mensajes antiguos siguen en inglés). El código y sus
@@ -26,7 +27,7 @@ nada.
 
 | Herramienta | Ruta |
 |---|---|
-| Godot 4.7.2 | `C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe` |
+| Godot 4.8 (Steam) | `C:\Program Files (x86)\Steam\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe` |
 | Blender 5.3.1 | `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` |
 | Sculta (modelado por texto) | `C:\Users\admin\Desktop\sculta-src\sculta\target\release\sculta.exe` |
 | Python 3 | `python` en el PATH (con numpy y Pillow para algunos scripts) |
@@ -80,6 +81,10 @@ nada.
   `height_fast`/`normal_fast` dan lo mismo leyendo las alturas ya muestreadas
   del chunk cargado (casi gratis; fuera de los chunks cargados recurren a
   `height_at`): las usan los peces y las criaturas en cada fotograma.
+  `lava_field(x, z)` dice dónde aflora una colada vieja entre la arena (un
+  tercio del fondo de todo el mapa). Alrededor de la boca de una cueva el suelo
+  se nivela (`Caves.level`) y la malla deja un hueco (`Caves.gaps_in`);
+  `raw_height` es la altura sin las cuevas.
 - `water.gd`: modelo de agua compartido (olas Gerstner, corriente, oleaje,
   plumas de las fumarolas). `Water.wave_height`, `Water.current_at`;
   `Water.lowest_surface()` es lo más bajo que llegan las olas (por debajo no
@@ -104,14 +109,21 @@ nada.
   uno se queda con el cuadrado del campo. Hay los mismos en total, pero cuatro
   veces más densos en el corazón de las zonas de vida y ninguno en los claros
   de arena. `near_obstacles(p, r)` dice si hay alguna huella de roca cerca.
+  Además: **jardines de anguilas** en los claros de arena (`_eel_garden`; se
+  esconden al acercarse el buzo, `flora.gdshader` → `burrow`), estrellas y
+  pepinos de mar, jardines sobre las coladas, y **peces residentes**
+  (`RESIDENTS`, `_emit_residents`): grupitos que dan vueltas a una roca y se
+  apartan del buzo sin ningún script, todo en el shader (`creature.gdshader` →
+  `roam`). `reach_of` da la distancia a la que se deja de dibujar cada cosa
+  según su tamaño. Nada se planta a menos de `CAVE_RIM` de la boca de una cueva.
 - `seabed.gd`: dónde las cosas tocan el fondo. Altura **exacta** del terreno
   dibujado (`ground_y`, los mismos triángulos del chunk, no el ruido suave),
   el set de rocas volcánicas (`info(id)`: malla, `TriangleMesh`, colisión,
   muestras de superficie con su normal y si hay roca encima), la
   distribución determinista de rocas por chunk (`layout`: afloramientos con
   bloques y cascajo alrededor donde `reefiness` es alto, bloques sueltos,
-  losas, cascajo, y los hitos del Canal Bolívar: el arco, la cueva y las
-  formaciones de `FORMATIONS`) y
+  losas, cascajo, y los hitos del Canal Bolívar: el arco y las formaciones de
+  `FORMATIONS`) y
   las pruebas de anclaje (`inside_rock`, `rock_below`, `first_hit`,
   `ground_anchor`). Cada formación se asienta a tamaño real con `_seat`:
   inclinada con el plano que mejor encaja con el suelo bajo toda su huella
@@ -126,13 +138,25 @@ nada.
   uno se queda con 0,15 + 0,85 × campo y se prueban 2,4 veces más): pocos en
   los claros y parches rocosos en las zonas densas, con la vida de cada roca
   encima.
+- `formations.gd` (`Formations`): las grandes formaciones volcánicas del resto
+  del mapa. Como mucho una por cuadro de 96 m, buscada la primera vez que
+  alguien pregunta por él según la pendiente y la profundidad (`WILD`), y
+  siempre la misma. `SHELTERS` y `shade()`: la sombra bajo las que dan cobijo
+  (la repisa y el tubo de lava).
+- **Cuevas submarinas** (`caves.gd`, `cave_life.gd`, `cave_shark.gd`): galerías
+  bajo el fondo, llenas de agua y **sin aire**; solo se entra y se sale por el
+  hundimiento del techo. Ver el apartado «Cuevas submarinas» más abajo.
 - `asset_factory.gd`: **modelado procedural** de casi todo (rocas, basalto,
   flora, menas, equipo) a partir de primitivas + ruido; cachea mallas por id.
   Si existe `assets/custom/<id>.glb` (o `.obj`), lo usa en su lugar.
 - `creature_meshes.gd`: fauna de Galápagos procedural (cuerpos "lofted" con
   secciones elípticas, aletas como placas): tiburón martillo, raya, tortuga y
   peces de arrecife (`king_angelfish`, `yellowtail_surgeonfish`,
-  `moorish_idol`, `bluechin_parrotfish`...).
+  `moorish_idol`, `bluechin_parrotfish`...). Los modelos nuevos (`soldierfish`,
+  `whitetip`) usan ayudas mejores que conviene copiar: perfil suave a partir de
+  una tabla (`_along`), aletas con radios (`fin`) o de tiburón (`blade`) y
+  líneas dibujadas sobre la piel (`_ink`: branquias, boca, barras). Sus colores
+  van en los vértices y son **lineales** (más oscuros de lo que parecen en sRGB).
 - `sea_creature.gd` (fauna grande que deambula), `fish_school.gd` (cardúmenes
   con MultiMesh), `vent_wraith.gd` (el depredador: IA PATROL → STALK → ATTACK
   → RETREAT / RAMS_BASE). Todos aplican contención estricta al volumen de agua
@@ -141,7 +165,10 @@ nada.
   roca (`WorldDecor.push_out_of_rocks`), usan **sensores de rayos** contra la
   colisión real (capa 1): las criaturas miran hacia delante y giran a lo largo
   de la pared, y ningún paso cruza una cara (se quedan a un cuerpo de ella);
-  así entran en túneles y cuevas sin atravesar techos ni salientes. Los
+  así pasan por túneles y arcos sin atravesar techos ni salientes. A las cuevas
+  submarinas no entran: todo lo que nada libre se queda por encima de
+  `height_at`, y los bancos, además, por encima de la costra de las bocas
+  (`Caves.crust`). Los
   bancos de peces rodean y sobrevuelan los hitos (`Seabed.out_of_landmarks`),
   su centro tampoco cruza caras, y cada 0,3 s 18 rayos guardan las caras de
   roca de alrededor como planos que ningún pez pasa. Para que cuesten poco,
@@ -150,7 +177,48 @@ nada.
   rocas y la base solo si el banco tiene huellas o módulos cerca, y la ola
   solo si está a menos de 0,7 m de `Water.lowest_surface()`. En el canal los
   scripts bajaron de ~41 ms a ~6 ms por fotograma.
-- `resource_node.gd`: menas recolectables (E).
+- `resource_node.gd`: menas recolectables (E). `settle()` las asienta en un sitio
+  libre cuando su chunk se llena; las de las cuevas vuelven a crecer a los 150 s.
+
+### Cuevas submarinas
+Seis diseños de `tools/blender/make_caves.py` repartidos en 25 sitios
+(`Caves.SITES`), de 134 a 421 m de galerías: `cave_gruta` (la fácil),
+`cave_tunel` (con dos salidas), `cave_grieta`, `cave_sima` (un pozo),
+`cave_laberinto` y `cave_canal` (la grande, junto a la salida; hace falta el
+depósito Mk2 para ver el fondo y volver).
+- **Carga**: la roca se lee en segundo plano a 130 m y entra por secciones, una
+  por fotograma; se libera a 200 m. Después `CaveLife.fill` la puebla en ratos
+  de 1,5 ms: corales sol y esponjas en la penumbra, casi nada donde nunca llega
+  el sol, cangrejos cigarra, peces soldado, 1–4 tiburones de punta blanca
+  dormidos en la arena, minerales (los mejores tras los pasos estrechos) y el
+  hilo guía con flechas que lleva de la entrada a la primera sala. Cada planta
+  se prueba con rayos contra la roca, y a un tiburón cuya ruta la roce se le
+  busca otra cama (`CaveShark.scrape`).
+- **Datos** (`assets/caves/<id>.json`): las bocas, las líneas centrales con los
+  metros hasta la salida (`way`), la luz del día de cada metro de agua (`light`)
+  y los sitios donde poner vida (`spots`). `Caves.where` dice si un punto está
+  dentro y a cuántos metros queda la salida; `Caves.route`, el camino.
+- **Oscuridad**: la rejilla `light` va a los shaders como textura 3D
+  (`shaders/cave.gdshaderinc`: `cave_day`, `cave_dark`, `cave_haze`,
+  `cave_tame`), con los valores que manda `Game._update_cave`. Cada roca, planta
+  y animal saca de ahí su luz ambiente y su niebla. Donde no se ve la luz del
+  día, `Game._seal` deja de dibujar el sol, el terreno y el mar (ahorra la mitad
+  de la GPU). Por las grietas del techo cae un haz (`GodRays._sky_beams`) y una
+  lámpara hace su mancha en el suelo (`Caves.shine`).
+- **Linterna** (`Player._shine`, en todo el juego): cuanto más oscuro, más da
+  (toda en una cueva, buena parte de noche y en lo hondo, casi nada a pleno sol,
+  `sunlit`), y cinco rayos miden si lo que ilumina está cerca para que no
+  deslumbre (`_squint`). El cuerpo del buzo no le hace sombra
+  (`shadow_caster_mask`).
+- **Aire**: al entrar sale un aviso, y cuando el oxígeno justo alcanza para
+  volver (`way_out / CAVE_PACE`) el HUD pide volver con los metros que faltan.
+  Si te ahogas, la escena dice a cuánto quedaba la salida.
+- En las galerías la cápsula del buzo es la de un nadador tumbado
+  (`SWIM_HEIGHT`): por eso cabe por los pasos de 1 m. No se puede construir
+  dentro ni sobre una boca. Las cuevas salen en el mapa con su símbolo.
+- **Añadir o mover una**: `tools/scout_caves.gd -- cave_id` busca sitios donde
+  cabe bajo el fondo y `-- --check` mide los puestos; después, `check_caves.gd` y
+  una inmersión con `--dive` (sección 5).
 
 ### Jugador y personaje (primera persona "real")
 - `player.gd` (`Player`): física unificada agua / superficie / aire / vuelo (`EnvState`:
@@ -163,6 +231,12 @@ nada.
   `1 Ti + 1 Cu`), **sin regeneración automática de salud** (se cura comiendo
   comida marina `sea_lettuce` / `edible_clam` con `Q` o inventario), mejoras
   Mk1–Mk3 de linterna y máscara, y **Modo Vuelo** activado con **triple `ñ`**.
+  **Morir ahogado es una escena** (constantes `DROWN_*`, segundos en `sink_t()`):
+  sin aire el buzo trepa hacia la superficie cada vez con menos fuerza, late el
+  corazón y la vista se cierra; al final un brazo se estira hacia la luz y se
+  queda a un palmo (`DROWN_SHORT`), cede (`DROWN_LIMP`), el cuerpo se hunde y
+  todo se apaga (`DROWN_BLACK`) antes del texto. Cualquier otra muerte en el
+  agua acaba igual sin el brazo.
 - `diver_character.gd` (`DiverCharacter`): el modelo `diver.glb` (cuerpo +
   prendas como mallas separadas sobre el mismo esqueleto), ropa
   (`wear`/`take_off`), regiones ocultas, y el `AnimationPlayer` con los clips
@@ -171,8 +245,11 @@ nada.
   Elige el clip y la postura (`current_pose`: `stand`, `air`, `float`,
   `surface_crawl`, `surface_back`, `swim`) según `env_state` y velocidad real,
   y lo coloca de modo que los ojos del modelo queden en la cámara (en tierra los
-  pies se quedan en el suelo; en el aire se mantiene erguido; al nadar plano,
-  los hombros quedan bajo/tras la cámara y el tronco y piernas se ocultan).
+  pies se quedan en el suelo; en el aire se mantiene erguido). Tronco y piernas
+  se dibujan siempre: nadando, los ojos cuelgan del pecho por un cuello de dos
+  tramos (`eye_at(flex)`), así que al mirar abajo o subir se ve el propio cuerpo,
+  y la brazada gira con la mirada (`swim_turn`). El traje recibe un poco de la
+  luz del agua, o de la linterna en una cueva (`TORCH_FILL`).
   `cam_follow` hace que la cámara caiga con el cuerpo al morir.
 - `diver_arms.gd` (`DiverArms`, hijo de la cámara): **gestos y biomecánica
   procedural sobre los clips** con un `SkeletonModifier3D` (`_ArmPose`) que
@@ -216,19 +293,21 @@ nada.
     (`WIPE_REACH`; recalcularlo si cambia `WIPE_PATH`): el cristal solo queda
     limpio por donde ha pasado.
   - Recolectar: la mano derecha se estira y se cierra.
-  - Sin aire: ambas manos arañan hacia arriba.
+  - Sin aire: las manos trepan por turnos hacia la luz, con menos fuerza cada
+    vez, y al morir una se estira (`DROWN_REACH`) y se afloja (`DROWN_SLACK`).
   - Nadando en la superficie (espacio horizontal del cuerpo, nunca hacia el
     cielo al mirar arriba): **crol** con spline Catmull-Rom periódico
     (`CRAWL_KEYS`), rotación de torso/clavículas y patada de crol (flutter
     kick) en las piernas; hacia atrás, remado bajo de control (`BACK_SCULL_KEYS`).
   - En el aire (`air`, saltos / brechas): postura atlética de equilibrio y
     recepción en brazos y piernas, sin brazadas en el aire.
-  - Nadando bajo el agua: la braza capturada se gira hacia arriba/dentro en el
-    hombro (`SWIM_LIFT`, `SWIM_IN`) para que el deslizamiento se vea delante.
+  - Nadando bajo el agua: la braza capturada se gira hacia dentro en el hombro
+    (`SWIM_IN`) y sigue a la mirada; las palmas nunca pasan a menos de
+    `SWIM_CLEAR` (30 cm) de los ojos.
 - Shader `shaders/character.gdshader`: regiones del cuerpo en `UV2.x` (0
   cabeza, 1 torso, 2 brazo, 3 antebrazo, 4 mano, 5 muslo, 6 pierna, 7 pie);
   `hidden_regions` (máscara de bits), `front_only` (no dibuja caras
-  interiores en 1ª persona), `near_torso` (no dibuja el torso pegado a los
+  interiores en 1ª persona), `near_torso` (no dibuja lo que queda pegado a los
   ojos). La pasada de sombras dibuja siempre el buzo entero.
 
 ### Hábitat y construcción
@@ -242,7 +321,9 @@ nada.
   viñeta, daño, y **gotas en la máscara** (`WET_SHADER`: gotas que refractan,
   película de agua; `wipe` y `wipe_arc` son lo que la mano ha limpiado). Una
   ola sobre la cabeza recién salido deja el cristal igual de mojado, salvo si
-  la mano ya lo limpió.
+  la mano ya lo limpió. La vista que se cierra al ahogarse (`sight_rect`) lleva
+  delante su propia copia de la pantalla (`_sight_copy`): sin ella se come el
+  marco de la máscara. `show_death` / `hide_death`: el texto final.
 - `hud_icons.gd` (`HudIcons`): **iconos vectoriales propios** del HUD, el
   reloj, el inventario y los recursos. Cada icono es una lista de capas
   (trazo o relleno, color, trazado SVG en una rejilla de 24×24) en `GLYPHS`;
@@ -262,23 +343,37 @@ nada.
   (`DevMenu`, tecla `F9`), `game_menu.gd` (menú inicio/pausa/ajustes),
   `settings.gd`, `map_view.gd` (mapa M). El reloj de muñeca (`diver_arms.gd` →
   `_WatchFace`) es minimalista y muestra **solo iconos y arcos**.
-- `audio.gd`: buses Music/SFX, filtro bajo el agua. Los sonidos se sintetizan
-  con `tools/gen_audio.py` (no hay archivos de audio descargados).
+- `audio.gd`: buses Music/SFX, filtro bajo el agua, `muffle(k)` (el oído que se
+  va al ahogarse) y `cave(k)` (el eco de una cueva). Los sonidos se sintetizan
+  con `tools/gen_audio.py` (no hay archivos de audio descargados), también el
+  latido y la última bocanada (`heartbeat.wav`, `drown.wav`).
+- `map_view.gd`: además de las islas, marca las cuevas en el mapa grande y en el
+  pequeño.
 
 ### Shaders (`shaders/`)
 `water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
-Snell), `seafloor` (arena con ondas + musgo marino + cáusticas), `volcanic_rock`
-(las rocas de Blender: sus mapas horneados albedo/normal/ORM, detalle triplanar
-de basalto de cerca, una alfombra de césped de algas en las caras que miran
+Snell), `seafloor` (arena de verdad: ondas que se bifurcan, granos, conchas y
+guijarros según la zona, coladas de lava que asoman con el borde comido por la
+arena, césped de algas y cáusticas), `volcanic_rock`
+(las rocas de Blender: sus mapas horneados albedo/normal/ORM; de cerca, encima, la
+misma lava del fondo (`lava_*`, relieve, grietas y costras rosas) por los tres
+ejes según la cara real de la piedra y no su normal suavizada, que dejaba
+chorretones; una alfombra de césped de algas en las caras que miran
 arriba (el musgo del fondo en coordenadas de mundo, por manchas, menos en lo
 hondo y nunca en grietas) y una falda de arena que sigue el plano real del fondo bajo
 cada roca, con el color del terreno; ambos van en los datos de instancia del
 MultiMesh, ver `Seabed.skirt_data`), `rock` (basalto triplanar de fumarolas y
 columnas), `god_rays` (haces de sol bajo el agua, ver abajo), `flora` (corales,
-palmas marinas y hierba opacos con Early-Z), `algae_cutout` (césped de roca,
+palmas marinas, anguilas jardineras… opacos con Early-Z), `algae_cutout` (césped de roca,
 *Caulerpa* y *Sargassum* recortados por alfa que ondean con la corriente; sube
 la cobertura según el mip que muestrea y, con `foliage_normals`, sombrea cada
-mata como una sola masa por las dos caras), `creature` (patrones de fauna y ondulación al nadar),
+mata como una sola masa por las dos caras), `creature` (patrones de fauna,
+escamas una a una con `scale_edge` y ondulación al nadar), `ore` (cristales
+facetados), `cave_rock` (la roca de las cuevas: por dentro del tubo no manda la
+gravedad sino el flujo de la lava; costras de esponja en la penumbra, limo en el
+suelo), `cave_line` (el hilo guía, que devuelve la luz de la linterna),
+`cave.gdshaderinc` (la oscuridad de las cuevas, incluida en todo lo que puede
+estar dentro de una),
 `character`, `neoprene` (reloj/guantes), `sky`, `ui_blur`. Uniformes globales en
 `project.godot` → `[shader_globals]` (texturas del fondo, posición del
 jugador, corriente...).
@@ -323,20 +418,34 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   Skin, 30 fps* en `animation/`, añadirla a `CLIPS` en el script (nombre →
   archivo, si es bucle), volver a ejecutar, y si es bucle añadirla a
   `DiverCharacter.LOOPS`. Después usarla en `DiverBody._process`.
-- `tools/blender_pipeline/build_seafloor_sand.py` (+ `pbr_bake_utils.py`):
-  mapas PBR de arena con ondas, repetibles, horneados en Cycles →
-  `assets/textures/seafloor/sand_{albedo,normal,roughness,height}.png`.
-  `tools/blender_pipeline/run_all.ps1` regenera la arena y las rocas.
-- `make_seafloor.py`: texturas de basalto `rock_*.png`; la arena antigua de
-  granos solo se hornea con `--sand` (sobrescribiría la arena con ondas).
+- `make_seabed_maps.py [-- ripple grain grit lava cave]`: los mapas del fondo
+  abierto, repetibles, solo con numpy → `assets/textures/seafloor/`: ondas de
+  arena que se bifurcan (`ripple`), los granos (`grain`), lo que hay encima
+  (`grit_*`: guijarros, conchas, coral roto; el alfa es el rango de cada pieza y
+  el shader decide cuántas se ven), la colada pahoehoe (`lava_*`) y la roca de
+  las cuevas (`cave_wall_*`, `cave_floor_*`). La cabecera del script explica
+  qué guarda cada canal.
+- `make_seafloor.py`: texturas de basalto `rock_*.png`. La arena antigua
+  (`--sand`, y `tools/blender_pipeline/build_seafloor_sand.py`) ya no se usa.
+- `make_caves.py [-- cave_id ...] [--voxel=0.2] [--plan=PNG] [--views=PNG]
+  [--noexport]`: las cuevas submarinas → `assets/caves/<id>.glb` + `.json`. Cada
+  una es un campo de distancia: bocas, galerías (`runs`, puntos de control),
+  salas, columnas, derrumbes y grietas (tabla `CAVES`). `check()` comprueba que
+  un buzo pasa (0,55 m a cada lado) por cada punto de cada galería. A la
+  calidad final (0,2) tarda 1–2 min por cueva; para bocetos, `--voxel=0.3`.
+- `make_bottom_life.py`: estrellas y pepinos de mar, anguilas jardineras y
+  cangrejo cigarra → `assets/reef/`. Los colores van en los vértices.
+- `make_ores.py`: los minerales (cuarzo, calcopirita con malaquita, ilmenita)
+  como cristales sobre una piedra del propio set volcánico → `assets/ores/`;
+  los dibuja `ore.gdshader`.
 - `make_volcanic_rocks.py`: el set de rocas volcánicas originales →
   `assets/reef/rocks/<id>.glb` + `<id>_albedo.png` (sRGB), `<id>_normal.png`
   (tangente, OpenGL) y `<id>_orm.png` (R = AO, G = rugosidad). Bloques de
   basalto facetados con grietas (`basalt_boulder_0..3`), repisas de coladas
   con salientes y socavones (`lava_ledge_0..2`), pináculos
   (`lava_pinnacle_0..1`), losas de lava rota (`lava_slab_0..1`), un arco
-  macizo con su abertura (`rock_arch_0`), una cueva con túnel y tragaluz
-  (`rock_cave_0`), cascajo (`rubble_0..2`) y las formaciones del canal: un
+  macizo con su abertura (`rock_arch_0`), una repisa que da cobijo
+  (`lava_overhang_0`), cascajo (`rubble_0..2`) y las formaciones del canal: un
   tubo de lava de 36 m con dos tragaluces y un derrumbe (`lava_tube_0`), una
   grieta navegable con dos bloques encajados como puentes (`lava_fissure_0`),
   una pared con cornisas y huecos por debajo (`lava_wall_0`), un arrecife de
@@ -355,7 +464,7 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef_rocks.py`: las texturas repetibles de basalto (`rock_*.png`) y
   musgo (`moss_*.png`) → `assets/textures/seafloor/` (laderas del fondo y
   detalle cercano de las rocas).
-- `make_reef.py`: esculpe 47 modelos orgánicos de arrecife (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, praderas marinas, anémonas y las algas de Galápagos: palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario), y lo que el buzo se lleva a la boca, a escala real y con más detalle porque se ve a un palmo: `oyster_held`, `oyster_meat` y `ulva_held` (`AssetFactory.held_food_material`, más oscuro que el del fondo para que no se queme al sol). Una piel abierta puede salir del revés (Blender la dibuja igual, Godot no): `finish_and_export(..., facing=)` dice qué lado se ve. `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
+- `make_reef.py`: esculpe los modelos orgánicos de arrecife (unos 45) (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos, como ménsulas pegadas a la roca en todo su ancho para que nunca se vea de qué cuelgan (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, anémonas y las algas de Galápagos (nunca praderas de hierba: *Padina* en abanicos `padina` y *Codium* en dedos `codium` ocuparon su sitio, las dos del oeste del archipiélago): palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario), y lo que el buzo se lleva a la boca, a escala real y con más detalle porque se ve a un palmo: `oyster_held`, `oyster_meat` y `ulva_held` (`AssetFactory.held_food_material`, más oscuro que el del fondo para que no se queme al sol). Una piel abierta puede salir del revés (Blender la dibuja igual, Godot no): `finish_and_export(..., facing=)` dice qué lado se ve. `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - `make_gear.py`: el equipo del buzo → `assets/gear/*.glb`. `dive_computer`
@@ -470,20 +579,22 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--mask=0\|1\|2`, `--fov=N` | máscara equipada (Mk1–Mk3) / campo de visión, solo para esa ejecución |
 | `--press=acción@T[-T2],...` | pulsa acciones en el segundo T (o las mantiene hasta T2) e imprime cada cambio de la máscara. También teclas por su nombre (`tab@2`) y gestos sueltos (`arms.grab@2`). Ej.: `--press=move_forward@0.5-7,toggle_mask@8.5`. Con `--headless --fixed-fps 30` y `--quit=N`, 14 s de juego tardan 8 |
 | `--surft=T --wet=W` | mantener la animación de salir a la superficie en T s con agua W en la máscara |
-| `--oxygen=N --health=N` | valores iniciales (`--oxygen=0` ahogándose) |
+| `--oxygen=N --health=N --hunger=N` | valores iniciales (`--oxygen=0` ahogándose) |
 | `--time=H` | hora del día |
 | `--tp` | cámara detrás del buzo (solo depuración) |
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
 | `--specimens`, `--school=angel\|surgeon\|idol\|parrot`, `--sealife=`, `--fish=` | fauna |
-| `--near=malla` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño |
+| `--near=malla [--near_dist=M] [--near_t=S]` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño (o a M metros); con `--near_t` lo busca en el segundo S, para lo que vive en una cueva, que tarda en poblarse |
+| `--site=ID[,N] --at=x,y,z --to=x,y,z` | pone la cámara junto a la formación o la cueva N de ese diseño, en sus propias coordenadas (la primera galería corre hacia +x; y = 0 es el borde de la boca). Con `--exact --hover` |
+| `--dive=far\|all\|sharks [--part=0/3] [--mortal]` | con `--site=cave_…`: un piloto (`tools/cave_pilot.gd`) nada con las teclas hasta el rincón más lejano y vuelve (`far`), recorre cada galería y sala (`all`) o sigue a cada tiburón en su ronda (`sharks`); imprime el aire gastado y dónde se atasca. Con `--headless --fixed-fps 30` va mucho más rápido que el tiempo real |
 | `--gputime` | imprime `[Perf] gpu=… cpu=… scripts=… physics=… tris=… draws=…` (tiempos: media de 120 fotogramas antes de `--frames`; `scripts` es todo `_process` y las llamadas diferidas, de `process_frame` a `frame_pre_draw`, y `physics` el paso de física; triángulos y draw calls del último): mide el coste real de la GPU y de la lógica |
 | `--spin=grados_s --drift=m_s --shots=F1,F2,...` | gira la vista y desliza la cámara (con `--hover`) y guarda `<shot>_F.png` en esos fotogramas: comprobar que nada parpadea ni desaparece al moverse (rayos de sol, LOD) |
 | `--exact` | con `--pos`, respeta la y exacta (no la eleva sobre el terreno): cuevas, túneles |
 | `--trace=N` | imprime `[Test] frame F pos (x, y, z)` cada N fotogramas: con `--swim`, comprobar que el buzo cruza una cueva sin chocar con muros invisibles (o que una pared sí lo para) |
 | `--flora=PÁGINA [--flora_yaw=GRADOS] [--flora_dist=M]` | galería de toda la flora del fondo y de los recursos, 5 modelos por página con su id, material y tamaño natural (girados y a la distancia que pidas); la página 0 imprime `[Flora] id triángulos tamaño` |
 | `--proto=id@x,z,yaw[,pitch[,escala]];...` | coloca formaciones de `assets/reef/rocks/` que aún no están en el mundo, con su colisión, apoyadas en el punto más bajo del suelo y quitando la flora y las rocas que tapan: probar bocetos en su sitio antes de añadirlos a `Seabed.FORMATIONS` |
-| `--hitch=MS` | imprime cada fotograma más lento que MS (tras el arranque) con la posición del buzo: con `--drift` localizar tirones al cargar chunks |
-| `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 cruces. También cuenta los pasos de pez en la arena (a menos de 0,3 m de ella) o fuera del agua (a menos de 0,2 m de la ola): deben quedar en un puñado (~0,01 % de los pasos) |
+| `--hitch=MS` | imprime cada fotograma más lento que MS (tras el arranque) con la posición del buzo y lo que tardó la cueva cercana: con `--drift` localizar tirones al cargar chunks o cuevas |
+| `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 cruces (la costra de las cuevas cuenta aparte, como `cave`). **Con ventana**: sin gráficos los peces no tienen posición de verdad. También cuenta los pasos de pez en la arena (a menos de 0,3 m de ella) o fuera del agua (a menos de 0,2 m de la ola): deben quedar en un puñado (~0,01 % de los pasos) |
 | `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
 Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
@@ -495,7 +606,9 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   debe tocar la superficie de la que crece (no flotar ni quedar enterrada),
   su cuerpo no debe empezar dentro de una roca ni atravesarla por un lado, y
   no puede estar metida en otra planta (las mismas pruebas que usa
-  `WorldDecor` al colocarlas). Imprime ms por chunk, las plantas por familia
+  `WorldDecor` al colocarlas); tampoco vale que solo asomen las puntas ni que se
+  vea lo que la sostiene. `--list=familia` dice dónde hay de una planta, animal
+  o roca, para ir a verla con `--pos`. Imprime ms por chunk, las plantas por familia
   con sus fallos y por qué se descartaron sitios al colocar; falla con más
   de un 0,5 % de plantas mal puestas. Con `--map=salida.png` dibuja además
   una vista cenital de esos chunks (0,5 m por píxel): el fondo sombreado por
@@ -505,6 +618,15 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   morado, abanicos y coral negro rojo, anémonas rosa, erizos negro, costras y
   conchas blanco). Sirve para ver dónde se junta la vida y dónde queda la
   arena desnuda.
+- `godot --headless --path . -s tools/check_caves.gd [-- --only=cave_gruta] [--every]`:
+  trae cada cueva como el juego (con `--every`, las 25), la puebla y comprueba
+  que un buzo cabe por el centro de cada galería, que desde cada punto hay
+  camino a la salida, que ningún tiburón roza la roca, que lo que crece está
+  bien sujeto y que el juego sabe quién está dentro y quién encima. Debe dar 0
+  fallos. Por diseños en paralelo tarda menos de un minuto.
+- `godot --headless --path . -s tools/scout_caves.gd -- cave_id | --check`:
+  busca dónde cabe una cueva bajo el fondo, o mide los puestos de
+  `Caves.SITES` (roca sobre cada galería, borde nivelado, sin tocarse).
 - `python tools/texture_imports.py`: importa comprimidos (VRAM) y con mipmaps
   los mapas horneados de rocas y flora, también las tarjetas de algas con alfa
   (normales en modo normal-map/RGTC) y borra la copia importada vieja; después
@@ -517,13 +639,16 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   huesos en `_process`: compruébalas con capturas.
 - Para ver una animación en el tiempo: varias capturas con `--frames`
   distintos y unirlas en una hoja con Pillow.
-- Los avisos "ObjectDB instances were leaked at exit" ya existían; no son
-  errores nuevos. Busca `SCRIPT ERROR` / `Parse Error`.
+- Los avisos "ObjectDB instances were leaked at exit" y "BUG: Unreferenced
+  static string" (al cortar una prueba) ya existían; no son errores nuevos. Busca `SCRIPT ERROR` / `Parse Error`.
 - Los argumentos con comas se citan en PowerShell: `'--pos=x,y,z'`.
-- En el Canal Bolívar `--gputime` da ~14 ms de GPU y ~6 ms de scripts por
-  fotograma (`scripts=`; eran ~41 ms antes de aligerar los bancos de peces),
-  y las ventanas de prueba marcan ~70–80 FPS. Para medir rendimiento usa
-  `--gputime` (unos 12–13 ms de GPU en la GTX 1650 a 1080p fuera del canal).
+- Si algo sale quemado o de plástico bajo el agua, mira primero tres cosas en su
+  shader: el brillo especular (la piedra mojada casi no brilla bajo el agua), las
+  cáusticas (de cerca una sola banda llena la pantalla) y la linterna.
+- Rendimiento de referencia (`--gputime`, GTX 1650 a 1080p, GPU / scripts en
+  ms): salida 10,6 / 6,6; junto a la boca de la cueva del canal 10,7 / 10,0;
+  dentro del pozo 12,8 / 9,0; en las salas 12–13 / 4–7; en las cámaras
+  profundas, sin sol ni terreno, 6,4 / 7,1. El límite para 60 FPS es 16,6.
   El tiempo de GPU cambia hasta 5 ms
   de una ejecución a otra con la misma escena: compara A/B alternando y
   repitiendo. Para desglosarlo por pasada (prepase de profundidad, sombras,
