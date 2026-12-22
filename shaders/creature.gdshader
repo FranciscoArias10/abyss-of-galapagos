@@ -58,7 +58,7 @@ uniform vec3 mouth_min = vec3(-0.75, -1.0, -2.1);
 uniform vec3 mouth_max = vec3(0.75, -0.3, 0.3);
 uniform float mouth_mask = 0.0;       // +1 jaw floor (faces up), -1 mouth roof (faces down)
 
-global uniform vec3 player_pos;
+#include "res://shaders/cave.gdshaderinc"
 
 instance uniform float swim_phase = 0.0;
 instance uniform float swim_amount = 1.0;
@@ -250,7 +250,10 @@ void fragment() {
 		bump += (T * (vnoise(pp + vec3(0.0, 0.0, 0.45)) - n0) + B * (vnoise(pp + vec3(0.0, 0.45, 0.0)) - n0)) * pore_strength * 6.0;
 	}
 	NORMAL = normalize(NORMAL + bump * (1.0 - glow_mask));
-	RIM = rim;
+	float dark = cave_dark((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	AO = 1.0 - 0.66 * dark;
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
+	RIM = rim * (1.0 - 0.8 * dark);
 	RIM_TINT = 0.6;
 	EMISSION = emission.rgb * emission_energy * (1.0 - glow_mask) + glow_mask * glow_color.rgb * glow;
 }

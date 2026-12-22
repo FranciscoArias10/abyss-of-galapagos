@@ -157,6 +157,11 @@ static func lava_field(x: float, z: float) -> float:
 
 
 static func height_at(x: float, z: float) -> float:
+	return Formations.dug(x, z, raw_height(x, z))
+
+
+## The ground without the pits of the sea caves (Formations.dug).
+static func raw_height(x: float, z: float) -> float:
 	_init_noise()
 	var d := coast_distance(x, z)
 	var h := base_height(d)
@@ -177,6 +182,11 @@ static func height_at(x: float, z: float) -> float:
 		var inland := sstep(4.0, 40.0, -d)
 		h += (n1 * 4.0 + n2 * 1.2 + lumps * 0.8) * inland
 	return h
+
+
+## Gentle swells of the sand, about -1 .. 1.
+static func ripple(x: float, z: float) -> float:
+	return _n2.get_noise_2d(x * 2.4, z * 2.4) * 2.0
 
 
 ## The ground as it is drawn: the height on the triangles of the loaded chunk
@@ -222,6 +232,8 @@ static func normal_at(x: float, z: float) -> Vector3:
 static func biome_at(p: Vector3) -> String:
 	var d := coast_distance(p.x, p.z)
 	var isl := island_name(p.x, p.z)
+	if p.y < -3.0 and Formations.shade(p) > 0.3:
+		return "Cueva del Canal Bolívar" if Vector2(p.x, p.z).length() < 160.0 else "Cueva de %s" % isl
 	if d < 0.0:
 		return "Isla %s" % isl
 	if trench_factor(p.x, p.z) > 0.35 and p.y < -60.0:
@@ -294,6 +306,7 @@ func _process(_delta: float) -> void:
 	var g := Game.instance
 	if g and g.player:
 		var p := g.player.global_position
+		Formations.scout(p)
 		var far_jump := Vector2i(floori(p.x / CHUNK), floori(p.z / CHUNK)) - _center
 		update_around(p, far_jump.length_squared() > 8)
 
@@ -399,7 +412,7 @@ func _build_far() -> void:
 	hs.resize(nx * nz)
 	for j in nz:
 		for i in nx:
-			hs[j * nx + i] = height_at(x0 + i * FAR_STEP, z0 + j * FAR_STEP) - 0.4
+			hs[j * nx + i] = raw_height(x0 + i * FAR_STEP, z0 + j * FAR_STEP) - 0.4
 	for j in nz:
 		for i in nx:
 			var idx := j * nx + i
@@ -459,6 +472,11 @@ static func color_for(x: float, z: float, h: float, up: float) -> Color:
 	c2 = c2.lerp(ochre, vf * 0.7 * (1.0 - steep * 0.5))
 	var sandy := (1.0 - steep) * (1.0 - tf * 0.9) * (1.0 - vf * 0.6) * (1.0 - depthk * 0.4)
 	sandy *= 1.0 - lava_field(x, z) * sstep(4.0, 14.0, coast_distance(x, z))
+	# the sand that has drifted into a cave: no film of algae on it
+	var cave := Formations.pit_share(x, z)
+	if cave > 0.0:
+		c2 = c2.lerp(sand, cave * 0.8)
+		sandy = lerpf(sandy, 1.0, cave)
 	return Color(c2.r + nn, c2.g + nn, c2.b + nn, clampf(sandy, 0.0, 1.0))
 
 

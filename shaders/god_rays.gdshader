@@ -9,6 +9,7 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled, world_vertex_coords;
 
 uniform vec3 ray_dir = vec3(0.0, -1.0, 0.0);   // direction the light travels (down)
+uniform vec3 sky_dir = vec3(0.0, -1.0, 0.0);   // the same for the beams in the caves (_sky_beams)
 uniform float strength = 1.0;                  // day / underwater / habitat fade from main.gd
 uniform float intensity = 0.55;
 uniform float fog_density = 0.03;
@@ -16,31 +17,35 @@ uniform float soft_depth = 1.8;                // metres over which a shaft melt
 uniform vec4 color_top : source_color = vec4(0.80, 0.97, 1.0, 1.0);
 uniform vec4 color_deep : source_color = vec4(0.32, 0.80, 0.94, 1.0);
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
+#include "res://shaders/cave.gdshaderinc"
 
 varying vec3 v_wp;
 varying float v_len;
 varying float v_power;
 varying float v_seed;
 varying float v_fine;    // 1 for the thin close-range layer
+varying float v_sky;     // 1 for the beam that falls through the roof of a cave
 
 void vertex() {
 	// MODEL_MATRIX holds this shaft's instance transform: its top, just under the surface
 	vec3 top = MODEL_MATRIX[3].xyz;
-	v_fine = step(1.5, INSTANCE_CUSTOM.x);
+	v_sky = step(3.5, INSTANCE_CUSTOM.x);
+	v_fine = step(1.5, INSTANCE_CUSTOM.x) - v_sky;
 	v_seed = fract(INSTANCE_CUSTOM.x);
 	float width = INSTANCE_CUSTOM.y;
 	v_len = INSTANCE_CUSTOM.z;
 	v_power = INSTANCE_CUSTOM.w;
 	float v = UV.y;
-	vec3 c = top + ray_dir * (v * v_len);
+	vec3 dir = mix(ray_dir, sky_dir, v_sky);
+	vec3 c = top + dir * (v * v_len);
 	// the waves overhead move the light about a little (more at the far end)
 	float t = TIME * 0.31 + v_seed * 40.0;
-	c.xz += vec2(sin(t), cos(t * 0.83)) * (0.22 * v);
+	c.xz += vec2(sin(t), cos(t * 0.83)) * (mix(0.22, 0.06, v_sky) * v);
 	vec3 cam = INV_VIEW_MATRIX[3].xyz;
-	vec3 side = cross(ray_dir, cam - c);
+	vec3 side = cross(dir, cam - c);
 	float sl = length(side);
 	side = sl > 1e-4 ? side / sl : vec3(1.0, 0.0, 0.0);
-	float w = width * mix(0.8, 1.35, v);      // shafts spread a little with depth
+	float w = width * mix(mix(0.8, 0.95, v_sky), mix(1.35, 1.1, v_sky), v);      // shafts spread a little with depth
 	VERTEX = c + side * ((UV.x - 0.5) * w);
 	v_wp = VERTEX;
 }
@@ -55,9 +60,9 @@ void fragment() {
 	// light is uneven along a shaft too: brighter and dimmer stretches drifting down
 	float pulses = 0.7 + 0.3 * sin(along * 0.42 - TIME * 0.55 + v_seed * 23.0);
 	// fades in under the surface and out with depth and toward the end
-	float fade_in = smoothstep(0.0, 3.5, along);
+	float fade_in = smoothstep(0.0, mix(3.5, 0.8, v_sky), along);
 	float absorb = exp(-along / 20.0);
-	float fade_end = 1.0 - smoothstep(0.45, 1.0, UV.y);
+	float fade_end = 1.0 - smoothstep(mix(0.45, 0.7, v_sky), 1.0, UV.y);
 	// melts into the seabed / rocks instead of cutting a hard line
 	// (open water behind: the depth buffer still holds its clear value, which
 	// does not unproject to a usable distance, so it counts as infinitely far)
@@ -81,6 +86,8 @@ void fragment() {
 	// slow shimmer as the waves above focus and spread the light
 	float shimmer = 0.72 + 0.28 * sin(TIME * (0.45 + 0.5 * v_seed) + v_seed * 50.0);
 	float a = core * streaks * pulses * fade_in * absorb * fade_end * soft * near * far * phase * shimmer;
+	// no other light gets under the roof of a cave
+	a *= 1.0 - (1.0 - v_sky) * min(cave_dark(v_wp) * 2.5, 1.0);
 	ALBEDO = mix(color_top.rgb, color_deep.rgb, clamp(along / 22.0, 0.0, 1.0));
 	ALPHA = clamp(a * v_power * intensity * strength, 0.0, 1.0);
 }

@@ -27,6 +27,7 @@ const MAX_LEN := 34.0        # longest shaft (m)
 const FINE_CELL := 2.5       # thin close-range shafts
 const FINE_HALF := 9         # 19 x 19 cells: 22.5 m * 0.66 = 14.9 m > their 13.5 m fade-out
 const FINE_CHANCE := 0.35
+const MAX_SKY := 12          # beams through the roofs of the caves near
 
 var mat: ShaderMaterial
 var _cell := Vector2i(1 << 30, 1 << 30)
@@ -41,7 +42,7 @@ func build() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = _ribbon()
-	mm.instance_count = (HALF * 2 + 1) * (HALF * 2 + 1) + (FINE_HALF * 2 + 1) * (FINE_HALF * 2 + 1)
+	mm.instance_count = (HALF * 2 + 1) * (HALF * 2 + 1) + (FINE_HALF * 2 + 1) * (FINE_HALF * 2 + 1) + MAX_SKY
 	mm.visible_instance_count = 0
 	# the shader places the vertices: cull against the whole window instead
 	var box := AABB(Vector3(-CELL * (HALF + 8), -MAX_LEN - 4.0, -CELL * (HALF + 8)),
@@ -97,7 +98,8 @@ static func ray_direction(sun_dir: Vector3) -> Vector3:
 
 
 ## strength: 0 hides them (night, above water, inside the habitat).
-func update(cam: Vector3, sun_dir: Vector3, strength: float, fog_density: float) -> void:
+## light: where the light comes from (the shadows' direction, not refracted).
+func update(cam: Vector3, sun_dir: Vector3, strength: float, fog_density: float, light: Vector3) -> void:
 	visible = strength > 0.003 and cam.y < 4.0
 	if not visible:
 		return
@@ -112,8 +114,9 @@ func update(cam: Vector3, sun_dir: Vector3, strength: float, fog_density: float)
 		if axis.distance_to(_axis) > 0.05:
 			_shafts.clear()   # lengths depend on the slant
 		_axis = axis
-		_layout(cell, fine, axis)
+		_layout(cell, fine, axis, light)
 	mat.set_shader_parameter("ray_dir", axis)
+	mat.set_shader_parameter("sky_dir", -light)
 	mat.set_shader_parameter("strength", strength)
 	mat.set_shader_parameter("fog_density", fog_density)
 
@@ -121,7 +124,7 @@ func update(cam: Vector3, sun_dir: Vector3, strength: float, fog_density: float)
 ## Two layers on fixed world grids: broad shafts every few metres out to the
 ## haze, and thin ones close around you (the beams that, looking up, run all
 ## the way to the sun). The thin layer has its own short fade-out radius.
-func _layout(cell: Vector2i, fine: Vector2i, axis: Vector3) -> void:
+func _layout(cell: Vector2i, fine: Vector2i, axis: Vector3, light: Vector3) -> void:
 	_cell = cell
 	_fine = fine
 	var origin := Vector3(cell.x * CELL, 0.0, cell.y * CELL)
@@ -139,9 +142,31 @@ func _layout(cell: Vector2i, fine: Vector2i, axis: Vector3) -> void:
 				mm.set_instance_transform(n, Transform3D(Basis(), Vector3(d[0], -0.25, d[1]) - origin))
 				mm.set_instance_custom_data(n, Color(d[2], d[3], d[4], d[5]))
 				n += 1
+	n = _sky_beams(mm, n, origin, light)
 	mm.visible_instance_count = n
 	if _shafts.size() > 6000:
 		_shafts.clear()
+
+
+## The beams that fall into the caves near through the holes in their roofs, along the
+## light that draws their bright patch on the floor.
+func _sky_beams(mm: MultiMesh, n: int, origin: Vector3, light: Vector3) -> int:
+	var last := mini(mm.instance_count, n + MAX_SKY)
+	if light.y < 0.3:
+		return n
+	for e: Dictionary in Formations.by(Vector2(origin.x, origin.z)):
+		for s: Array in (Formations.CAVES.get(e["id"], {}) as Dictionary).get("sky", []):
+			if n >= last:
+				return n
+			var top := (e["xf"] as Transform3D) * Vector3(s[0], s[1], s[2])
+			var under := top - light * 6.0 / light.y
+			var length := clampf((top.y - Terrain.height_at(under.x, under.z) + 0.8) / light.y, 3.0, 13.0)
+			mm.set_instance_transform(n, Transform3D(Basis(), top - origin))
+			# seed + 4 tells the shader it is one of these
+			mm.set_instance_custom_data(n, Color(4.0 + fposmod(top.x * 0.37, 1.0), float(s[3]) * float(e["s"]) * 1.7, length,
+					1.7 * exp(top.y / 26.0) * smoothstep(0.35, 0.7, light.y)))
+			n += 1
+	return n
 
 
 ## The shaft of one grid cell (empty if it has none): [x, z, seed, width,

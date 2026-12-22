@@ -402,3 +402,80 @@ static func bluechin_parrotfish() -> ArrayMesh:
 		"scale_strength": 0.55, "scale_density": 35.0,
 		"z_head": -0.24, "body_length": 0.52, "wave_len": 0.55, "amp": 0.03, "time_freq": 6.0,
 	}))
+
+
+# The dwellers of the sea caves (WorldDecor._cave_fauna).
+
+## Panamic soldierfish (Myripristis leiognathus), ~20 cm: red, deep-bodied, with huge
+## dark eyes; hangs in groups in the dark of the caves by day.
+static func soldierfish() -> ArrayMesh:
+	var mb := MB.new()
+	var L := 0.23
+	var depth := 0.098
+	_fish_body(mb, L, depth, 0.40, 0.85, Color(1, 1, 1), Color(1.0, 0.62, 0.55), 0.9, Color(1.0, 0.55, 0.45))
+	for sx in [-1.0, 1.0]:
+		# the eye, a third of the head, in its silver ring
+		sphere(mb, Vector3(sx * 0.0128, depth * 0.10, -L * 0.375), 0.0150, Color(1.0, 0.9, 0.86), 10, 8, Vector3(0.45, 1.0, 1.0))
+		sphere(mb, Vector3(sx * 0.0158, depth * 0.10, -L * 0.377), 0.0118, EYE, 10, 8, Vector3(0.5, 1.0, 1.0))
+		# the dark bar behind the gills
+		plate(mb, [Vector2(-L * 0.225, -depth * 0.22), Vector2(-L * 0.235, depth * 0.30), Vector2(-L * 0.205, depth * 0.31), Vector2(-L * 0.195, -depth * 0.24)],
+			Vector3(sx * 0.0186, 0, 0), Vector3.BACK, Vector3.UP, 0.002, Color(0.35, 0.06, 0.05), false)
+	return mb.commit(material({
+		"albedo": Color(0.80, 0.20, 0.13), "belly_color": Color(0.96, 0.66, 0.58),
+		"belly_line": 0.0, "belly_soft": 0.05, "metallic": 0.1, "roughness": 0.45, "rim": 0.15, "countershade": 0.75,
+		"stripe_color": Color(0.96, 0.58, 0.48, 0.45), "stripe_freq": 62.0, "stripe_axis": 0.0, "stripe_sharp": 0.3,
+		"scale_strength": 0.5, "scale_density": 48.0,
+		"z_head": -0.115, "body_length": 0.25, "wave_len": 0.34, "amp": 0.018, "time_freq": 5.0,
+	}))
+
+
+## Whitetip reef shark (Triaenodon obesus), ~1.6 m: slender, grey-brown, a short blunt
+## head and white tips on the first dorsal and the upper tail lobe. Its belly is at y = -0.1.
+static func whitetip() -> ArrayMesh:
+	var mb := MB.new()
+	var skin := Color(0.46, 0.44, 0.41)
+	var fin := Color(0.38, 0.365, 0.345)
+	var white := Color(0.97, 0.97, 0.95)
+	loft(mb, [
+		[-0.80, 0.045, 0.018, -0.030], [-0.775, 0.078, 0.036, -0.026], [-0.72, 0.100, 0.055, -0.018], [-0.63, 0.112, 0.074, -0.008],
+		[-0.50, 0.114, 0.092, 0.0], [-0.34, 0.112, 0.104, 0.004], [-0.15, 0.106, 0.104, 0.004], [0.05, 0.090, 0.090, 0.004],
+		[0.25, 0.066, 0.070, 0.006], [0.42, 0.043, 0.050, 0.010], [0.55, 0.029, 0.037, 0.014], [0.64, 0.020, 0.028, 0.018]], 16, skin, 0.22)
+	for sx in [-1.0, 1.0]:
+		sphere(mb, Vector3(sx * 0.098, 0.018, -0.675), 0.012, Color(0.80, 0.82, 0.70), 8, 6, Vector3(0.5, 0.8, 1.2))
+		sphere(mb, Vector3(sx * 0.103, 0.018, -0.675), 0.0075, EYE, 6, 5, Vector3(0.5, 0.9, 1.1))
+		# nasal flaps
+		plate(mb, [Vector2(0.0, 0.0), Vector2(0.018, -0.004), Vector2(0.014, -0.022), Vector2(-0.002, -0.018)],
+			Vector3(sx * 0.052, -0.045, -0.782), Vector3(sx, 0, 0.2).normalized(), Vector3.UP, 0.006, skin, false)
+		# gill slits
+		for g in 5:
+			plate(mb, [Vector2(-0.032, -0.0025), Vector2(0.030, -0.0025), Vector2(0.030, 0.0025), Vector2(-0.032, 0.0025)],
+				Vector3(sx * 0.1135, -0.006, -0.475 + g * 0.026), Vector3.UP, Vector3.BACK, 0.004, Color(0.16, 0.15, 0.14))
+		# pectorals, broad and held out flat, and pelvics
+		var U := Vector3(sx, -0.12, 0).normalized()
+		plate(mb, [Vector2(0.06, -0.40), Vector2(0.20, -0.31), Vector2(0.335, -0.17), Vector2(0.315, -0.135), Vector2(0.18, -0.175), Vector2(0.07, -0.21)],
+			Vector3(0, -0.055, 0), U, Vector3.BACK, 0.016, fin)
+		plate(mb, [Vector2(0.03, 0.10), Vector2(0.115, 0.175), Vector2(0.10, 0.205), Vector2(0.03, 0.20)],
+			Vector3(0, -0.062, 0), Vector3(sx, -0.35, 0).normalized(), Vector3.BACK, 0.010, fin)
+	# first dorsal, set far back, its tip white; the second almost as large; anal fin
+	plate(mb, [Vector2(-0.10, 0.09), Vector2(0.0, 0.20), Vector2(0.045, 0.232), Vector2(0.088, 0.222), Vector2(0.085, 0.16), Vector2(0.11, 0.085)],
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.014, fin)
+	plate(mb, [Vector2(0.028, 0.213), Vector2(0.052, 0.248), Vector2(0.082, 0.262), Vector2(0.094, 0.250), Vector2(0.090, 0.212)],
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.015, white)
+	plate(mb, [Vector2(0.28, 0.066), Vector2(0.35, 0.135), Vector2(0.395, 0.150), Vector2(0.40, 0.115), Vector2(0.42, 0.055)],
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.010, fin)
+	plate(mb, [Vector2(0.31, -0.050), Vector2(0.375, -0.118), Vector2(0.415, -0.122), Vector2(0.42, -0.035)],
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.010, fin)
+	# the tail: a long upper lobe tipped with white, a short lower one
+	plate(mb, [Vector2(0.60, 0.045), Vector2(0.70, 0.115), Vector2(0.84, 0.205), Vector2(0.86, 0.175), Vector2(0.77, 0.08),
+		Vector2(0.725, 0.02), Vector2(0.735, -0.045), Vector2(0.72, -0.085), Vector2(0.655, -0.035), Vector2(0.61, -0.008)],
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.014, fin)
+	plate(mb, [Vector2(0.80, 0.176), Vector2(0.865, 0.228), Vector2(0.888, 0.215), Vector2(0.862, 0.168), Vector2(0.822, 0.142)],
+		Vector3.ZERO, Vector3.BACK, Vector3.UP, 0.015, white)
+	return mb.commit(material({
+		"albedo": Color(1.0, 1.0, 1.0), "belly_color": Color(0.80, 0.79, 0.76),
+		"belly_line": -0.012, "belly_soft": 0.05, "metallic": 0.0, "roughness": 0.55, "rim": 0.2, "countershade": 0.9,
+		"mottle_color": Color(0.16, 0.15, 0.14, 0.4), "mottle_scale": 2.4,
+		"spot_color": Color(0.10, 0.095, 0.09, 0.5), "spot_scale": 5.5, "spot_size": 0.12,
+		"scale_strength": 0.05, "scale_density": 24.0,
+		"z_head": -0.8, "body_length": 1.66, "wave_len": 1.5, "amp": 0.085,
+	}))

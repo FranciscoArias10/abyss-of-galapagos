@@ -244,7 +244,7 @@ static func _populate(job: Dictionary, key: Vector2i, size: float, hs: PackedFlo
 	if not await _slice(job):
 		return
 	rng.seed = hash(Vector2i(key.x * 6151 + 5, key.y * 98317 + 3))
-	if not await _resident_fish(job, rng, rocks) or not chunk_in_tree(job):
+	if not await _resident_fish(job, rng, rocks) or not await _cave_fauna(job, rng, rocks) or not chunk_in_tree(job):
 		return
 	# what there is to harvest here takes its place between the rocks
 	for n in (job["chunk"] as Node).get_tree().get_nodes_in_group("harvestable"):
@@ -759,6 +759,8 @@ static func _plant_ground(add: Callable, bkey: String, fam: String, x: float, z:
 		return false
 	if not add.call(bkey, Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3(x, Seabed.ground_y(x, z), z)), true):
 		return false
+	if Formations.shade(Vector3(x, Seabed.ground_y(x, z) + 0.3, z)) > 0.25:
+		return false   # the floor of a cave is bare sand: no daylight to grow in
 	var f: Array = FOOT[fam]
 	var hgt: float = float(f[3]) * (sy if sy > 0.0 else s)
 	var anc := Seabed.ground_anchor(x, z, _rim(bkey, fam) * s, f[2], hgt, float(f[1]) * s)
@@ -828,6 +830,7 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 	var pi: int = e["probe"]
 	var area := float(inf["area"]) * s * s
 	var big: bool = e["kind"] == "landmark"   # the arch, the cave and the long formations
+	var cave := Formations.CAVES.has(e["id"])
 	var n := clampi(int(area * (0.5 if big else 0.42)), 3, 560 if big else 220)
 	# where a plant would not fit (its body in the rock, or another plant there)
 	# another spot is tried, up to two per plant wanted, until sixteen tries in a
@@ -854,6 +857,11 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 		var yaw := rng.randf() * TAU
 		var roll := rng.randf()
 		var v := rng.randi() % 2
+		if cave:
+			var gloom := Formations.shade_in(e, p + nrm * 0.25)
+			if gloom > 0.3:
+				_cave_growth(add, rng, p, nrm, depth, gloom)
+				continue
 		if nrm.y > 0.55:
 			# lit tops: algal turf, Sargassum, Caulerpa, giant barnacles in the shallows, pink
 			# coralline crusts and the pencil urchins that graze the rock down to them, corals;
@@ -938,6 +946,56 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 			elif depth > 5.0:
 				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
 	return true
+
+
+## What lives on the rock inside a sea cave, where no alga grows: sun corals in close
+## groups on the walls and all over the roof, crusts of sponge, thorny oysters, black
+## coral and fans where the daylight still reaches, urchins spending the day on the
+## ledges, slipper lobsters holding on under the roof. The darker, the barer.
+static func _cave_growth(add: Callable, rng: RandomNumberGenerator, p: Vector3, nrm: Vector3, depth: float, gloom: float) -> void:
+	var yaw := rng.randf() * TAU
+	var roll := rng.randf()
+	var v := rng.randi() % 2
+	if nrm.y > 0.55:
+		if roll < 0.30:
+			_plant(add, "pencil_urchin_%d|urchin_pencil" % v, "pencil_urchin", p, nrm, rng.randf_range(0.85, 1.25), yaw)
+		elif roll < 0.46:
+			_plant(add, "urchin_cluster_%d|urchin_black" % v, "urchin_cluster", p, nrm, rng.randf_range(0.6, 0.9), yaw)
+		elif roll < 0.60:
+			_plant(add, _bottom_animal(rng, 0.7), "sea_star", p, nrm, rng.randf_range(1.0, 1.4), yaw)
+		elif roll < 0.72:
+			_plant(add, "slipper_lobster_0|bottom_life", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.2), yaw)
+		elif roll < 0.88:
+			_plant_crust(add, _sponge_crust(rng, v), "encrusting_sponge", p, nrm, rng.randf_range(0.7, 1.15), yaw)
+		return
+	if rng.randf() < (gloom - 0.3) * 0.45:
+		return
+	if roll < 0.44:
+		# a patch of sun corals: the first one and others close round it
+		var t1 := nrm.cross(Vector3.RIGHT if absf(nrm.x) < 0.9 else Vector3.FORWARD).normalized()
+		var t2 := nrm.cross(t1)
+		for k in rng.randi_range(2, 5):
+			var a := rng.randf() * TAU
+			var q := p + (t1 * cos(a) + t2 * sin(a)) * rng.randf_range(0.26, 0.42) * sqrt(k)
+			if k > 0:
+				var t := Seabed.first_hit(q + nrm * 0.3, q - nrm * 0.3)
+				if t < 0.0:
+					continue
+				q += nrm * (0.3 - 0.6 * t)
+			_plant(add, _tubastraea(rng, rng.randi() % 2, depth), "tubastraea", q, nrm, rng.randf_range(0.8, 1.5), rng.randf() * TAU)
+	elif roll < 0.68:
+		_plant_crust(add, _sponge_crust(rng, v), "encrusting_sponge", p, nrm, rng.randf_range(0.8, 1.35), yaw)
+	elif roll < 0.80 and depth < 45.0:
+		_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.3), yaw)
+	elif roll < 0.88:
+		_plant(add, "slipper_lobster_0|bottom_life", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.25), yaw)
+	elif roll < 0.92:
+		_plant(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", p, nrm, rng.randf_range(0.4, 0.7), yaw)
+	elif gloom < 0.7:
+		if nrm.y > -0.3 and depth > 12.0 and rng.randf() < 0.5:
+			_plant(add, _black_coral(rng, v), "black_coral", p, nrm, rng.randf_range(0.5, 0.8), yaw)
+		else:
+			_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
 
 
 ## The seabed at the foot of a rock: corals, sponges, urchins and grass
@@ -1391,37 +1449,134 @@ static func _resident_fish(job: Dictionary, rng: RandomNumberGenerator, rocks: A
 		var top := Seabed.rock_below(c.x, c.z, under + 14.0, under)
 		var y := maxf(under, (top["position"] as Vector3).y if not top.is_empty() else under)
 		c.y = y + rng.randf_range(k[6], k[7])
-		if c.y > -1.6 or not _round_free(c, r):
+		if c.y > -1.6 or not _round_free(c, r) or Formations.shade(c) > 0.3:
 			continue
 		if not groups.has(ki):
 			groups[ki] = [[], []]
-		var way := 1.0 if rng.randf() < 0.5 else -1.0
-		var n := rng.randi_range(k[2], k[3])
-		var first := rng.randf()
-		for j in n:
-			# strung out along the round, a little inside or outside of each other's track
-			var place := fposmod(first + (j + rng.randf() * 0.7) * minf(0.11, 0.7 / n), 1.0)
-			var t := Transform3D(Basis.from_scale(Vector3.ONE * rng.randf_range(0.8, 1.2)), c + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.35, 0.35), rng.randf_range(-0.3, 0.3)))
-			groups[ki][0].append(t)
-			groups[ki][1].append(Color(r * rng.randf_range(0.82, 1.1), way * float(k[8]) * rng.randf_range(0.92, 1.08), place, rng.randf_range(0.1, 0.35)))
+		_ring_of_fish(groups[ki], rng, c, r, rng.randi_range(k[2], k[3]), k[8])
 	for ki: int in groups:
-		var k: Array = RESIDENTS[ki]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = AssetFactory.get_mesh(k[0], Callable(CreatureMeshes, k[1]))
-		mm.instance_count = (groups[ki][0] as Array).size()
-		for i in mm.instance_count:
-			mm.set_instance_transform(i, groups[ki][0][i])
-			mm.set_instance_custom_data(i, groups[ki][1][i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.name = "Residents_" + String(k[0])
-		mmi.multimesh = mm
-		mmi.material_override = _roaming(k[0], mm.mesh)
-		mmi.extra_cull_margin = 5.0
-		mmi.visibility_range_end = 48.0
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		(job["chunk"] as Node3D).add_child(mmi)
+		_emit_residents(job, RESIDENTS[ki][0], RESIDENTS[ki][1], groups[ki])
+	return true
+
+
+## Adds n fish to group [transforms, custom data], on a round of radius r about c.
+static func _ring_of_fish(group: Array, rng: RandomNumberGenerator, c: Vector3, r: float, n: int, speed: float) -> void:
+	var way := 1.0 if rng.randf() < 0.5 else -1.0
+	var first := rng.randf()
+	for j in n:
+		# strung out along the round, a little inside or outside of each other's track
+		var place := fposmod(first + (j + rng.randf() * 0.7) * minf(0.11, 0.7 / n), 1.0)
+		var t := Transform3D(Basis.from_scale(Vector3.ONE * rng.randf_range(0.8, 1.2)), c + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.35, 0.35), rng.randf_range(-0.3, 0.3)))
+		group[0].append(t)
+		group[1].append(Color(r * rng.randf_range(0.82, 1.1), way * speed * rng.randf_range(0.92, 1.08), place, rng.randf_range(0.1, 0.35)))
+
+
+static func _emit_residents(job: Dictionary, key: String, builder: String, group: Array) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = AssetFactory.get_mesh(key, Callable(CreatureMeshes, builder))
+	mm.instance_count = (group[0] as Array).size()
+	for i in mm.instance_count:
+		mm.set_instance_transform(i, group[0][i])
+		mm.set_instance_custom_data(i, group[1][i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Residents_" + key
+	mmi.multimesh = mm
+	mmi.material_override = _roaming(key, mm.mesh)
+	mmi.extra_cull_margin = 5.0
+	mmi.visibility_range_end = 48.0
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	(job["chunk"] as Node3D).add_child(mmi)
+
+
+## Who spends the day in the sea caves: soldierfish hanging in groups in the dark,
+## whitetip reef sharks asleep on the sand (CaveShark), and the minerals the diver
+## comes in for, in the hollows along the walls.
+static func _cave_fauna(job: Dictionary, rng: RandomNumberGenerator, rocks: Array) -> bool:
+	for e: Dictionary in rocks:
+		var c: Dictionary = Formations.CAVES.get(e["id"], {})
+		if c.is_empty() or int(e.get("probe", -1)) < 0:
+			continue
+		var vaults: Array = Formations.rooms(e)
+		# soldierfish, in every other room or so
+		var shoal := [[], []]
+		var groups := rng.randi_range(2, 4)
+		for _i in 14:
+			if groups <= 0:
+				break
+			if not await _slice(job):
+				return false
+			var v: Vector4 = vaults[rng.randi() % vaults.size()][0]
+			var r := rng.randf_range(0.5, 1.3)
+			var at := Vector3(v.x, 0.0, v.z) + Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0)) * maxf(v.w - r - 1.0, 0.3)
+			var under := Seabed.ground_y(at.x, at.z)
+			var roof := Seabed.first_hit(Vector3(at.x, under + 0.3, at.z), Vector3(at.x, under + 8.3, at.z))
+			if roof < 0.0:
+				continue
+			at.y = under + lerpf(0.9, maxf(roof * 8.0 - 0.6, 0.9), rng.randf_range(0.2, 0.75))
+			if Formations.shade_in(e, at) > 0.35 and _round_free(at, r):
+				_ring_of_fish(shoal, rng, at, r, rng.randi_range(5, 11), 0.22)
+				groups -= 1
+		if not (shoal[0] as Array).is_empty():
+			_emit_residents(job, "sl_soldier", "soldierfish", shoal)
+		if not await _cave_sharks(job, rng, e, c):
+			return false
+		if Game.instance and not e.has("stocked"):
+			e["stocked"] = true
+			var left := rng.randi_range(3, 5)
+			for _i in 40:
+				if left <= 0:
+					break
+				if not await _slice(job):
+					return false
+				var q := Formations.floor_spot(e, rng, 0.62, 1.12)
+				if not q.is_finite() or Formations.shade(Vector3(q.x, Seabed.ground_y(q.x, q.y) + 0.5, q.y)) < 0.35:
+					continue
+				var spot := Seabed.ground_anchor(q.x, q.y, 0.42, 0.6, 1.2, 0.0)
+				if spot.is_empty() or not Game.instance.free_of_ore(spot["pos"], 1.6):
+					continue
+				var roll := rng.randf()
+				Game.instance.place_ore("quartz" if roll < 0.45 else ("copper" if roll < 0.75 else "titanium"),
+						Transform3D(Seabed.basis_up(spot["up"], rng.randf() * TAU, 1.0), spot["pos"]))
+				left -= 1
+	return true
+
+
+## The whitetips of a cave: up to three lying on its sand, side by side now and then,
+## one of them out on its rounds already.
+static func _cave_sharks(job: Dictionary, rng: RandomNumberGenerator, e: Dictionary, c: Dictionary) -> bool:
+	var want: int = [0, 1, 1, 2, 2, 3][rng.randi() % 6]
+	var way: Array = (c["way"] as Array).map(func(w: Array) -> Vector3: return (e["xf"] as Transform3D) * Vector3(w[0], w[1], w[2]))
+	var beds: Array[Vector3] = []
+	for _i in 60:
+		if beds.size() >= want:
+			break
+		if not await _slice(job):
+			return false
+		var q := Formations.floor_spot(e, rng, 0.0, 0.85)
+		if not q.is_finite():
+			break
+		var at := Vector3(q.x, Seabed.ground_y(q.x, q.y), q.y)
+		if Formations.shade(at + Vector3.UP * 0.5) < 0.25 or Terrain.normal_at(q.x, q.y).y < 0.95:
+			continue
+		if beds.any(func(b: Vector3) -> bool: return b.distance_to(at) < 0.95):
+			continue
+		var up := Terrain.normal_at(q.x, q.y)
+		var yaw := rng.randf() * TAU
+		var bed := Transform3D(Seabed.basis_up(up, yaw, rng.randf_range(0.85, 1.12)), at + up * 0.10)
+		# its whole length on the sand, water over it and round it
+		var free := true
+		for z: float in [-0.95, -0.5, 0.0, 0.5, 0.95]:
+			for x: float in [-0.35, 0.35]:
+				if Seabed.solid(bed * Vector3(x, 0.10, z)) or Seabed.solid(bed * Vector3(x, 0.8, z)):
+					free = false
+		if not free:
+			continue
+		beds.append(at)
+		var shark := CaveShark.new()
+		(job["chunk"] as Node3D).add_child(shark)
+		shark.setup(AssetFactory.get_mesh("sl_whitetip", CreatureMeshes.whitetip), bed, way, rng.randi(), beds.size() == 3 or (beds.size() == 1 and rng.randf() < 0.3))
 	return true
 
 

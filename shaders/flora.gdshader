@@ -29,7 +29,7 @@ uniform float caustic_strength = 1.85;
 uniform float water_ceiling = -0.35;       // fronds bend flat below this world Y
 uniform float burrow = 0.0;                // garden eels: metres they slip back into the sand when the diver comes near
 
-global uniform vec3 player_pos;
+#include "res://shaders/cave.gdshaderinc"
 global uniform vec3 water_current;
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 
@@ -105,8 +105,10 @@ void fragment() {
 	vec3 c = tint * tex_alb * COLOR.rgb * brightness;
 	ALBEDO = c;
 	ROUGHNESS = use_textures > 0.5 ? clamp(rao.r * (0.55 + roughness * 0.6), 0.18, 0.98) : roughness;
-	AO = mix(1.0, mix(0.45, 1.0, rao.g), use_textures);
-	AO_LIGHT_AFFECT = 0.45;
+	float dark = cave_dark(wp);
+	AO = mix(1.0, mix(0.45, 1.0, rao.g), use_textures) * (1.0 - 0.66 * dark);
+	AO_LIGHT_AFFECT = 0.45 * (1.0 - dark);
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
 	SPECULAR = 0.32;
 	RIM = sheen;
 	RIM_TINT = 0.5;
@@ -118,7 +120,7 @@ void fragment() {
 	}
 
 	float em_mask = mix(1.0, COLOR.a, emission_from_alpha) * mix(1.0, rao.b, emission_from_tex);
-	EMISSION = emission_color.rgb * emission_strength * em_mask;
+	EMISSION = emission_color.rgb * emission_strength * em_mask * (1.0 - 0.8 * dark);
 
 	float dist = length(wp - CAMERA_POSITION_WORLD);
 	float depth_fade = exp(-max(-wp.y, 0.0) / 22.0) * (1.0 - smoothstep(-0.35, 0.1, wp.y));

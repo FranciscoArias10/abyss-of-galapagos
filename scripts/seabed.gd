@@ -195,10 +195,15 @@ static func layout(key: Vector2i) -> Array:
 	var size := Terrain.CHUNK
 	var o := Vector2(key.x, key.y) * size
 	var rp := func() -> Vector2: return o + Vector2(rng.randf() * size, rng.randf() * size)
-	for lm: Dictionary in landmarks():
+	for lm: Dictionary in Formations.by(o + Vector2.ONE * size * 0.5):
 		var c: Vector3 = (lm["xf"] as Transform3D).origin
 		if floori(c.x / size) == key.x and floori(c.z / size) == key.y:
 			out.append(lm)
+			# stones fallen from the roof lie along the walls of a cave
+			if Formations.CAVES.has(lm["id"]):
+				for _r in rng.randi_range(12, 20):
+					var q := Formations.floor_spot(lm, rng, 0.7, 1.25)
+					_place(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.45, 1.15), rng.randf() * TAU, 0.9, "rubble")
 	var canal := o.distance_to(Vector2.ZERO) < 200.0
 
 	# 1. reef outcrops: a lava ledge or pinnacle with boulders leaning on it and
@@ -300,7 +305,7 @@ static func clear_of_rocks(p: Vector2, r: float) -> bool:
 
 static func _crowded(list: Array, p: Vector2, r: float) -> bool:
 	# the landmarks reach across chunk borders: keep every chunk's rocks off them
-	for e: Dictionary in list + landmarks():
+	for e: Dictionary in list + Formations.by(p):
 		if e["kind"] == "rubble":
 			continue
 		var xf: Transform3D = e["xf"]
@@ -312,6 +317,8 @@ static func _crowded(list: Array, p: Vector2, r: float) -> bool:
 			# the long formations: their whole footprint box, not just a circle
 			var lp := xf.affine_inverse() * Vector3(p.x, c.y, p.y)
 			var box: AABB = info(e["id"])["aabb"]
+			if not (Formations.CAVES.get(e["id"], {}) as Dictionary).get("pits", []).is_empty():
+				box = box.expand(box.position + Vector3.LEFT * 5.0)   # and the way in stays open
 			var g := r / float(e["s"])
 			if lp.x > box.position.x - g and lp.x < box.end.x + g and lp.z > box.position.z - g and lp.z < box.end.z + g:
 				return true
@@ -360,7 +367,9 @@ static func landmarks() -> Array:
 		var s := clampf((-h - 2.5) / float(inf["height"]), 0.55, 1.0)
 		_place(_landmarks, id, p, s, spec[2], 0.0, "landmark")
 	for f: Array in FORMATIONS:
-		_seat(_landmarks, f[0], f[1], deg_to_rad(f[2]))
+		var e := seat(f[0], f[1], deg_to_rad(f[2]))
+		if not e.is_empty():
+			_landmarks.append(e)
 	return _landmarks
 
 
@@ -369,7 +378,7 @@ static func landmarks() -> Array:
 ## too): where fish schools may go, which keep out of tunnels and crevices too
 ## narrow for them while the big swimmers find their way in.
 static func out_of_landmarks(p: Vector3, margin: float) -> Vector3:
-	for e: Dictionary in landmarks():
+	for e: Dictionary in Formations.by(Vector2(p.x, p.z)):
 		var xf: Transform3D = e["xf"]
 		var box: AABB = info(e["id"]).get("aabb", AABB())
 		if (xf * box.get_center()).distance_to(p) > box.size.length() * 0.5 * float(e["s"]) + margin:
@@ -396,7 +405,7 @@ static func out_of_landmarks(p: Vector3, margin: float) -> Vector3:
 ## Whether the bounds of any landmark come within reach of p across the
 ## ground: a fish school whose orbit reaches none skips out_of_landmarks.
 static func near_landmarks(p: Vector3, reach: float) -> bool:
-	for e: Dictionary in landmarks():
+	for e: Dictionary in Formations.by(Vector2(p.x, p.z)):
 		var xf: Transform3D = e["xf"]
 		var box: AABB = info(e["id"]).get("aabb", AABB())
 		var c := xf * box.get_center()
@@ -409,11 +418,11 @@ static func near_landmarks(p: Vector3, reach: float) -> bool:
 ## formation spans more ground than _place's ring round the centre): tilted
 ## along most of the slope of the plane that best fits that ground (8 degrees
 ## at most), so it stands about as tall at both ends, its base plane under the
-## lowest of that ground.
-static func _seat(list: Array, id: String, p: Vector2, yaw: float) -> void:
+## lowest of that ground ("sunk": how deep the highest of it buries that plane).
+static func seat(id: String, p: Vector2, yaw: float) -> Dictionary:
 	var inf := info(id)
 	if not inf.has("mesh"):
-		return
+		return {}
 	var box: AABB = inf["aabb"]
 	var flat := basis_up(Vector3.UP, yaw, 1.0)
 	var offs: Array[Vector2] = []
@@ -436,10 +445,13 @@ static func _seat(list: Array, id: String, p: Vector2, yaw: float) -> void:
 	var n := Vector3(-fit.y, 1.0, -fit.z).normalized()
 	var up := Vector3.UP.slerp(n, minf(0.8, deg_to_rad(8.0) / maxf(n.angle_to(Vector3.UP), 0.001)))
 	var base := INF
+	var high := -INF
 	for k in offs.size():
-		base = minf(base, gys[k] + (up.x * offs[k].x + up.z * offs[k].y) / up.y)
+		var g := gys[k] + (up.x * offs[k].x + up.z * offs[k].y) / up.y
+		base = minf(base, g)
+		high = maxf(high, g)
 	var xf := Transform3D(basis_up(up, yaw, 1.0), Vector3(p.x, base - 0.15, p.y))
-	list.append({"id": id, "xf": xf, "s": 1.0, "foot": float(inf["foot"]), "top": xf.origin.y + float(inf["height"]), "kind": "landmark"})
+	return {"id": id, "xf": xf, "s": 1.0, "foot": float(inf["foot"]), "top": xf.origin.y + float(inf["height"]), "kind": "landmark", "sunk": high - base}
 
 
 # ------------------------------------------------------------- the ground

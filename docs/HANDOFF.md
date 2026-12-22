@@ -79,3 +79,19 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse "--pos=-18
 - No edites scripts mientras corre una prueba que los intercambia (A/B).
 - Prepara en git los archivos uno a uno, no con `git add -A`.
 - Al usuario: informe breve en español con una hoja de capturas antes/después.
+
+## Cuevas y formaciones (en curso, 2026-12-21)
+
+- `scripts/formations.gd`: como mucho una formación por cuadro de 96 m en todo el
+  mapa (tablas `WILD` y `CAVES`). `dug()` excava el suelo de las cuevas dentro de
+  `Terrain.height_at`; `shade()` es la oscuridad bajo sus bóvedas.
+- Oscuridad en los shaders: `shaders/cave.gdshaderinc` (la misma suma que
+  `Formations.shade_in`), con los valores que manda `Game._update_cave`.
+- Vida y minerales: `WorldDecor._cave_growth`, `_cave_fauna`, `_cave_sharks` y
+  `scripts/cave_shark.gd` (tiburón de punta blanca que descansa y sale a nadar).
+- Prueba: `--site=lava_grotto_0[,N] --at=x,y,z --to=x,y,z --exact --hover`, en
+  coordenadas de la propia cueva (la boca mira a -x, y = 0 es la arena de la entrada).
+- **Sin comprobar todavía**: `check_seabed` y `--fauna_check` junto a cuevas,
+  `--gputime`, tirones al acercarse (`--hitch`), el recorrido completo del tiburón.
+- **Sin documentar en `DEVELOPMENT.md`**: muerte por ahogamiento, arena y coladas
+  nuevas, fauna del fondo, minerales, formaciones y cuevas.

@@ -22,10 +22,11 @@ uniform vec4 turf_brown : source_color = vec4(0.37, 0.29, 0.14, 1.0);
 uniform float caustic_strength = 1.75;
 uniform float caustic_fade_depth = 28.0;
 uniform float hole_radius = 0.0;    // far mesh: cut out where detailed chunks are
-global uniform vec3 player_pos;
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 global uniform sampler2D grit_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D grit_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+
+#include "res://shaders/cave.gdshaderinc"
 
 const float LAVA_TILE = 5.0;                    // metres
 const float LAVA_MEAN = 0.0684;                 // mean luminance of lava_albedo.png
@@ -36,6 +37,7 @@ const vec2 RIPPLE_DIR = vec2(0.825, 0.565);     // across the crests
 varying vec3 wp;
 varying vec3 wn;
 varying float caus;
+varying float dark;       // in a cave (cave.gdshaderinc)
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -171,13 +173,15 @@ void fragment() {
 	ALBEDO = base;
 	ROUGHNESS = mix(mix(0.78, 0.94, moss), 0.88, sandm);
 	SPECULAR = 0.22;
-	AO = ao;
-	AO_LIGHT_AFFECT = 0.42;
+	dark = cave_dark(wp);
+	AO = ao * (1.0 - 0.66 * dark);
+	AO_LIGHT_AFFECT = 0.42 * (1.0 - dark);
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
 	caus = caustic_at(wp.xz, TIME) * exp(-depth / caustic_fade_depth) * (1.0 - smoothstep(32.0, 75.0, dist)) * (1.0 - smoothstep(-0.6, 0.2, wp.y));
 }
 
 void light() {
-	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * (LIGHT_IS_DIRECTIONAL ? 1.0 - dark * cave_eye.y : 1.0);
 	float boost = 1.0;
 	vec3 caustic_tint = vec3(0.0);
 	if (LIGHT_IS_DIRECTIONAL) {

@@ -67,7 +67,9 @@ PREVIEW = FLAGS.get("preview", "")
 if PREVIEW is True:
     PREVIEW = os.path.join(tempfile.gettempdir(), "volcanic_rocks.png")
 TAU = math.tau
-BURY_CUT = -0.45
+BURY_CUT = -0.45     # what lies wholly below this is always in the ground, and left out
+FLOOR = 0.0          # where the ground is for the baked shade
+COARSE = 4           # how much wider the first grid is than the final one (evaluate)
 
 
 def log(*a):
@@ -325,24 +327,36 @@ def scoop(d, p, c, rad, k):
 # ================================================================ meshing ===
 
 def evaluate(lo, hi, h, fn):
+    """The distances fn gives on a grid of step h: worked out on a grid COARSE times
+    wider first, then point by point only in its cells the surface can cross."""
     lo = np.asarray(lo, np.float64) - 3 * h
     hi = np.asarray(hi, np.float64) + 3 * h
     n = np.ceil((hi - lo) / h).astype(int) + 1
-    xs = (lo[0] + h * np.arange(n[0])).astype(np.float32)
-    ys = (lo[1] + h * np.arange(n[1])).astype(np.float32)
-    zs = (lo[2] + h * np.arange(n[2])).astype(np.float32)
-    d = np.empty((n[0], n[1], n[2]), np.float32)
-    gx, gy = np.meshgrid(xs, ys, indexing="ij")
-    gx, gy = gx.ravel(), gy.ravel()
-    slab = max(1, int(1_200_000 // (n[0] * n[1])))
-    for z0 in range(0, n[2], slab):
-        z1 = min(n[2], z0 + slab)
-        k = z1 - z0
-        P = np.empty((n[0] * n[1] * k, 3), np.float32)
-        P[:, 0] = np.tile(gx, k)
-        P[:, 1] = np.tile(gy, k)
-        P[:, 2] = np.repeat(zs[z0:z1], n[0] * n[1])
-        d[:, :, z0:z1] = fn(P).reshape(k, n[0], n[1]).transpose(1, 2, 0)
+    f = COARSE
+    nc = (n - 1) // f + 2
+    axes = [(lo[k] + h * f * np.arange(nc[k])).astype(np.float32) for k in range(3)]
+    dc = np.empty(tuple(nc), np.float32)
+    gx, gy = (g.ravel() for g in np.meshgrid(axes[0], axes[1], indexing="ij"))
+    slab = max(1, int(1_200_000 // len(gx)))
+    for z0 in range(0, nc[2], slab):
+        k = min(nc[2], z0 + slab) - z0
+        P = np.stack([np.tile(gx, k), np.tile(gy, k), np.repeat(axes[2][z0:z0 + k], len(gx))], axis=1)
+        dc[:, :, z0:z0 + k] = fn(P).reshape(k, nc[0], nc[1]).transpose(1, 2, 0)
+    near = np.abs(dc) < 1.6 * f * h
+    cells = np.zeros(tuple(nc - 1), bool)
+    for a in (0, 1):
+        for b in (0, 1):
+            for e in (0, 1):
+                cells |= near[a:nc[0] - 1 + a, b:nc[1] - 1 + b, e:nc[2] - 1 + e]
+    ix, iy, iz = (np.arange(n[k]) for k in range(3))
+    # away from the surface the nearest coarse distance will do
+    d = dc[np.ix_((ix + f // 2) // f, (iy + f // 2) // f, (iz + f // 2) // f)]
+    xs, ys, zs = ((lo[k] + h * np.arange(n[k])).astype(np.float32) for k in range(3))
+    for k in range(n[2]):
+        i, j = np.nonzero(cells[:, :, iz[k] // f][np.ix_(ix // f, iy // f)])
+        if len(i):
+            P = np.stack([xs[i], ys[j], np.full(len(i), zs[k], np.float32)], axis=1)
+            d[i, j, k] = fn(P)
     # the grid border is always outside, so the surface is closed
     for sl in ((0, slice(None), slice(None)), (-1, slice(None), slice(None)),
                (slice(None), 0, slice(None)), (slice(None), -1, slice(None)),
@@ -404,6 +418,26 @@ def surface_nets(d, lo, h):
         quads.append(q)
     verts = lo + acc / np.maximum(cnt, 1.0)[:, None] * h
     return verts.astype(np.float32), np.concatenate(quads)
+
+
+def drop_fragments(verts, quads):
+    """Leaves out the crumbs the cuts set loose in the water and the bubbles they
+    close inside the rock: small pieces that do not reach the ground."""
+    lab = np.arange(len(verts))
+    while True:
+        new = lab.copy()
+        np.minimum.at(new, quads.ravel(), np.repeat(lab[quads].min(axis=1), 4))
+        new = new[new]
+        if np.array_equal(new, lab):
+            break
+        lab = new
+    count = np.bincount(lab, minlength=len(verts))
+    foot = np.full(len(verts), np.inf)
+    np.minimum.at(foot, lab, verts[:, 2])
+    keep = (count > 0.04 * len(verts)) | (foot < -0.35)
+    ok = keep[lab]
+    index = np.cumsum(ok) - 1
+    return verts[ok], index[quads[ok[quads[:, 0]]]]
 
 
 # ============================================================ blender ops ===
@@ -805,6 +839,7 @@ def bake_maps(rock_id, high, low, res, size, seed):
     ground = bpy.context.active_object
     ground.name = "bake_ground"
     ground.scale = (size * 4.0, size * 4.0, 1.0)
+    ground.location.z = FLOOR
     src = bake_material(high, size, seed)
     tgt = bpy.data.materials.new("bake_tgt")
     tgt.use_nodes = True
@@ -1160,6 +1195,80 @@ def design_lava_tube(seed):
     return (-18.5, -9.0, -0.9), (18.5, 9.0, 8.2), 16.0, sdf, layer_fn
 
 
+def _rooms(p, pts, squash, k=1.0):
+    """Union of the rooms and passages of a cave: capsules through pts
+    [(x, y, z, r), ...] with a vault `squash` times lower than it is wide over the
+    height z, and open below it, where the seabed is the floor."""
+    d = None
+    for a, b in zip(pts[:-1], pts[1:]):
+        a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
+        ab = b[:2] - a[:2]
+        h = np.clip(((p[:, 0] - a[0]) * ab[0] + (p[:, 1] - a[1]) * ab[1]) / float(ab @ ab), 0.0, 1.0)
+        dx, dy = p[:, 0] - a[0] - ab[0] * h, p[:, 1] - a[1] - ab[1] * h
+        dz = np.maximum(p[:, 2] - (a[2] + (b[2] - a[2]) * h), 0.0) * np.float32(squash)
+        seg = np.sqrt(dx * dx + dy * dy + dz * dz) - (a[3] + (b[3] - a[3]) * h)
+        d = seg if d is None else smin(d, seg, k)
+    return d
+
+
+def design_grotto(seed, rx, ry, top, rooms, sky=(), pillars=(), blocks=(), drips=8, skirt=4.8, squash=1.75):
+    """A mound of stacked lava flows with a cave in it, for the slopes of the
+    islands (Formations.CAVES): its mouth faces -x, down the slope, at the height z = 0;
+    the walls go on `skirt` metres below, so the mound sits on slanting ground and
+    hides the edges of the pit Terrain.height_at digs for the rooms, whose floor
+    is the seabed itself. Lava pillars, blocks fallen from the roof, drips of lava
+    on the vaults, holes to the sky."""
+    lo, hi, size, base, layer_fn = design_layered(seed, rx, ry, top, 1.0, taper=0.2, lips=0.085, joints=8, facets=11, profile=0.13,
+                                                  bites=13, cap=0.75, top_var=0.42)
+    rng = np.random.default_rng(seed + 1)
+    hang = []
+    for _ in range(drips):                       # lava stalactites: over the rooms, away from the walls
+        chain = rooms[int(rng.integers(len(rooms)))]
+        x, y, z, r = chain[int(rng.integers(1, len(chain)))]
+        a, q = rng.uniform(0, TAU), r * rng.uniform(0.1, 0.7)
+        roof = z + math.sqrt(max(0.0, r * r - q * q)) / squash
+        hang.append(((x + q * math.cos(a), y + q * math.sin(a), roof + 0.25), rng.uniform(0.4, 0.95), rng.uniform(0.16, 0.30)))
+    broken = []                                  # angular blocks: ellipsoids split along random planes
+    for c0, r in blocks:
+        planes = []
+        for _ in range(9):
+            n = rand_dir(rng, -0.6, 1.0)
+            planes.append((n, float(np.dot(n, c0)) + ellipsoid_support(r, n) * rng.uniform(0.62, 0.86)))
+        broken.append((c0, r, planes))
+
+    def sdf(P):
+        Q = P.copy()
+        Q[:, 2] = np.maximum(Q[:, 2], -0.3)      # the footprint goes straight on down
+        d = base(Q)
+        p = warp(P, 0.7, 0.10, seed + 2)
+        x, y, z = p[:, 0], p[:, 1], p[:, 2]
+        hole = None
+        for chain in rooms:
+            q = _rooms(p, chain, squash)
+            hole = q if hole is None else smin(hole, q, 1.0)
+        for a, b, r in sky:
+            q, _ = sd_capsule(p, a, b, r)
+            hole = smin(hole, q, 0.7)
+        hole = hole + 0.34 * fbm(p, 0.45, 3, seed + 11) + 0.10 * np.abs(fbm(p, 1.3, 2, seed + 12))
+        d = smax(d, -hole, 0.3)
+        for a, length_, r in hang:
+            q, h = sd_capsule(p, a, (a[0], a[1], a[2] - length_ - 0.25), 0.0)
+            d = smin(d, q - r * (1.0 - 0.85 * h), 0.22)
+        for x0, y0, r in pillars:                # waisted, spreading into floor and roof
+            q = np.sqrt((x - x0) ** 2 + (y - y0) ** 2) - r * (1.0 + 0.10 * np.clip(np.abs(z - 1.0) - 0.6, 0.0, 3.0) ** 2)
+            q = q + 0.25 * fbm(p, 0.8, 3, seed + 15)
+            d = smin(d, np.maximum(q, z - top * 0.75), 0.5)
+        for c0, r, planes in broken:
+            d = smin(d, chisel(sd_ellipsoid(P, c0, r), P, planes, 0.05), 0.08)
+        d = np.maximum(d, -(P[:, 2] + skirt))
+        band = np.abs(d) < 0.6
+        qb = p[band]
+        d[band] = d[band] + 0.05 * fbm(qb, 0.9, 4, seed + 3) + 0.02 * fbm(qb, 4.0, 2, seed + 4)
+        return d
+
+    return (-rx * 1.16, -ry * 1.16, -skirt - 0.1), (rx * 1.16, ry * 1.16, top + 1.3), 16.0, sdf, layer_fn
+
+
 def design_fissure(seed):
     """A block of stacked lava flows split by a winding fissure to swim along
     (3-6 m wide, open to the sky, a rock floor), the layers' lips stepping into
@@ -1311,6 +1420,35 @@ ROCKS = {
                                                     ((6.0, -3.5, 4.0), (2.8, 1.3, 0.4))]),
                     0.065, 9000, 2048),
     "lava_reef_0": (lambda: design_reef_ridge(9617), 0.055, 7000, 2048),
+    # the caves of the islands' slopes: (..., where the buried part is cut, height of the floor
+    # for the baked shade). Formations.CAVES digs the seabed under their rooms: keep both alike
+    "lava_grotto_0": (lambda: design_grotto(
+        9811, 13.5, 11.5, 7.0,
+        rooms=[[(-17.0, 0.0, 1.5, 3.5), (-9.5, 0.2, 1.4, 3.3), (-4.0, 0.5, 1.5, 4.0), (2.5, 0.6, 1.5, 5.4), (6.0, -0.6, 1.2, 3.9)],
+               [(2.5, 0.6, 1.1, 3.6), (3.2, 5.2, 0.8, 2.3)]],
+        sky=[((4.4, 1.6, 2.6), (5.2, 2.2, 9.5), 1.0)], pillars=[(-8.0, -1.7, 0.7)],
+        blocks=[((-12.8, 4.7, -0.3), (1.8, 1.5, 1.7)), ((-12.4, -5.0, -0.4), (1.5, 1.2, 1.5)), ((-14.3, -3.0, -0.8), (1.0, 0.8, 1.2)),
+                ((-14.6, 3.2, -0.8), (0.8, 1.0, 1.1)), ((4.6, 2.2, -1.5), (1.2, 1.0, 0.8))], drips=9), 0.075, 13000, 2048, -4.4, -1.2),
+    "lava_cavern_0": (lambda: design_grotto(
+        9907, 19.5, 11.8, 7.4,
+        rooms=[[(-24.0, -3.4, 1.4, 2.9), (-15.5, -3.0, 1.3, 2.7), (-8.5, -1.6, 1.3, 4.8), (-1.8, 1.4, 0.5, 2.2), (3.0, 1.6, 0.4, 2.7), (9.0, 0.6, 0.7, 5.6)],
+               [(-8.5, -1.6, 1.4, 2.6), (-7.5, -7.0, 2.2, 1.9), (-7.0, -15.0, 2.5, 2.2)]],
+        sky=[((10.0, 1.6, 2.2), (10.8, 2.2, 10.0), 1.45)], pillars=[(6.4, -2.4, 0.8), (-10.6, 1.0, 0.65)],
+        blocks=[((-18.4, 1.2, -0.5), (1.7, 1.4, 1.7)), ((-19.0, -7.4, -0.5), (1.6, 1.8, 1.6)), ((-20.6, -5.4, -1.0), (0.9, 1.0, 1.1)),
+                ((10.4, 2.0, -3.0), (1.5, 1.2, 1.0)), ((11.8, 0.4, -3.1), (0.9, 1.0, 0.7))], drips=15, skirt=5.4), 0.085, 16000, 2048, -5.0, -2.2),
+    "lava_jameo_0": (lambda: design_grotto(
+        10007, 13.0, 12.5, 6.4,
+        rooms=[[(-17.0, 1.6, 1.3, 3.1), (-9.0, 1.1, 1.2, 2.7), (0.0, 0.0, 1.2, 5.4), (0.6, -0.4, 1.2, 5.4)],
+               [(0.0, 0.0, 1.2, 4.0), (-2.6, 7.2, 1.5, 2.4), (-4.6, 15.5, 2.0, 2.9)]],
+        sky=[((0.8, -0.6, 2.4), (1.0, -0.8, 9.5), 3.3)], pillars=[(-4.4, -2.6, 0.7)],
+        blocks=[((0.8, -0.4, -1.7), (2.9, 2.5, 1.4)), ((2.2, 1.4, -0.9), (1.4, 1.1, 1.0)), ((-1.0, -1.7, -1.0), (1.1, 1.3, 0.9)),
+                ((2.1, -2.2, -1.2), (0.9, 1.0, 0.7)), ((-12.6, 5.2, -0.4), (1.6, 1.4, 1.6)), ((-12.9, -2.6, -0.5), (1.1, 1.0, 1.3))],
+        drips=8), 0.075, 14000, 2048, -4.4, -1.2),
+    # a long shelf undercut by the swell, sand under it: where reef sharks lie up by day
+    "lava_overhang_0": (lambda: design_layered(10103, 5.2, 12.5, 5.2, 0.85, taper=0.12, lips=0.1, joints=6, facets=0, profile=0.12, bites=9,
+                                               cap=0.7, top_var=0.35,
+                                               undercut=[((-5.4, -7.2, 0.8), (5.0, 4.5, 1.7), 0.5), ((-5.6, 0.4, 0.7), (5.4, 4.8, 1.9), 0.5),
+                                                         ((-5.4, 7.6, 0.8), (4.8, 4.2, 1.6), 0.5)]), 0.06, 7000, 2048),
     "pillow_mound_0": (lambda: design_pillow_mound(9719), 0.045, 5000, 1024),
     "rubble_0": (lambda: design_boulder(3101, (0.26, 0.2, 0.15), facets=9, cracks=0), 0.012, 140, 256),
     "rubble_1": (lambda: design_boulder(3203, (0.34, 0.18, 0.13), facets=9, cracks=0), 0.012, 140, 256),
@@ -1319,7 +1457,9 @@ ROCKS = {
 
 
 def run_one(rock_id):
-    design, voxel, target, res = ROCKS[rock_id]
+    global BURY_CUT, FLOOR
+    design, voxel, target, res = ROCKS[rock_id][:4]
+    BURY_CUT, FLOOR = ROCKS[rock_id][4:] or (-0.45, 0.0)
     seed = sum(ord(ch) * (i + 1) for i, ch in enumerate(rock_id))
     if DRAFT:
         voxel *= 1.6
@@ -1329,7 +1469,7 @@ def run_one(rock_id):
     dev = setup_cycles()
     lo, hi, size, sdf, layer_fn = design()
     d, origin, dims = evaluate(lo, hi, voxel, sdf)
-    verts, quads = surface_nets(d, origin, voxel)
+    verts, quads = drop_fragments(*surface_nets(d, origin, voxel))
     del d
     t1 = time.time()
     high = mesh_object(rock_id + "_high", verts, quads)

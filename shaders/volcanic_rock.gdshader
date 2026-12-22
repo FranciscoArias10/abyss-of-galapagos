@@ -34,6 +34,7 @@ global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 // the seafloor's own sand (shaders/seafloor.gdshader)
 global uniform sampler2D grit_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 global uniform sampler2D grit_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+#include "res://shaders/cave.gdshaderinc"
 const vec3 ROCK_MEAN = vec3(0.365, 0.335, 0.342);
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 
@@ -42,6 +43,7 @@ varying vec3 wn;
 varying float above;    // height above the seabed under the rock (m)
 varying vec3 sand;      // seabed colour around the rock
 varying float caus;
+varying float dark;       // in a cave (cave.gdshaderinc)
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -105,11 +107,14 @@ void fragment() {
 	}
 
 	float underwater = 1.0 - smoothstep(-1.2, -0.15, wp.y);
+	dark = cave_dark(wp);
+	// the plane of the seabed round it says nothing of the floor inside a cave
+	float ground = mix(above, 3.0, smoothstep(0.08, 0.3, dark));
 	// algal turf carpets the sunlit tops in patches: thinning out with depth,
 	// never deep in a crevice (baked AO), ragged at its edges
 	float rough = orm.g;
 	float tt = turf * underwater * smoothstep(0.48, 0.8, wn.y) * (1.0 - smoothstep(17.0, 32.0, -wp.y))
-			* smoothstep(0.3, 0.72, orm.r);
+			* smoothstep(0.3, 0.72, orm.r) * (1.0 - smoothstep(0.1, 0.4, dark));
 	if (tt > 0.01) {
 		float pn = vnoise(wp.xz * 0.3) * 0.62 + vnoise(wp.xz * 1.3 + 7.1) * 0.38;
 		tt *= smoothstep(0.4, 0.58, pn + (wn.y - 0.85) * 0.6);
@@ -128,10 +133,10 @@ void fragment() {
 	// steep faces stay bare rock, sand cannot lie on them
 	float ragged = vnoise(wp.xz * 1.9) * 0.6 + vnoise(wp.xz * 6.5 + 3.7) * 0.4;
 	float lies = smoothstep(0.35, 0.75, wn.y);
-	float skirt = (1.0 - smoothstep(0.0, skirt_height, above + (ragged - 0.62) * 0.42)) * mix(0.12, 1.0, lies);
-	skirt = max(skirt, smoothstep(0.80, 0.95, wn.y) * (1.0 - smoothstep(0.35, 1.1, above)) * smoothstep(0.55, 0.72, ragged + (0.75 - orm.r) * 0.5) * 0.85 * dust);
+	float skirt = (1.0 - smoothstep(0.0, skirt_height, ground + (ragged - 0.62) * 0.42)) * mix(0.12, 1.0, lies);
+	skirt = max(skirt, smoothstep(0.80, 0.95, wn.y) * (1.0 - smoothstep(0.35, 1.1, ground)) * smoothstep(0.55, 0.72, ragged + (0.75 - orm.r) * 0.5) * 0.85 * dust);
 	skirt *= underwater;
-	alb *= mix(1.0, mix(0.55, 1.0, smoothstep(-0.05, 0.5, above)), underwater);
+	alb *= mix(1.0, mix(0.55, 1.0, smoothstep(-0.05, 0.5, ground)), underwater);
 	if (skirt > 0.01) {
 		vec4 g = texture(grit_albedo_tex, wp.xz / 1.6);
 		alb = mix(alb, sand * g.rgb / 0.604, skirt);
@@ -143,8 +148,9 @@ void fragment() {
 	ALBEDO = alb * brightness;
 	ROUGHNESS = mix(rough, 0.95, skirt * 0.7);
 	SPECULAR = 0.4;
-	AO = orm.r;
-	AO_LIGHT_AFFECT = 0.55;
+	AO = orm.r * (1.0 - 0.66 * dark);
+	AO_LIGHT_AFFECT = 0.55 * (1.0 - dark);   // lamps light the cave in full
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
 	NORMAL_MAP = vec3(nxy * 0.5 + 0.5, 1.0);
 
 	caus = caustic_at(wp.xz, TIME)
@@ -153,7 +159,7 @@ void fragment() {
 }
 
 void light() {
-	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0) * (LIGHT_IS_DIRECTIONAL ? 1.0 - dark * cave_eye.y : 1.0);
 	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * 2.65 : 1.0;
 	vec3 caustic_tint = LIGHT_IS_DIRECTIONAL ? vec3(0.40, 0.92, 1.0) * caus * 0.24 * ndl * ATTENUATION : vec3(0.0);
 	DIFFUSE_LIGHT += ndl * ATTENUATION * LIGHT_COLOR / PI * boost + caustic_tint;

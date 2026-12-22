@@ -13,6 +13,8 @@ uniform vec4 glint : source_color = vec4(0.75, 0.92, 1.0, 1.0);
 uniform float glint_strength = 0.8;
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 
+#include "res://shaders/cave.gdshaderinc"
+
 varying vec3 wp;
 varying float caus;
 
@@ -57,6 +59,10 @@ void fragment() {
 	float far = smoothstep(3.0, 16.0, dist);
 	float edge = pow(1.0 - facing, 3.0);
 	EMISSION = glint.rgb * glint_strength * shiny * (flash * 0.9 + edge * 0.10) + COLOR.rgb * glint_strength * mix(0.02, 0.14, far);
+
+	float dark = cave_dark(wp);
+	AO = 1.0 - 0.9 * dark;
+	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, dark);
 
 	caus = caustic_at(wp.xz, TIME) * exp(-max(-wp.y, 0.0) / 28.0) * (1.0 - smoothstep(-1.2, -0.15, wp.y))
 			* (1.0 - smoothstep(30.0, 60.0, dist));

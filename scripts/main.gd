@@ -44,6 +44,9 @@ var _script_last := 0.0
 var _script_t0 := 0
 var _phys_ms := 0.0
 var _ray_fade := 0.0
+var _cave_eyes := 0.0    # ...and how used to it the eyes are
+var _cave_in := 0.0      # how deep in the dark of a cave the camera is, 0 .. 1
+const CAVE_VAULTS: Array[StringName] = [&"cave_a", &"cave_b", &"cave_c", &"cave_d"]
 var terrain: Terrain
 var far_sea_mat: ShaderMaterial
 var _max_dt := 0.0
@@ -78,10 +81,15 @@ func _ready() -> void:
 	setup_input()
 	var t0 := Time.get_ticks_msec()
 	_build_environment()
+	_resource_root = Node3D.new()
+	_resource_root.name = "Resources"
+	add_child(_resource_root)
 	terrain = Terrain.new()
 	terrain.name = "Terrain"
 	add_child(terrain)
 	terrain.build()
+	for w: Array in Formations.WILD:
+		Seabed.info(w[0])   # loaded now, not in the frame the diver comes near one
 	_build_surface()
 	WorldDecor.populate(self, rng)
 	_spawn_resources()
@@ -352,9 +360,6 @@ func _build_far_sea() -> void:
 
 
 func _spawn_resources() -> void:
-	_resource_root = Node3D.new()
-	_resource_root.name = "Resources"
-	add_child(_resource_root)
 	# guaranteed starter deposits + edible ocean food around spawn & island reefs
 	for i in 14:
 		_spawn_resource("titanium", "near")
@@ -427,9 +432,30 @@ func _spawn_resource(kind: String, region: String) -> void:
 	_resource_root.add_child(n)
 
 
+## An outcrop at a place already chosen (WorldDecor, in the caves): it grows back there.
+func place_ore(kind: String, at: Transform3D) -> void:
+	var n := ResourceNode.new()
+	n.setup(kind, rng.randi_range(0, 3), rng)
+	n.transform = at
+	n.settled = true
+	n.set_meta("region", "cave")
+	_resource_root.add_child(n)
+
+
+func free_of_ore(p: Vector3, r: float) -> bool:
+	for n in get_tree().get_nodes_in_group("harvestable"):
+		if (n as Node3D).position.distance_to(p) < r:
+			return false
+	return true
+
+
 func on_resource_harvested(node: ResourceNode) -> void:
 	var kind := node.kind
 	var region: String = node.get_meta("region", "any")
+	if region == "cave":
+		var at := node.transform
+		get_tree().create_timer(150.0).timeout.connect(func(): place_ore(kind, at))
+		return
 	get_tree().create_timer(150.0).timeout.connect(func(): _spawn_resource(kind, region))
 
 
@@ -612,11 +638,17 @@ func _update_atmosphere(delta: float) -> void:
 	env.background_color = c
 	env.fog_light_color = c
 	env.fog_density = lerpf(env.fog_density, density, 1.0 - exp(-4.0 * delta))
+	_update_cave(cp, delta)
 	env.ambient_light_color = c.lightened(0.35)
 	env.ambient_light_energy = lerpf(0.6, 0.04, clampf(d / 140.0, 0.0, 1.0)) * lerpf(0.35, 1.0, daylight)
 	if cam_y > 0.0:   # open air: neutral daylight instead of the sea's blue
 		env.ambient_light_color = Color(0.82, 0.83, 0.82).lerp(Color(0.3, 0.4, 0.6), 1.0 - daylight)
 		env.ambient_light_energy = lerpf(0.12, 0.75, daylight)
+	# in a cave everything but its own vaults (cave.gdshaderinc) darkens too: the diver above all
+	env.ambient_light_energy *= lerpf(1.0, 0.6, _cave_in)
+	# and the eyes get used to it little by little
+	_cave_eyes = lerpf(_cave_eyes, _cave_in, 1.0 - exp(-0.9 * delta))
+	env.tonemap_exposure = 1.15 * lerpf(1.0, 1.9, _cave_eyes)
 	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0))
 	if god_rays:
 		# sunbeams: by day, under water, fading in the habitat and with the sun low
@@ -624,7 +656,7 @@ func _update_atmosphere(delta: float) -> void:
 		if player.in_base:
 			want = 0.0
 		_ray_fade = move_toward(_ray_fade, want, delta * 1.5)
-		god_rays.update(cp, sun_dir, _ray_fade, env.fog_density)
+		god_rays.update(cp, sun_dir, _ray_fade, env.fog_density, sun.global_transform.basis.z)
 	if water_mat:
 		var under := c if cam_y <= 0.0 else Color(0.04 * lum, 0.3 * lum, 0.38 * lum)
 		var sd := sun.global_transform.basis.z
@@ -635,6 +667,23 @@ func _update_atmosphere(delta: float) -> void:
 				m.set_shader_parameter("sky_horizon", skyc[0])
 				m.set_shader_parameter("sky_zenith", skyc[1])
 				m.set_shader_parameter("scatter_color", Color(0.02 * lum, 0.16 * lum, 0.22 * lum))
+
+
+## The sea cave nearest to the camera, for the shaders (cave.gdshaderinc) and the ears.
+func _update_cave(cp: Vector3, delta: float) -> void:
+	var e := Formations.cave_near(cp, 50.0) if cp.y < 0.0 else {}
+	var vaults: Array = [] if e.is_empty() else Formations.rooms(e)
+	var near := 0.0 if e.is_empty() else 1.0 - smoothstep(38.0, 49.0, cp.distance_to((e["xf"] as Transform3D).origin))
+	var k := Vector4.ZERO
+	for i in mini(vaults.size(), 4):
+		k[i] = float(vaults[i][1]) * near
+		RenderingServer.global_shader_parameter_set(CAVE_VAULTS[i], vaults[i][0])
+	RenderingServer.global_shader_parameter_set("cave_k", k)
+	_cave_in = lerpf(_cave_in, 0.0 if e.is_empty() else Formations.shade(cp), 1.0 - exp(-3.5 * delta))
+	RenderingServer.global_shader_parameter_set("cave_eye", Vector2(_cave_in, 0.0 if sun.shadow_enabled else 1.0))
+	var glow := env.fog_light_color.srgb_to_linear() * env.fog_light_energy
+	RenderingServer.global_shader_parameter_set("cave_sea", Vector4(glow.r, glow.g, glow.b, env.fog_density))
+	Audio.cave(_cave_in)
 
 
 func _on_player_died(cause: String) -> void:
@@ -651,6 +700,39 @@ func _on_player_died(cause: String) -> void:
 
 
 # ------------------------------------------------------------------ test hooks
+
+## test: --site=ID[,N] goes to the Nth formation of that kind, the nearest to --pos first;
+## --at=x,y,z puts the camera there and --to=x,y,z makes it look there, both in the
+## formation's own space (the caves' mouth looks to -x, y = 0 is the seabed at it).
+func _stand_at_site() -> void:
+	var want: PackedStringArray = (args["site"] as String).split(",")
+	var from := Vector2(player.global_position.x, player.global_position.z)
+	var found: Array = []
+	var c := Formations.square(from.x, from.y)
+	for dz in range(-26, 27):
+		for dx in range(-26, 27):
+			for e: Dictionary in Formations.site(c + Vector2i(dx, dz)):
+				if e["id"] == want[0]:
+					found.append(e)
+	for e: Dictionary in Seabed.landmarks():
+		if e["id"] == want[0]:
+			found.append(e)
+	var far := func(e: Dictionary) -> float:
+		var o: Vector3 = (e["xf"] as Transform3D).origin
+		return from.distance_to(Vector2(o.x, o.z))
+	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return far.call(a) < far.call(b))
+	var n := int(want[1]) if want.size() > 1 else 0
+	if n >= found.size():
+		print("[Test] site: only %d of %s" % [found.size(), want[0]])
+		return
+	var xf: Transform3D = found[n]["xf"]
+	var eye := xf * _vec(args.get("at", "-22,3,0"))
+	var to := xf * _vec(args.get("to", "0,1.5,0"))
+	player.global_position = eye - Vector3(0.0, player.camera.global_position.y - player.global_position.y, 0.0)
+	var d := (to - eye).normalized()
+	player.set_look(atan2(-d.x, -d.z), asin(d.y))
+	print("[Test] site %s %d of %d at %s, turned %.0f, %s" % [want[0], n, found.size(), xf.origin.snappedf(0.1), rad_to_deg(xf.basis.get_euler().y), Terrain.biome_at(xf.origin)])
+
 
 func _parse_args() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -700,6 +782,8 @@ func _apply_test_args() -> void:
 		if not args.has("exact"):   # --exact: keep y as given (inside a cave, under a ledge)
 			pp.y = maxf(pp.y, Terrain.height_at(pp.x, pp.z) + 6.0)
 		player.global_position = pp
+	if args.has("site"):
+		_stand_at_site()
 	if args.has("vel"):
 		player.velocity = _vec(args["vel"])
 	if args.has("look"):
@@ -1049,7 +1133,7 @@ func _fauna_check() -> void:
 					_fauna_n[slot + 1] += 1
 					var where := "rock"
 					var body := hit["collider"] as Node3D
-					for e: Dictionary in Seabed.landmarks():
+					for e: Dictionary in Formations.by(Vector2(body.global_position.x, body.global_position.z)):
 						if (e["xf"] as Transform3D).origin.distance_to(body.global_position) < 0.05:
 							where = e["id"]
 					_fauna_where[where] = int(_fauna_where.get(where, 0)) + 1

@@ -273,7 +273,7 @@ func _draw_map(path: String, cx: int, cz: int, radius: int) -> void:
 			else:         # the seabed, pale in the shallows, dark in the deep
 				img.set_pixel(px, py, Color(0.86, 0.88, 0.8).lerp(Color(0.1, 0.17, 0.32), clampf(-h / 60.0, 0.0, 1.0)))
 	# the landmarks' footprints (their bounding boxes)
-	for e: Dictionary in Seabed.landmarks():
+	for e: Dictionary in Formations.by((org + Vector2.ONE * n * MPP * 0.5)):
 		var xf: Transform3D = e["xf"]
 		var box: AABB = Seabed.info(e["id"]).get("aabb", AABB())
 		var inv := xf.affine_inverse()

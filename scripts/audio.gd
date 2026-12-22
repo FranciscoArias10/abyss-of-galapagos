@@ -7,6 +7,7 @@ extends Node
 
 static var instance: Audio
 static var _muffled := 0.0
+static var _echo := 0.0
 
 const DIR := "res://assets/audio/"
 const VARIANTS := {"swim": 3, "bubbles": 2, "step": 4}
@@ -98,6 +99,18 @@ static func muffle(k: float) -> void:
 		if i >= 0:
 			(AudioServer.get_bus_effect(i, 0) as AudioEffectLowPassFilter).cutoff_hz = float(b[1]) * pow(380.0 / float(b[1]), k)
 			AudioServer.set_bus_effect_enabled(i, 0, k > 0.0 or b[0] == "SFX")
+
+
+## The echo of a cave round the diver: 0 open water .. 1 deep inside.
+static func cave(k: float) -> void:
+	if absf(k - _echo) < 0.02 and not (is_zero_approx(k) and _echo > 0.0):
+		return
+	_echo = k
+	var i := AudioServer.get_bus_index("SFX")
+	if i >= 0 and AudioServer.get_bus_effect_count(i) > 1:
+		var rv := AudioServer.get_bus_effect(i, 1) as AudioEffectReverb
+		rv.wet = lerpf(0.18, 0.5, k)
+		rv.room_size = lerpf(0.55, 0.86, k)
 
 
 static func apply_volumes() -> void:
