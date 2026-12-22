@@ -699,6 +699,7 @@ func _inspect_species() -> void:
 	_insp_header("species", String(found["name"]), String(found["sci"]), Color(0.65, 0.85, 0.92))
 	var badge := _chip(String(found["badge"]), col)
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_insp_model(SpeciesData.preview_mesh(String(found["id"])))
 	_inspector_box.add_child(badge)
 	_section("COMESTIBILIDAD")
 	_inspector_box.add_child(_lbl(String(found["edible_text"]), 13, col, true))
@@ -732,6 +733,7 @@ func _inspect_suit() -> void:
 	var integ := pl.suit_integrity
 	var col := GOOD if integ > 60.0 else (GOLD if integ > 25.0 else BAD)
 	_insp_header("suit", "Traje de Buceo Presurizado", "EQUIPO  ·  INTEGRIDAD %d%%" % int(integ), col)
+	_insp_model(AssetFactory.suit_item_mesh(), 250.0)
 	_inspector_box.add_child(_bar(integ / 100.0, col))
 	_inspector_box.add_child(_lbl("Profundidad segura: %d m" % int(pl.effective_crush_depth()), 13, Color(0.68, 0.92, 0.98)))
 	_inspector_box.add_child(_lbl("Las mordidas de monstruos abisales rasgan el traje, reduciendo tu resistencia a la presión y provocando fugas de oxígeno. Repáralo con materiales del océano.", 13, BODY, true))
@@ -858,6 +860,16 @@ func _insp_header(icon_id: String, title: String, subtitle: String, sub_col := D
 	vb.add_child(_lbl(title, 18, Color.WHITE, true))
 	vb.add_child(_caps(subtitle, 11, sub_col))
 	_inspector_box.add_child(_divider())
+
+
+## The selected thing up close, turning in the inspector.
+func _insp_model(mesh: Mesh, height := 190.0) -> void:
+	var slot := _ModelSlot3D.new()
+	slot.custom_minimum_size = Vector2(0, height)
+	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.setup(mesh)
+	_inspector_box.add_child(slot)
 
 
 func _section(title: String) -> void:

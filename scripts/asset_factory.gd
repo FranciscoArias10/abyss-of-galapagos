@@ -97,8 +97,21 @@ static func resolve_material(m: Material, id: String) -> Material:
 			"strip": out = BaseModule.m("strip")
 			"screen": out = BaseModule.m("screen")
 			"glass": out = BaseModule.m("glass")
+			"suit_Wetsuit", "suit_Gloves", "suit_Boots": out = _worn_material(n.trim_prefix("suit_"))
 	_shared["res:" + key] = out
 	return out
+
+
+## The baked maps of a piece of the diver's clothing (DiverCharacter), for its item.
+static func _worn_material(piece: String) -> StandardMaterial3D:
+	var base := DiverCharacter.TEX_DIR + piece.to_lower()
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(base + "_albedo.png")
+	m.albedo_color = Color.WHITE * float(DiverCharacter.BRIGHTNESS.get(piece, 1.0)) * 1.5   # a card is darker than the sea
+	m.normal_enabled = true
+	m.normal_texture = load(base + "_normal.png")
+	m.roughness_texture = load(base + "_rough.png")
+	return m
 
 
 static var _creature_shader: Shader
@@ -1201,21 +1214,9 @@ static func mask_item_mesh(tier := 0) -> ArrayMesh:
 	return merge(parts)
 
 
+## The diver's own suit, empty (make_gear.py takes it from diver.glb).
 static func suit_item_mesh() -> ArrayMesh:
-	var glb := gear_mesh("dive_suit")
-	if glb:
-		return glb
-	var parts := []
-	var suit_m := mat(Color(0.09, 0.13, 0.16), 0.55, 0.1)
-	var plate_m := mat(Color(0.24, 0.68, 0.72), 0.32, 0.65, Color(0.10, 0.42, 0.48), 0.55)
-	var copper_m := shared("copper")
-	# Armored neoprene diving vest / repair module
-	parts.append([box(Vector3(0.62, 0.74, 0.26)), xf(Vector3(0, 0, 0)), suit_m])
-	parts.append([box(Vector3(0.46, 0.32, 0.30)), xf(Vector3(0, 0.12, -0.02)), plate_m])
-	parts.append([cyl(0.09, 0.09, 0.34, 12), xf(Vector3(0, -0.16, -0.02), Vector3(PI * 0.5, 0, 0)), copper_m])
-	for sx in [-1.0, 1.0]:
-		parts.append([box(Vector3(0.14, 0.22, 0.24)), xf(Vector3(sx * 0.22, 0.44, 0)), suit_m])
-	return merge(parts)
+	return gear_mesh("dive_suit")
 
 
 # ---------------------------------------------------------------- fauna

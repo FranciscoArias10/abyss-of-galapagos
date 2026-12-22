@@ -155,6 +155,8 @@ func _ready() -> void:
 	if args.has("inv"):
 		var tab := int(args.get("invtab", "0"))
 		inventory_ui.open.call_deferred(tab)
+		if args.has("invsel"):   # with this card selected
+			inventory_ui._select.call_deferred(args["invsel"])
 	if args.has("dev"):
 		dev_menu.open.call_deferred()
 	if args.has("wet"):

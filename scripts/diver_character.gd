@@ -29,6 +29,8 @@ const ITEMS := {
 }
 const DEFAULT_OUTFIT := ["shorts", "wetsuit", "gloves", "boots"]
 const FIRST_PERSON_HIDDEN := [Region.HEAD]
+## the baked neoprene / rubber read too light under water
+const BRIGHTNESS := {"Wetsuit": 0.6, "Gloves": 0.85, "Boots": 0.85, "Body": 0.8}
 const NEAR_TORSO := 0.115      # first person: only collar/neck right against the lens is clipped
 
 signal outfit_changed
@@ -102,8 +104,7 @@ static func _material(part: String) -> ShaderMaterial:
 		m.set_shader_parameter("albedo_tex", load(base + "_albedo.png"))
 		m.set_shader_parameter("normal_tex", load(base + "_normal.png"))
 		m.set_shader_parameter("rough_tex", load(base + "_rough.png"))
-		# the baked neoprene / rubber read too light under water
-		m.set_shader_parameter("brightness", {"Wetsuit": 0.6, "Gloves": 0.85, "Boots": 0.85, "Body": 0.8}.get(part, 1.0))
+		m.set_shader_parameter("brightness", BRIGHTNESS.get(part, 1.0))
 		if part == "Body":
 			m.set_shader_parameter("subsurface", 0.1)
 			m.set_shader_parameter("specular_amount", 0.35)

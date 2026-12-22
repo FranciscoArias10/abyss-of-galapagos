@@ -570,7 +570,7 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--swim` / `--swimback` | mantener W / S pulsadas |
 | `--hover` | congela la física del jugador (cámara fija) |
 | `--watch` | reloj levantado |
-| `--inv [--invtab=0\|1\|2]` | abre el inventario en esa pestaña (equipo, hábitat, enciclopedia) |
+| `--inv [--invtab=0\|1\|2] [--invsel=id]` | abre el inventario en esa pestaña (equipo, hábitat, enciclopedia), con esa ficha elegida (`suit`, `salema`...) |
 | `--give` | 50 de cada material y alimento |
 | `--dev`, `--fly` | abre el menú de desarrollo / empieza en modo vuelo |
 | `--maskt=T [--maskon]` | mantener el gesto de quitarse (o ponerse) la máscara en T s |

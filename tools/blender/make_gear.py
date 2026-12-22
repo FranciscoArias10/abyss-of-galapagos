@@ -1,7 +1,7 @@
 ﻿"""Diver gear models: wrist dive computer, dive mask (3 tiers), dive light (3 tiers).
 
     blender --background --factory-startup --python tools/blender/make_gear.py
-    (or from the Blender MCP: runpy.run_path(<this file>)["build_all"](show=True))
+    (add  -- dive_suit  to write only that one; or from the Blender MCP: runpy.run_path(<this file>)["build_all"](show=True))
 
 Original designs, modelled from code: lathe profiles and lofted super-ellipse
 loops, smooth shaded with sharp edges split by angle, PBR materials (polished
@@ -13,7 +13,8 @@ Writes assets/gear/<name>.glb:
                      under the bezel top (z 0.0438), so there is no dial here.
   dive_mask_0..2     inventory items (x4 scale), lens facing +Y (Godot -Z)
   dive_light_0..2    inventory items (x4 scale), beam toward +Y (Godot -Z)
-  dive_suit          suit repair item (real scale), front toward +Y
+  dive_suit          the diver's own wetsuit, gloves and boots, empty (real scale),
+                     front toward +Y
   mask_held_0..2     the mask in the diver's hands (real scale, open inside),
   mask_held_strap    and its strap, hinged at the buckles
 show=True keeps everything in a "Gear" collection for screenshots.
@@ -23,6 +24,8 @@ import bpy
 import bmesh
 import math
 import os
+import sys
+from mathutils import Matrix
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OUT = os.path.join(ROOT, "assets", "gear")
@@ -61,9 +64,6 @@ def materials():
         "glow": mat("gear_glow", (0.1, 0.4, 0.5), 0.0, 0.3, (0.2, 0.8, 1.0), 0.7),
         "orange": mat("gear_orange", (0.95, 0.36, 0.06), 0.0, 0.38),
         "beam": mat("gear_light_lens", (0.9, 0.97, 1.0), 0.0, 0.08, (0.8, 0.95, 1.0), 5.0),
-        "neoprene": mat("gear_neoprene", (0.018, 0.03, 0.04), 0.0, 0.78),
-        "armor": mat("gear_armor", (0.05, 0.36, 0.4), 0.55, 0.34),
-        "copper": mat("gear_copper", (0.72, 0.36, 0.18), 1.0, 0.35),
         # the held mask: DiverArms gives the lens a see-through material in the game
         "glass": mat("gear_mask_pane", (0.45, 0.75, 0.82), 0.0, 0.05),
         "bevel": mat("gear_mask_bevel", (0.10, 0.19, 0.22), 0.0, 0.5),
@@ -494,78 +494,95 @@ def build_dive_light(M, tier, x0=0.0):
 
 # ----------------------------------------------------------------- dive suit ---
 
-SUIT_PROFILE = ((0.0, 0.140, 0.095, 2.6), (0.02, 0.146, 0.099, 2.6), (0.17, 0.146, 0.104, 2.5),
-                (0.33, 0.178, 0.120, 2.7), (0.43, 0.176, 0.112, 3.0), (0.475, 0.13, 0.095, 2.6),
-                (0.50, 0.085, 0.072, 2.2))
-
-
-def suit_side_x(y, z, side=1.0):
-    """Left (side -1) or right side of the vest at (y, z)."""
-    for (z0, a0, d0, n0), (z1, a1, d1, n1) in zip(SUIT_PROFILE[:-1], SUIT_PROFILE[1:]):
-        if z <= z1:
-            f = min(max((z - z0) / (z1 - z0), 0.0), 1.0)
-            a, d, n = a0 + (a1 - a0) * f, d0 + (d1 - d0) * f, n0 + (n1 - n0) * f
-            return side * a * max(1.0 - (abs(y) / d) ** n, 0.0) ** (1.0 / n)
-    return 0.0
-
-
-def suit_surface_y(x, z, side=1.0):
-    """Front (side 1) or back (side -1) of the vest at (x, z)."""
-    for (z0, a0, d0, n0), (z1, a1, d1, n1) in zip(SUIT_PROFILE[:-1], SUIT_PROFILE[1:]):
-        if z <= z1 or z1 == SUIT_PROFILE[-1][0]:
-            f = min(max((z - z0) / (z1 - z0), 0.0), 1.0)
-            a, d, n = a0 + (a1 - a0) * f, d0 + (d1 - d0) * f, n0 + (n1 - n0) * f
-            return side * d * max(1.0 - (abs(x) / a) ** n, 0.0) ** (1.0 / n)
-    return 0.0
-
-
 def build_dive_suit(M, x0=0.0):
-    """Suit repair item: armoured neoprene vest with curved chest plates, a
-    zip, shoulder pads and a copper patch canister on the back."""
-    b = Builder("dive_suit")
-    b.loft([sell(a, d, n, 48, z) for z, a, d, n in SUIT_PROFILE], M["neoprene"])
-    # collar
-    b.loft([sell(0.085, 0.072, 2.2, 48, 0.5), sell(0.079, 0.067, 2.2, 48, 0.53),
-            sell(0.07, 0.06, 2.2, 48, 0.534), sell(0.07, 0.06, 2.2, 48, 0.505)], M["rubber"])
-    # curved chest plates with a luminous status bar each
+    """The suit of the inventory is the one the diver wears: the wetsuit, gloves and boots
+    of diver.glb (make_character.py) standing on their own, with nobody inside. They keep
+    the diver's UVs, and the game puts his own baked maps on them
+    (AssetFactory.resolve_material: materials suit_<piece>), so both always match."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "assets", "characters", "diver", "diver.glb"))
+    came = [o for o in bpy.data.objects if o not in before]
+    rig = next(o for o in came if o.type == "ARMATURE")
+    # the arms hang closer to the body than in the pose he was modelled in
+    for side, sign in (("L", 1.0), ("R", -1.0)):
+        pb = rig.pose.bones["upper_arm." + side]
+        turn = Matrix.Rotation(math.radians(9.0) * sign, 4, "Y")
+        at = Matrix.Translation(pb.bone.matrix_local.translation)
+        pb.matrix = at @ turn @ at.inverted() @ pb.bone.matrix_local
+    bpy.context.view_layer.update()
+    deps = bpy.context.evaluated_depsgraph_get()
+    out = bmesh.new()
+    uv_out = out.loops.layers.uv.new("UVMap")
+    slots = []
 
-    def on_chest(pts2d, cx, cz, t0, t1, m):
-        back = [(cx + x, suit_surface_y(cx + x, cz + z) + t0, cz + z) for x, z in pts2d]
-        front = [(cx + x, suit_surface_y(cx + x, cz + z) + t1, cz + z) for x, z in pts2d]
-        b.prism(back, front, m)
-    for sx in (-1.0, 1.0):
-        on_chest(outline(0.052, 0.068, 3.5, 32), sx * 0.078, 0.32, -0.004, 0.009, M["armor"])
-        on_chest([(-0.026, -0.004), (0.026, -0.004), (0.026, 0.004), (-0.026, 0.004)], sx * 0.078, 0.37, 0.006, 0.0115, M["lume"])
-    # armholes: a dark opening with a rubber binding on each side
-    for sx in (-1.0, 1.0):
-        def oval(scale, lift):
-            pts = []
-            for i in range(28):
-                t = TAU * i / 28
-                y, z = 0.05 * scale * math.cos(t), 0.385 + 0.062 * scale * math.sin(t)
-                pts.append((suit_side_x(y, z, sx) + sx * lift, y, z))
-            return pts
-        b.loft([oval(0.82, 0.001)], M["rubber"], cap_end=True)
-        rim = [oval(0.8, -0.002), oval(1.0, -0.002), oval(1.0, 0.005), oval(0.8, 0.005)]
-        b.loft(rim + [rim[0]], M["rubber"])
-    # zip down the front
-    zips = []
-    for z in (0.03, 0.12, 0.19, 0.26, 0.33, 0.4, 0.45):
-        y = suit_surface_y(0.0, z)
-        zips.append([(-0.006, y - 0.003, z), (0.006, y - 0.003, z), (0.006, y + 0.005, z), (-0.006, y + 0.005, z)])
-    b.loft(zips, M["orange"], cap_start=True, cap_end=True)
-    # shoulder pads
-    for sx in (-1.0, 1.0):
-        pad = lambda a, d, z: [(x + sx * 0.118, y, zz) for x, y, zz in sell(a, d, 3.0, 32, z)]
-        b.loft([pad(0.042, 0.07, 0.425), pad(0.045, 0.074, 0.465), pad(0.036, 0.062, 0.48)], M["armor"], cap_end=True)
-    # copper patch canister strapped across the back
-    yb = suit_surface_y(0.0, 0.3, -1.0) - 0.034
-    b.lathe([(0.0, -0.1), (0.024, -0.1), (0.035, -0.09), (0.035, 0.09), (0.024, 0.1), (0.0, 0.1)],
-            M["copper"], axis="X", seg=24, origin=(0.0, yb, 0.3))
-    for xs in (-0.06, 0.06):
-        b.lathe([(0.0372, xs - 0.008), (0.0372, xs + 0.008)], M["rubber"], axis="X", seg=24,
-                origin=(0.0, yb, 0.3), cap_start=False, cap_end=False)
-    ob = b.finish(sharp_deg=40.0)
+    def add(faces, material, flip=False, shift=0.0):
+        """Copies faces (of another bmesh) with their UVs."""
+        if material not in slots:
+            slots.append(material)
+        made = {}
+        for f in faces:
+            vs = []
+            for v in f.verts:
+                if v not in made:
+                    made[v] = out.verts.new(v.co + v.normal * shift)
+                vs.append(made[v])
+            nf = out.faces.new(vs[::-1] if flip else vs)
+            nf.smooth = True
+            nf.material_index = slots.index(material)
+            uvs = {l.vert: l[lay].uv.copy() for l in f.loops}
+            back = {made[v]: v for v in f.verts}
+            for l in nf.loops:
+                l[uv_out].uv = uvs[back[l.vert]]
+        return made
+
+    for piece in ("Wetsuit", "Gloves", "Boots"):
+        src = next(o for o in came if o.type == "MESH" and o.name.split(".")[0] == piece)
+        ev = src.evaluated_get(deps)
+        me = ev.to_mesh()
+        me.transform(src.matrix_world)
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        ev.to_mesh_clear()
+        lay = bm.loops.layers.uv[0]
+        bm.normal_update()
+        outer = add(list(bm.faces), mat("suit_" + piece, (0.05, 0.08, 0.12), 0.0, 0.6))
+        if piece == "Wetsuit":
+            # the inside of the collar, seen through the empty neck, and a dark bottom to it
+            dark = mat("suit_lining", (0.012, 0.014, 0.017), 0.0, 0.85)
+            weld = bm.copy()
+            bmesh.ops.remove_doubles(weld, verts=weld.verts, dist=1e-5)
+            weld.normal_update()
+            lay = weld.loops.layers.uv[0]
+            near = [f for f in weld.faces if f.calc_center_median().z > 1.36 and abs(f.calc_center_median().x) < 0.17]
+            inner = add(near, dark, flip=True, shift=-0.0035)
+            rim = [e for e in weld.edges if e.is_boundary and e.verts[0].co.z > 1.4]
+            lip = {}
+            for e in rim:
+                quad = []
+                for v in e.verts:
+                    if v not in lip:
+                        lip[v] = out.verts.new(v.co)
+                    quad.append(v)
+                nf = out.faces.new([lip[quad[0]], lip[quad[1]], inner[quad[1]], inner[quad[0]]])
+                nf.material_index = slots.index(dark)
+                nf.normal_update()
+                if nf.normal.z < 0.0:
+                    nf.normal_flip()
+            low = min(v.co.z for f in near for v in f.verts) + 0.02
+            cap = [out.verts.new((0.19 * math.cos(TAU * i / 24), -0.03 + 0.12 * math.sin(TAU * i / 24), low)) for i in range(24)]
+            nf = out.faces.new(cap)
+            nf.material_index = slots.index(dark)
+            weld.free()
+        bm.free()
+    for o in came:
+        bpy.data.objects.remove(o, do_unlink=True)
+    me = bpy.data.meshes.new("dive_suit")
+    out.to_mesh(me)
+    out.free()
+    for m in slots:
+        me.materials.append(m)
+    ob = bpy.data.objects.new("dive_suit", me)
+    Builder.collection.objects.link(ob)
     ob.location.x = x0
     return ob
 
@@ -591,7 +608,7 @@ def export(ob):
     return {"name": ob.name, "tris": len(me.loop_triangles)}
 
 
-def build_all(show=False):
+def build_all(show=False, only=()):
     """Builds everything into a "Gear" collection of the current scene (rebuilt
     each run; other objects are left alone, only hidden while show=True)."""
     scn = bpy.context.scene
@@ -612,7 +629,7 @@ def build_all(show=False):
         obs.append(build_dive_light(M, t, 0.25 + t * 0.85 + 0.45))
         obs.append(build_held_mask(M, t))
     obs.append(build_held_strap(M))
-    report = [export(o) for o in obs]
+    report = [export(o) for o in obs if not only or o.name in only]
     if show:
         for o in bpy.context.view_layer.objects:
             if o.name not in col.objects:
@@ -624,5 +641,5 @@ def build_all(show=False):
 
 
 if __name__ == "__main__":
-    for r in build_all():
+    for r in build_all(only=sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ()):
         print("  %s: %d tris" % (r["name"], r["tris"]))
