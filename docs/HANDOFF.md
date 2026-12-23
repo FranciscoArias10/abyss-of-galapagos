@@ -89,8 +89,9 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 - `check_caves --every`: 25 cuevas, 0 fallos. `scout_caves --check`: todas caben.
 - `check_seabed`: 0,2–0,4 % de plantas mal puestas (el límite es 0,5 %).
 - `--fauna_check`: 0 cruces de animales y bancos (1,7 millones de pasos en 95 s);
-  hasta 5 roces de peces sueltos. `--life_check`: todo a 0, salvo unos pocos pasos
-  en que la punta de la cola de una damisela o de un pez trompeta roza la roca.
+  hasta 5 roces de peces sueltos. `--life_check`: todo a 0 al amanecer, a mediodía y
+  al anochecer, en la salida, las colonias, Isabela y Floreana (si dos pingüinos
+  echan a correr a la vez pueden rozarse una décima de segundo).
 - `check_food`: mediana de 12–17 m a la comida más cercana, 0 mal puestas.
 - `--gputime` a 1080p, GPU / scripts en ms: salida 10,6 / 6,6; salas de las
   cuevas 12–13 / 4–7; cámaras profundas 6,4 / 7,1.
