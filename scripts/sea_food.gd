@@ -95,6 +95,8 @@ static func _place_of(home: Node3D, at: Transform3D) -> Vector3i:
 
 
 func _taken() -> void:
+	if kind in ["edible_clam", "green_urchin"]:
+		ReefLife.scatter(middle())           # what is pried off the rock leaves crumbs
 	_eaten[place()] = [clock + float(KINDS[kind][3]), what, get_parent()]
 
 

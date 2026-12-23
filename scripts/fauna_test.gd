@@ -30,7 +30,7 @@ func watch(game: Game, delta: float) -> void:
 	var space := game.get_world_3d().direct_space_state
 	var diver := game.player.global_position
 	var all: Array[Node3D] = []
-	for group: String in ["sea_creatures", "iguanas", "cave_sharks", "wraiths"]:
+	for group: String in ["sea_creatures", "reef_fish", "iguanas", "cave_sharks", "wraiths"]:
 		for n: Node3D in game.get_tree().get_nodes_in_group(group):
 			if n.is_visible_in_tree() and n.global_position.distance_to(diver) < NEAR:
 				all.append(n)

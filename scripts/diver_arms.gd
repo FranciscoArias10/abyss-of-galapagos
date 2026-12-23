@@ -869,6 +869,8 @@ func _update_eating(delta: float) -> void:
 		_eat_free = 1.0
 		_food_v = Vector3.INF
 		_food.top_level = false
+		if _eat_kind != "ulva" and player.submersion > 0.5:
+			ReefLife.scatter(player.camera.global_position - player.camera.global_transform.basis.z * 0.5 + Vector3.DOWN * 0.35)
 		for kind in _food.get_children():
 			kind.visible = kind.name == _eat_kind
 	if _eat < EAT_TIME and _eat_free >= 1.0 and (masking or watch_open or player.dead):

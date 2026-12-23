@@ -126,6 +126,8 @@ class Fish:
         way = np.cumsum(way) / way.sum()
         patch = Patch("body", P, self.px, u=way, v=v, N=N, s=S, h=H, g=G, t=t, girth=run[:, -1:], x=S * self.L, f=F)
         end = None if edge else self.place(0.0, s[-1] + 0.4 * w[-1], 0.5 * (up[-1] + dn[-1]))
+        if edge is True:
+            painter = _worn(painter)
         self.model.body(patch, painter, tip=tip, end=end, shift=None if shift is None else shift(s) * self.L)
 
     def eye(self, s, h, r, painter, bulge=0.30, px=112, ball=False, aim=None, out=0.0):
@@ -202,11 +204,12 @@ class Fish:
         tip = foot - sink - tall if below else foot + sink + tall
         self.fin(name, np.column_stack([q, s, foot]), np.column_stack([q, s + lean, tip]), painter, px, columns=15, **kw)
 
-    def paired_fin(self, name, s, h, foot, rays, painter, px, open_=0.6, tilt=0.0, nr=4, cup=0.15, flutter=1.0, phase=0.0, turn=0.0):
+    def paired_fin(self, name, s, h, foot, rays, painter, px, open_=0.6, tilt=0.0, nr=4, cup=0.15, flutter=1.0, phase=0.0, turn=0.0, row=False):
         """A pair of fins on the flanks. Its foot is a line of the skin through (s, h) by foot =
         (ds, dh) from the first ray to the last. rays: [q, length, angle] with the angle in the
         plane of the fin, 0 straight back, positive up. open_: how far it stands off the flank
-        (radians), tilt: how far that plane leans out at the top, turn: about its foot."""
+        (radians), tilt: how far that plane leans out at the top, turn: about its foot. row: the
+        fish rows with them (limb 1 of fauna.gdshader): prints the place they turn about."""
         q = np.linspace(0.0, 1.0, 9)
         r = np.linspace(0.0, 1.0, nr)
         P0, N0 = self.skin(s + (q - 0.5) * foot[0], h + (q - 0.5) * foot[1], -0.006)
@@ -222,7 +225,12 @@ class Fish:
         d = np.cos(angle)[:, None] * e1 + np.sin(angle)[:, None] * e2
         Q, R = np.meshgrid(q, r, indexing="ij")
         P = P0[:, None] + d[:, None] * (length[:, None] * R)[..., None] * self.L + normal * (cup * (R * length[:, None]) ** 2 / max(length.max(), 1e-3))[..., None] * self.L
-        patch = Patch(name, P, px, sway=R * flutter, phase=np.full_like(R, phase) + Q * 0.12, q=Q, r=R, rayl=np.repeat(length[:, None], nr, 1))
+        sway, part = R * flutter, np.full_like(R, phase) + Q * 0.12
+        if row:
+            sway, part = 0.25 + 0.75 * np.minimum(R * 3.0, 1.0), np.ones_like(R)
+            foot_ = P0.mean(axis=0)
+            print("  %s: limb_fore Vector3(%.4f, %.4f, %.4f)" % (self.name, foot_[0], foot_[2], -foot_[1]))
+        patch = Patch(name, P, px, sway=sway, phase=part, q=Q, r=R, rayl=np.repeat(length[:, None], nr, 1))
         self.model.sheet(patch, painter, mirror=True)
 
     def blade(self, name, root, tips, painter, px, thick, nr=7, columns=11, flutter=0.0, beat=6.0, bend=None):
@@ -402,10 +410,20 @@ def eye_skin(t, iris, ring, pupil=0.50, skin=(0.2, 0.2, 0.2), dark_top=0.35, squ
     return Skin(c, 0.0, alpha=smooth(1.062, 1.035, d), rough=mix(0.11, 0.5, smooth(0.96, 1.04, d)), silver=silver * smooth(pupil, pupil + 0.08, p) * smooth(1.0, 0.88, d))
 
 
+def _worn(painter):
+    """The flesh of the tail's root ends over the fin in a worn line, scale by scale, not in a cut."""
+    def paint(t):
+        k = painter(t)
+        last = 1.010 + 0.034 * np.clip(1.5 * noise(t.t * 21.0, 2.0, 0.0, 19) - 0.25, 0.0, 1.0) + 0.004 * noise(t.t * 90.0, t.s * 150.0, 0.0, 20)
+        k.alpha = k.alpha * smooth(0.0025, -0.0025, t.s - last)
+        return k
+    return paint
+
+
 def scale_grid(t, fish, rows, long=0.92, start=0.0):
     """Coordinates of the scales on a body: a counts them toward the tail, b counts rows from
     the belly. The rows keep their number and shrink with the girth, as on the animal."""
-    s = np.linspace(0.0, 1.0, 400)
+    s = np.arange(420) / 399.0                                            # and on over the root of the tail
     girth = np.interp(s, fish.rings, _girths(fish))
     size = np.maximum(girth, 0.18 * girth.max()) / rows * long
     run = np.concatenate([[0.0], np.cumsum(np.diff(s) * fish.L / size[1:])])
@@ -677,7 +695,7 @@ def surgeonfish():
         k.color = mix(k.color, navy, 0.6 * spot * smooth(1.0, 0.4, t.r))
         return k
 
-    f.paired_fin("pectoral", 0.318, -0.005, (0.018, -0.062), [[0, 0.215, 0.62], [0.25, 0.205, 0.42], [0.6, 0.150, 0.10], [1, 0.085, -0.35]], pectoral, (150, 170), open_=0.55, tilt=0.12)
+    f.paired_fin("pectoral", 0.318, -0.005, (0.018, -0.062), [[0, 0.215, 0.62], [0.25, 0.205, 0.42], [0.6, 0.150, 0.10], [1, 0.085, -0.35]], pectoral, (150, 170), open_=0.55, tilt=0.12, row=True)
     f.paired_fin("pelvic", 0.375, -0.108, (0.035, -0.004), [[0, 0.115, -0.42], [0.5, 0.100, -0.30], [1, 0.050, -0.12]], pectoral, (90, 110), open_=0.30, tilt=0.1, flutter=0.35)
     f.eye(*eye, lambda t: eye_skin(t, rgb("#5d6a8c"), rgb("#2c3654"), pupil=0.54, skin=slate * 0.75, glow=rgb("#c4b48a"), rim=rgb("#7d8db0"), dark_top=0.55), px=140)
     f.save()
@@ -768,7 +786,7 @@ def angelfish():
     def pelvic(t):
         return fin_skin(t, 6, rgb("#dfe2dc"), rgb("#f6f6f0"), rgb("#b9b7a8"), L=L, thin=0.5, seed=8, fray=0.02)
 
-    f.paired_fin("pectoral", 0.342, -0.045, (0.012, -0.080), [[0, 0.170, 0.85], [0.3, 0.205, 0.45], [0.65, 0.185, 0.02], [1, 0.110, -0.50]], pectoral, (150, 160), open_=0.55, tilt=0.12)
+    f.paired_fin("pectoral", 0.342, -0.045, (0.012, -0.080), [[0, 0.170, 0.85], [0.3, 0.205, 0.45], [0.65, 0.185, 0.02], [1, 0.110, -0.50]], pectoral, (150, 160), open_=0.55, tilt=0.12, row=True)
     f.paired_fin("pelvic", 0.345, -0.232, (0.045, -0.012), [[0, 0.300, -0.42], [0.3, 0.255, -0.36], [1, 0.090, -0.15]], pelvic, (70, 210), open_=0.16, tilt=0.1, flutter=0.4)
     f.eye(*eye, lambda t: eye_skin(t, rgb("#7a6230"), rgb("#22315c"), pupil=0.54, skin=night, glow=rgb("#e6bf5c"), rim=rgb("#3f62a8"), dark_top=0.40), px=140)
     f.save()
@@ -867,7 +885,7 @@ def idol():
     def pelvic(t):
         return fin_skin(t, 6, black * 1.6, black, black, L=L, thin=0.1, seed=8, fray=0.02)
 
-    f.paired_fin("pectoral", 0.372, -0.050, (0.008, -0.070), [[0, 0.150, 0.75], [0.3, 0.175, 0.40], [0.65, 0.155, 0.02], [1, 0.085, -0.50]], pectoral, (110, 120), open_=0.60, tilt=0.12)
+    f.paired_fin("pectoral", 0.372, -0.050, (0.008, -0.070), [[0, 0.150, 0.75], [0.3, 0.175, 0.40], [0.65, 0.155, 0.02], [1, 0.085, -0.50]], pectoral, (110, 120), open_=0.60, tilt=0.12, row=True)
     f.paired_fin("pelvic", 0.335, -0.275, (0.045, -0.030), [[0, 0.250, -0.62], [0.3, 0.210, -0.55], [1, 0.070, -0.35]], pelvic, (60, 130), open_=0.12, tilt=0.1, flutter=0.4)
     f.eye(*eye, lambda t: eye_skin(t, rgb("#7d5524"), rgb("#2a1f17"), pupil=0.52, skin=black * 1.6, glow=rgb("#dba24a"), rim=rgb("#5e4526")))
     f.save()
@@ -956,7 +974,7 @@ def parrotfish():
         k.color = mix(k.color, blue, 0.85 * smooth(0.10, 0.03, t.q))
         return k
 
-    f.paired_fin("pectoral", 0.292, -0.020, (0.022, -0.050), [[0, 0.205, 0.50], [0.25, 0.195, 0.32], [0.6, 0.140, 0.02], [1, 0.080, -0.40]], pectoral, (150, 170), open_=0.55, tilt=0.12)
+    f.paired_fin("pectoral", 0.292, -0.020, (0.022, -0.050), [[0, 0.205, 0.50], [0.25, 0.195, 0.32], [0.6, 0.140, 0.02], [1, 0.080, -0.40]], pectoral, (150, 170), open_=0.55, tilt=0.12, row=True)
     f.paired_fin("pelvic", 0.330, -0.155, (0.035, -0.006), [[0, 0.135, -0.36], [0.4, 0.115, -0.28], [1, 0.050, -0.12]], pectoral, (80, 110), open_=0.22, tilt=0.1, flutter=0.35)
     f.eye(*eye, lambda t: eye_skin(t, rgb("#c0713c"), rgb("#7d8f70"), pupil=0.48, skin=green * 0.6, glow=rgb("#f3b765"), rim=rgb("#c98a62"), dark_top=0.40), px=140)
     f.save()

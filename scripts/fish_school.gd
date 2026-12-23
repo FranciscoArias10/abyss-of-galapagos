@@ -3,7 +3,8 @@ extends MultiMeshInstance3D
 ## A school of fish of the reef, with the day its kind has in Galápagos (HABITS):
 ## - salemas and snappers rest by day, close together over the rocks and facing the current,
 ##   and at night spread over the sand to feed, each on its own;
-## - creolefish hang higher up and dart at the plankton the current brings them;
+## - creolefish hang higher up and dart at the plankton the current brings them, and so do the
+##   sergeant majors, loosely, over the shallows; they pick at the rocks too;
 ## - surgeonfish and parrotfish rove from rock to rock and go down to crop the algae, nose to
 ##   the stone; angelfish and Moorish idols pick at it now and then;
 ## - these sleep at night, close to the foot of the rocks.
@@ -23,6 +24,7 @@ const HABITS := {
 	"angelfish": [0.35, 9.0, Vector2(10.0, 26.0), Vector2(0.8, 1.6), 1.0, 0.35, SLEEP],
 	"moorish_idol": [0.45, 12.0, Vector2(8.0, 20.0), Vector2(0.8, 1.6), 1.0, 0.4, SLEEP],
 	"parrotfish": [0.5, 16.0, Vector2(12.0, 28.0), Vector2(0.8, 1.6), 1.0, 0.65, SLEEP],
+	"sergeant": [0.3, 8.0, Vector2(20.0, 60.0), Vector2(1.3, 3.0), 1.15, 0.15, SLEEP],
 }
 ## How far they keep from the large animals (m), and from the diver when he keeps still
 const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "turtle": 0.9, "ray": 1.1}
@@ -51,6 +53,7 @@ var _by_cave := false
 var _reach := 0.0               # the farthest fish from the middle, at rest
 var _dt := 0.0                  # time since it last moved
 var _frame := 0
+var _hold := 0.0                # how long until it is looked at again
 var _step := 0
 var _seen := false              # its fish are where they belong
 var _checked := false           # ...and none of them is in a rock
@@ -76,7 +79,7 @@ var _big_t := 0.0
 ## roam: how far from its anchor it goes, when that is not what its kind does.
 func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), roam := -1.0) -> void:
 	habit = HABITS.get(mesh.resource_name, HABITS["snapper"])
-	_darts = mesh.resource_name == "creolefish"
+	_darts = mesh.resource_name in ["creolefish", "sergeant"]
 	_rng.seed = seed_v
 	_roam = roam if roam >= 0.0 else float(habit[1])
 	_spread = spread
@@ -180,19 +183,23 @@ func _height(x: float, z: float, over: float) -> float:
 
 
 func _process(delta: float) -> void:
+	_dt += delta
+	if _dt < _hold:
+		return
 	var pl: Player = Game.instance.player if Game.instance else null
 	var d := pl.global_position.distance_to(_center) if pl else 0.0
-	_dt += delta
+	_hold = 0.0
 	if d > 120.0:
+		# out of sight, only where it is, now and then
 		visible = false
 		_seen = false
-		if _dt >= 0.25:
-			_lead(_dt, null)
-			_dt = 0.0
+		_hold = minf(0.6 + 0.01 * (d - 120.0), 1.5)
+		_lead(minf(_dt, 0.6), null)
+		_dt = 0.0
 		return
 	visible = true
 	_frame += 1
-	if _seen and _frame % (1 if d < 24.0 else (2 if d < 45.0 else 4)) != 0:
+	if _seen and _frame % (1 if d < 24.0 else (2 if d < 45.0 else (4 if d < 80.0 else 7))) != 0:
 		return
 	var dt := minf(_dt, 0.2)
 	_dt = 0.0
@@ -322,6 +329,11 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 			a.append(line[0])
 			b.append(line[1])
 			r.append((float(GIVE_WAY[c.kind]) + 0.3 * minf(c.vel.length(), 4.0)) * c.size)
+		for f in ReefFish.driving:            # a damselfish that clears its lawn
+			if f._p.distance_to(_center) < reach:
+				a.append(f._p)
+				b.append(f._p)
+				r.append(0.8)
 	var ease := 1.0 - exp(-2.4 * dt)
 	var hurry := 1.0 - exp(-8.0 * dt)
 	var turn := minf(1.0, 4.5 * dt)
@@ -396,14 +408,26 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 				var n: Vector3 = h["normal"]
 				_wall[i] = n
 				_back[i] = n.dot(h["position"]) + 0.16
+		var was := p
 		p += v * dt
-		if not down:
-			var n := _wall[i]
-			if n != Vector3.ZERO:
-				var over := n.dot(p) - _back[i]
-				if over < 0.0:
-					p -= n * maxf(over, -2.0 * dt)
-					v -= n * minf(n.dot(v), 0.0)
+		var wall := _wall[i]
+		if wall != Vector3.ZERO:
+			var over := wall.dot(p) - _back[i]
+			if over < 0.0:
+				p -= wall * maxf(over, -2.0 * dt)
+				v -= wall * minf(wall.dot(v), 0.0)
+			if space:
+				# this close to rock, no step through another face of it
+				_ray.from = was
+				_ray.to = p + (p - was).normalized() * 0.04
+				var h := space.intersect_ray(_ray)
+				if not h.is_empty():
+					wall = h["normal"]
+					p = (h["position"] as Vector3) + wall * 0.05
+					v = v.slide(wall)
+					if not down:
+						_wall[i] = wall
+						_back[i] = wall.dot(h["position"]) + 0.16
 		var g := _ground(p.x, p.z) + (0.05 if down else 0.3)
 		if p.y < g:
 			p.y = minf(g, p.y + 2.0 * dt) if g - p.y < 0.25 else g
@@ -446,11 +470,15 @@ func _go_down(i: int, p: Vector3, to_sleep: bool, space: PhysicsDirectSpaceState
 		if n.y < 0.6 or at.y > ground + 0.9 or (not WorldDecor.near_obstacles(at, 0.5) and _rng.randf() < 0.85):
 			return
 		_pose[i] = along
-		_spot[i] = at + n * _nose * 0.6
+		_spot[i] = at + n * maxf(_nose * 0.6, 0.07)
 		_left[i] = ASLEEP
+		_wall[i] = n
+		_back[i] = n.dot(at) + 0.055
 		return
 	if n.y < 0.12 or (at.y < ground + 0.1 and Terrain.lava_field(at.x, at.z) < 0.15):
 		return       # bare sand has nothing for them
 	_pose[i] = (along * 0.75 - n * 0.65).normalized()
 	_spot[i] = at + n * 0.035 - _pose[i] * _nose
 	_left[i] = _rng.randf_range(4.0, 11.0)
+	_wall[i] = n
+	_back[i] = n.dot(at) + 0.03

@@ -266,7 +266,7 @@ static func _populate(job: Dictionary, key: Vector2i, size: float, hs: PackedFlo
 	if not await _slice(job):
 		return
 	rng.seed = hash(Vector2i(key.x * 6151 + 5, key.y * 98317 + 3))
-	if not await _resident_fish(job, rng, rocks) or not await _shelter_fauna(job, rng, rocks) or not chunk_in_tree(job):
+	if not await _resident_fish(job, rng, rocks) or not await _shelter_fauna(job, rng, rocks) or not await ReefLife.settle(job, key, rocks) or not chunk_in_tree(job):
 		return
 	# what there is to harvest here takes its place between the rocks
 	for n in (job["chunk"] as Node).get_tree().get_nodes_in_group("harvestable"):
@@ -494,6 +494,20 @@ static func _embody(parent: Node3D, buckets: Dictionary, meshes: Dictionary, wai
 
 
 ## Where those are: [what brings a point into the space of its mesh, its bounds there].
+## The fans, black corals and sea palms of a chunk, that a trumpetfish hangs beside: the foot
+## of each, and how tall it is.
+static func _tall_ones(buckets: Dictionary, meshes: Dictionary) -> Array[Vector4]:
+	var out: Array[Vector4] = []
+	for bkey: String in buckets:
+		var id := bkey.get_slice("|", 0)
+		if id.begins_with("black_coral") or id.begins_with("sea_fan") or id.begins_with("eisenia"):
+			var tall := (meshes[id] as Mesh).get_aabb().end.y
+			for xf: Transform3D in buckets[bkey]:
+				if xf.basis.y.normalized().y > 0.7 and tall * xf.basis.y.length() > 0.45:
+					out.append(Vector4(xf.origin.x, xf.origin.y, xf.origin.z, tall * xf.basis.y.length()))
+	return out
+
+
 static func _solid_boxes(buckets: Dictionary, meshes: Dictionary) -> Array[Array]:
 	var out: Array[Array] = []
 	for bkey: String in buckets:
@@ -1430,6 +1444,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 	if not await _embody(chunk, buckets, m, _slice.bind(job)):
 		return
 	job["corals"] = _solid_boxes(buckets, m)
+	job["tall"] = _tall_ones(buckets, m)
 	buckets.erase("deep_crystal|")
 
 	# --- one MultiMesh per mesh and material (visibility ranges by size; only the sea palms cast shadows)
@@ -1846,6 +1861,7 @@ const SCHOOLS := {
 	"snapper": [22, 45, Vector3(2.4, 0.9, 2.4), 9, 28.0],
 	"salema": [80, 130, Vector3(2.6, 1.0, 2.6), 6, 20.0],
 	"creolefish": [25, 45, Vector3(3.8, 1.3, 3.8), 6, 40.0],
+	"sergeant": [14, 34, Vector3(2.8, 1.3, 2.8), 0, 11.0],       # (placed after all the others, see _fish)
 }
 
 
@@ -1905,6 +1921,17 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 			if si % 3 == 0:
 				_creature(root, rng, "sea_lion", sea_point(rng, c, 20.0), 40.0)
 	Camano.animals(root, rng)
+	# sergeant majors over the shallows of every coast, with numbers of their own: nothing else moves for them
+	rng = RandomNumberGenerator.new()
+	rng.seed = 1862
+	for i in 6:
+		_school(root, rng, "sergeant", reef_point(rng, Vector2.ZERO, 160.0, SCHOOLS["sergeant"][4]))
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		for si in range(0, spots.size(), 2):
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() > 220.0:
+				_school(root, rng, "sergeant", reef_point(rng, c, 24.0, SCHOOLS["sergeant"][4]))
 
 
 ## A school of one of the SCHOOLS at p; n: how many fish, roam: how far it goes, if not as usual.

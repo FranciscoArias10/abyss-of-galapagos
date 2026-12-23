@@ -6,18 +6,28 @@ extends RefCounted
 ## instance uniforms swim_phase, swim_amount and turn (and nod, those with a neck).
 
 ## wave_len: metres of one bend of the body, amp: how far the tail swings (m), still: how much
-## of that the head keeps, flutter: how far the edges of the fins ripple (m)
+## of that the head keeps, flutter: how far the edges of the fins ripple (m); limb_fore, beat_fore:
+## where the pectoral fins of a fish that rows with them turn (make_fauna.py prints it), and how
 const BRIGHTNESS := 0.70     # of a skin under the tropical sun, unless SWIM says otherwise
 const SWIM := {
 	"salema": {"wave_len": 0.32, "amp": 0.022, "time_freq": 13.0, "flutter": 0.004},
 	"creolefish": {"brightness": 0.62, "wave_len": 0.42, "amp": 0.026, "time_freq": 11.0, "flutter": 0.005},
 	"snapper": {"brightness": 0.62, "wave_len": 0.36, "amp": 0.022, "time_freq": 11.0, "flutter": 0.005},
-	"angelfish": {"wave_len": 0.48, "amp": 0.016, "time_freq": 6.5, "flutter": 0.006},
-	"surgeonfish": {"wave_len": 0.54, "amp": 0.022, "time_freq": 7.5, "flutter": 0.006},
-	"moorish_idol": {"wave_len": 0.45, "amp": 0.012, "time_freq": 6.5, "flutter": 0.007, "flutter_speed": 4.0},
-	"parrotfish": {"wave_len": 0.75, "amp": 0.020, "time_freq": 5.0, "flutter": 0.010},
+	"angelfish": {"wave_len": 0.48, "amp": 0.016, "time_freq": 6.5, "flutter": 0.006, "limb_fore": Vector3(0.0188, -0.0104, -0.0488), "beat_fore": Vector4(0.80, 0.40, 0.35, 15.0)},
+	"surgeonfish": {"wave_len": 0.54, "amp": 0.022, "time_freq": 7.5, "flutter": 0.006, "limb_fore": Vector3(0.0201, -0.0012, -0.0764), "beat_fore": Vector4(0.95, 0.35, 0.40, 13.0)},
+	"moorish_idol": {"wave_len": 0.45, "amp": 0.012, "time_freq": 6.5, "flutter": 0.007, "flutter_speed": 4.0, "limb_fore": Vector3(0.0115, -0.0067, -0.0240), "beat_fore": Vector4(0.80, 0.45, 0.35, 18.0)},
+	"parrotfish": {"wave_len": 0.75, "amp": 0.020, "time_freq": 5.0, "flutter": 0.010, "limb_fore": Vector3(0.0345, -0.0079, -0.1032), "beat_fore": Vector4(1.00, 0.35, 0.40, 9.0)},
 	"soldierfish": {"nocturnal": 1.0, "wave_len": 0.30, "amp": 0.013, "time_freq": 5.0, "flutter": 0.005},
 	"grouper": {"wave_len": 1.0, "amp": 0.050, "flutter": 0.014, "flutter_speed": 4.0},
+	# the fish of fauna_reef.py: the sergeants in schools, the others each on its own (ReefFish)
+	"sergeant": {"wave_len": 0.34, "amp": 0.015, "time_freq": 10.0, "flutter": 0.005, "limb_fore": Vector3(0.0125, -0.0095, -0.0313), "beat_fore": Vector4(0.75, 0.45, 0.35, 18.0)},
+	"damselfish": {"wave_len": 0.44, "amp": 0.040, "flutter": 0.007, "limb_fore": Vector3(0.0166, -0.0147, -0.0582), "beat_fore": Vector4(0.50, 0.38, 0.25, 15.0)},
+	"hogfish": {"wave_len": 0.60, "amp": 0.042, "flutter": 0.009, "flutter_speed": 6.0, "limb_fore": Vector3(0.0198, -0.0150, -0.0805), "beat_fore": Vector4(0.62, 0.28, 0.28, 16.0)},
+	"hogfish_male": {"wave_len": 0.95, "amp": 0.065, "flutter": 0.014, "flutter_speed": 5.0, "limb_fore": Vector3(0.0321, -0.0081, -0.1094), "beat_fore": Vector4(0.62, 0.28, 0.28, 10.0)},
+	"puffer": {"wave_len": 0.55, "amp": 0.016, "flutter": 0.020, "flutter_speed": 9.0, "limb_fore": Vector3(0.0449, -0.0034, -0.0410), "beat_fore": Vector4(0.42, 0.55, 0.45, 22.0)},
+	"puffer_golden": {"wave_len": 0.55, "amp": 0.016, "flutter": 0.020, "flutter_speed": 9.0, "limb_fore": Vector3(0.0449, -0.0034, -0.0410), "beat_fore": Vector4(0.42, 0.55, 0.45, 22.0)},
+	"trumpetfish": {"wave_len": 1.1, "amp": 0.010, "flutter": 0.006, "flutter_speed": 15.0},
+	"trumpetfish_yellow": {"wave_len": 1.1, "amp": 0.010, "flutter": 0.006, "flutter_speed": 15.0},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
 	"eagle_ray": {"flap": 0.42, "wing_span": 1.0, "amp": 0.0, "flutter": 0.0},

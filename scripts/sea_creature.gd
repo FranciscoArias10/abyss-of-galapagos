@@ -59,7 +59,8 @@ var _bank := 0.0
 var _turn := 0.0
 var _cfg: Array
 var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks, the corals and the seabed
-var _idle_t := 0.0           # time since an unseen creature last moved
+var _idle_t := 0.0           # time since it last moved
+var _hold := 0.0             # how long until it is looked at again
 var _mood := ROAM
 var _mood_t := 0.0           # seconds until it may change
 var _rest := 0.0             # seconds it stays where it is
@@ -262,16 +263,17 @@ func _pick_target() -> void:
 # ----------------------------------------------------------------- frame by frame
 
 func _process(delta: float) -> void:
+	# out of sight it goes on with its day, once a second and without haste; far off, every few frames
+	_idle_t += delta
+	if _idle_t < _hold:
+		return
+	delta = minf(_idle_t, 0.25)
+	_idle_t = 0.0
 	var pl: Player = Game.instance.player if Game.instance else null
 	var away := pl.global_position.distance_to(global_position) if pl else 0.0
 	var far := away > 160.0
+	_hold = 0.9 + 0.2 * _own if far else (0.0 if away < 26.0 else (0.03 if away < 50.0 else (0.055 if away < 85.0 else 0.12)))
 	visible = not far and (_mood != ASHORE or bed.origin != Vector3.ZERO)
-	# out of sight it goes on with its day, four times a second; far off, every few frames
-	_idle_t += delta
-	if _idle_t < (0.25 if far else (0.0 if away < 26.0 else (0.03 if away < 50.0 else 0.055))):
-		return
-	delta = _idle_t
-	_idle_t = 0.0
 	wake(_flesh, visible and away < 16.0)
 	_clock += delta
 	_mood_t -= delta

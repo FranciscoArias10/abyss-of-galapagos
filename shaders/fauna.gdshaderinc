@@ -64,6 +64,7 @@ instance uniform float fold = 0.0;     // 1: its limbs lie along the body, to sw
 instance uniform float dry = 0.0;         // out of the water: dull and darker
 instance uniform vec2 nod = vec2(0.0); // the head turned up and to its left, radians
 instance uniform vec2 tail = vec2(0.0);   // the end of the tail swung to its right and up (m)
+instance uniform float puffed = 0.0;      // 1: a puffer that has filled itself with water
 #ifdef WRAITH
 uniform vec3 jaw_hinge = vec3(0.0, -0.34, -0.60);
 uniform float jaw_max = 0.62;          // radians
@@ -147,7 +148,7 @@ void vertex() {
 		}
 		vec3 d = VERTEX - pivot;
 		float ph = phase - beat.w * length(d) + (fore ? 0.0 : mix(1.9, 3.1415927, gait)) + (side < 0.0 ? 3.1415927 * gait : 0.0);
-		float w = upper * swim_amount * stride * (1.0 - fold);
+		float w = upper * effort * stride * (1.0 - fold);
 		float lift = gait > 0.5 ? max(sin(ph), 0.0) : sin(ph);         // a foot does not go into the ground
 		mat3 r = about(vec3(0.0, 0.0, 1.0), side * beat.x * lift * w)
 			* about(vec3(0.0, 1.0, 0.0), side * beat.y * cos(ph) * w)
@@ -171,6 +172,17 @@ void vertex() {
 			NORMAL = r * NORMAL;
 			T = r * T;
 		}
+	}
+	if (puffed > 0.001) {
+		// flanks and belly go out until it is a ball, and take the fins with them
+		float s = (t - 0.37) / 0.34;
+		float full = max(1.0 - s * s, 0.0);
+		vec2 off = VERTEX.xy - vec2(0.0, 0.03 * L);
+		float r = max(length(off), 0.0001);
+		vec2 u = off / r;
+		float grow = puffed * L * (0.165 * u.x * u.x + (u.y < 0.0 ? 0.205 : 0.065) * u.y * u.y) * min(r / (0.14 * L), 1.0);
+		VERTEX.xy += u * grow * full * full * (3.0 - 2.0 * full);
+		NORMAL = normalize(vec3(NORMAL.xy, NORMAL.z + dot(NORMAL.xy, u) * grow * 6.0 * full * (1.0 - full) * 2.0 * s / (0.34 * L)));
 	}
 	if (flap > 0.0) {
 		// ray: wings beat with a wave running from the root to the tip

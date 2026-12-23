@@ -19,11 +19,13 @@ import fauna_big  # noqa: E402
 import fauna_fish  # noqa: E402
 import fauna_garden  # noqa: E402
 import fauna_iguana  # noqa: E402
+import fauna_reef  # noqa: E402
 import fauna_shell  # noqa: E402
 import fauna_wraith  # noqa: E402
 
 SPECIES = {}
 SPECIES.update(fauna_fish.SPECIES)
+SPECIES.update(fauna_reef.SPECIES)
 SPECIES.update(fauna_big.SPECIES)
 SPECIES.update(fauna_garden.SPECIES)
 SPECIES.update(fauna_iguana.SPECIES)

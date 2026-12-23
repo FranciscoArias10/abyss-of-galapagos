@@ -1,0 +1,153 @@
+class_name ReefLife
+extends Node3D
+## The fish of a chunk that live by themselves (ReefFish) and the small groups of sergeant
+## majors over its shallow rocks: who lives where, by the depth, the lava and what grows on it.
+## One node for all of them, that sleeps while the diver is far.
+
+## Of each kind: in how many chunks it lives (or on how many rocks), and between which depths (m)
+const DAMSEL := [0.5, 2.0, 15.0]
+const HOGFISH := [0.50, 5.0, 40.0]
+const PUFFER := [0.34, 3.0, 26.0]
+const TRUMPET := [0.36, 3.0, 28.0]
+const SERGEANT := [0.30, 2.0, 13.0]
+const GOLDEN := 0.14         # how many of the puffers are in their golden phase
+const YELLOW := 0.25         # and of the trumpetfish in their yellow one
+
+static var crumbs := Vector3.INF     # where the diver has just opened something to eat (scatter)
+static var _crumbs_till := 0
+
+var fish: Array[ReefFish] = []
+var _middle := Vector3.ZERO
+var _reach := 0.0
+var _puffs: Array[GPUParticles3D] = []
+
+
+static func forget() -> void:
+	crumbs = Vector3.INF
+	_crumbs_till = 0
+
+
+## Something is opened at p: for a while whoever feeds on such things comes for the rest.
+static func scatter(p: Vector3) -> void:
+	crumbs = p
+	_crumbs_till = Time.get_ticks_msec() + 22000
+
+
+static func fresh(p: Vector3, within: float) -> bool:
+	return Time.get_ticks_msec() < _crumbs_till and p.distance_to(crumbs) < within
+
+
+# ----------------------------------------------------------------- who lives here
+
+## Peoples a chunk, with random numbers of its own: whatever else lives there stays as it is.
+static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 4517 + 11, key.y * 52361 + 29))
+	var tops: Array[Vector3] = []                # open water half a metre over the rocks of the chunk
+	var homes := rocks.filter(func(e: Dictionary) -> bool: return e["kind"] != "rubble" and float(e["foot"]) > 0.8)
+	for i in mini(homes.size(), 26):
+		if not await WorldDecor._slice(job):
+			return false
+		var e: Dictionary = homes[rng.randi() % homes.size()]
+		var at: Vector3 = (e["xf"] as Transform3D).origin + Vector3(rng.randf_range(-0.5, 0.5), 0.0, rng.randf_range(-0.5, 0.5)) * float(e["foot"])
+		var c := _over(at.x, at.z)
+		if c != Vector3.INF and Formations.shade(c) < 0.3 and not tops.any(func(q: Vector3) -> bool: return Vector2(q.x - c.x, q.z - c.z).length() < 4.0):
+			tops.append(c)
+	if tops.is_empty():
+		return true
+	var life := ReefLife.new()
+	life.name = "ReefLife"
+	# a damselfish to each good rock, up to five
+	for c in tops:
+		if life.fish.size() < 5 and _deep(c, DAMSEL) and rng.randf() < float(DAMSEL[0]):
+			life._add("damselfish", "damselfish", c, rng.randf_range(1.5, 2.2), rng)
+	var one := func(k: Array) -> Vector3:
+		var fit := tops.filter(func(c: Vector3) -> bool: return _deep(c, k))
+		return fit[rng.randi() % fit.size()] if not fit.is_empty() and rng.randf() < float(k[0]) else Vector3.INF
+	var at: Vector3 = one.call(HOGFISH)
+	if at != Vector3.INF:
+		var family: Array[ReefFish] = [life._add("hogfish_male", "hogfish_male", at, 13.0, rng)]
+		for i in rng.randi_range(1, 3):
+			family.append(life._add("hogfish", "hogfish", at, 5.0, rng))
+		for f in family:
+			f.pack = family
+	at = one.call(PUFFER)
+	if at != Vector3.INF:
+		life._add("puffer", "puffer_golden" if rng.randf() < GOLDEN else "puffer", at, 6.0, rng)
+	at = one.call(TRUMPET)
+	if at != Vector3.INF:
+		var f := life._add("trumpetfish", "trumpetfish_yellow" if rng.randf() < YELLOW else "trumpetfish", at, 9.0, rng)
+		for q: Vector4 in job.get("tall", []):
+			if Vector2(q.x - at.x, q.z - at.z).length() < 10.0:
+				f.perches.append(q)
+	# sergeant majors pick at the plankton over the shallowest rocks
+	var shoal := [[], []]
+	var groups := 2
+	for c in tops:
+		if groups > 0 and _deep(c, SERGEANT) and rng.randf() < float(SERGEANT[0]):
+			var r := rng.randf_range(1.5, 2.8)
+			var p := c + Vector3.UP * rng.randf_range(0.3, 1.2)
+			if p.y < -1.7 and WorldDecor._round_free(p, r, job.get("corals", [])):
+				WorldDecor._ring_of_fish(shoal, rng, p, r, rng.randi_range(6, 14), 0.38)
+				groups -= 1
+	if not (shoal[0] as Array).is_empty():
+		WorldDecor._emit_residents(job, "sergeant", shoal)
+	if life.fish.is_empty():
+		life.free()
+		return true
+	for f in life.fish:
+		life._middle += f.home / life.fish.size()
+	for f in life.fish:
+		life._reach = maxf(life._reach, f.home.distance_to(life._middle) + f.room)
+		life.add_child(f)
+	(job["chunk"] as Node3D).add_child(life)
+	return true
+
+
+static func _deep(c: Vector3, k: Array) -> bool:
+	return -c.y > float(k[1]) and -c.y < float(k[2])
+
+
+## Half a metre over the highest rock at x, z; INF where the water is too shallow for it.
+static func _over(x: float, z: float) -> Vector3:
+	var under := Seabed.ground_y(x, z)
+	var top := Seabed.rock_below(x, z, under + 14.0, under)
+	var y := maxf(under, (top["position"] as Vector3).y if not top.is_empty() else under) + 0.5
+	return Vector3(x, y, z) if y < -1.6 and not Seabed.solid(Vector3(x, y, z)) else Vector3.INF
+
+
+func _add(species: String, model: String, at: Vector3, r: float, rng: RandomNumberGenerator) -> ReefFish:
+	var f := ReefFish.new()
+	f.life = self
+	f.setup(species, model, at, r, rng.randi())
+	f.name = "%s_%d" % [species.capitalize().replace(" ", ""), fish.size()]
+	fish.append(f)
+	return f
+
+
+# ----------------------------------------------------------------- frame by frame
+
+func _process(delta: float) -> void:
+	var pl: Player = Game.instance.player if Game.instance else null
+	if pl == null or pl.global_position.distance_to(_middle) > _reach + ReefFish.SEEN + 6.0:
+		if fish[0].visible or fish[-1].visible:
+			for f in fish:
+				f.visible = false
+		return
+	var space := get_world_3d().direct_space_state
+	for f in fish:
+		f.live(delta, pl, space)
+
+
+## A puff of sand where one of them has put its nose in.
+func stir(at: Vector3) -> void:
+	if _puffs.size() < 2:
+		var p := AssetFactory.silt_puff(0.8, Color(0.80, 0.75, 0.62, 0.40))
+		p.top_level = true
+		add_child(p)
+		_puffs.append(p)
+	var p: GPUParticles3D = _puffs.pop_front() if _puffs.size() > 1 else _puffs[0]
+	if not _puffs.has(p):
+		_puffs.append(p)
+	p.global_position = at
+	p.restart()

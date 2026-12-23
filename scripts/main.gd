@@ -18,7 +18,7 @@ extends Node3D
 ##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
 ##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
 ##   those frames too: checks that nothing pops or vanishes while you move
-##   --track=sea_lion (any of SeaCreature.KINDS, iguana or wraith) keeps the nearest one in view and
+##   --track=sea_lion (any of SeaCreature.KINDS or ReefFish.KINDS, iguana or wraith) keeps the nearest one in view and
 ##   prints how far it is every second
 ##   --site=cave_gruta[,N] --dive=far (or all) swims through a cave by itself and
 ##   says where it got stuck (tools/cave_pilot.gd)
@@ -86,7 +86,7 @@ func _init() -> void:
 func _ready() -> void:
 	instance = self
 	# back from the main menu: what the game before this one left in the classes
-	for c: Script in [Caves, Formations, WorldDecor, SeaFood]:
+	for c: Script in [Caves, Formations, WorldDecor, SeaFood, ReefLife]:
 		c.call("forget")
 	rng.seed = 20261213
 	_parse_args()
@@ -563,7 +563,7 @@ func _process(delta: float) -> void:
 		_press_test()
 	if args.has("track") and player and _frame > 30:
 		var c: Node3D = null
-		var all: Array = wraiths if args["track"] == "wraith" else get_tree().get_nodes_in_group("sea_creatures").filter(func(s: SeaCreature) -> bool: return s.kind == args["track"])
+		var all: Array = wraiths if args["track"] == "wraith" else (get_tree().get_nodes_in_group("sea_creatures") + get_tree().get_nodes_in_group("reef_fish")).filter(func(s: Node3D) -> bool: return s.get("kind") == args["track"] and (s is SeaCreature or s.visible))
 		if args["track"] == "iguana":
 			all = get_tree().get_nodes_in_group("iguanas").filter(func(i: MarineIguana) -> bool: return i.state != MarineIguana.BASK)
 		for n: Node3D in all:
@@ -583,7 +583,7 @@ func _process(delta: float) -> void:
 			var to := c.global_position - player.camera.global_position
 			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
 			if _frame % 60 == 0:
-				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c._mood if c is SeaCreature else c.state])
+				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c._mood if c is SeaCreature or c is ReefFish else c.state])
 	if args.has("forage") and player and _frame == 20:       # the chunks round --pos are there by now
 		_stand_at_food()
 	if _foraged and is_instance_valid(_foraged):
@@ -1333,7 +1333,7 @@ func _fauna_check() -> void:
 							where = e["id"]
 					_fauna_where[where] = int(_fauna_where.get(where, 0)) + 1
 					if _fauna_n[slot + 1] <= 6:
-						print("[Test] fauna crossing (%s) frame %d: %s %s -> %s at %s normal %s" % [where, _frame, "school" if n is FishSchool else (n as SeaCreature).kind,
+						print("[Test] fauna crossing (%s) frame %d: %s %s -> %s at %s normal %s" % [where, _frame, (n as FishSchool).multimesh.mesh.resource_name if n is FishSchool else (n as SeaCreature).kind,
 								last[k], pts[k], hit["position"], hit["normal"]])
 		_fauna_last[n.get_instance_id()] = pts
 	if _frame == int(args.get("frames", "0")) - 2:
