@@ -18,6 +18,7 @@ much it follows its limb, y the phase of the flutter or which limb it is.
 import math
 import os
 import struct
+import time
 import zlib
 
 import bpy
@@ -428,9 +429,17 @@ def write_png(path_, a):
 
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    with open(path_, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6 if c == 4 else 2, 0, 0, 0))
-                + chunk(b"IDAT", zlib.compress(rows.tobytes(), 7)) + chunk(b"IEND", b""))
+    data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6 if c == 4 else 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows.tobytes(), 7)) + chunk(b"IEND", b""))
+    for again in range(20):          # an antivirus or an open Godot may hold the file for a moment
+        try:
+            with open(path_, "wb") as f:
+                f.write(data)
+            return
+        except OSError:
+            if again == 19:
+                raise
+            time.sleep(0.3)
 
 
 def export_mesh(name, co, no, uv, uv2, tri):

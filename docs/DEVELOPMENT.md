@@ -470,6 +470,15 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `godot --path . -s tools/fauna_viewer.gd -- iguana --view=side,head --out=C:/ruta/a.png`
   (con `FAUNA_DRAFT=0.5`, texturas a la mitad, tarda segundos). Después:
   importar, `python tools/texture_imports.py` e importar otra vez.
+  **La cara de un pez** es lo que lo hace animal o dibujo animado, y es la misma
+  receta para todos (`fauna_fish.py`): `face()` pinta el aro de carne del ojo y los
+  pliegues de debajo, el borde de la mejilla (`pre`), el opérculo con sus estrías
+  (`lid`), dos labios que cierran en una línea fina, la hoja de la mandíbula
+  (`jaw`), las escamas de la mejilla y los poros; `eye_skin()`, un iris con hebras
+  y nubes, más oscuro arriba, y una pupila en gota. Los puntos se miden en una foto
+  de la especie. La cabeza lleva sus propios colores (hocico, frente, garganta),
+  nunca el del cuerpo sin más, y `head=1.8` le da más textura que al resto. Evita
+  los contornos negros, el ojo de círculos perfectos y la boca de una sola raya.
   **Especie nueva**: su función en uno de esos archivos, su línea en
   `Fauna.SWIM`, quién la mueve (`SeaCreature.KINDS`, un cardumen o un script
   propio) y su ficha en `species_data.gd`.

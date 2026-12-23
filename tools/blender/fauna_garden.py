@@ -182,6 +182,8 @@ def batfish():
     L = f.L
     dun, soot, sand, belly, red, pink = rgb("#6b5849"), rgb("#2b211b"), rgb("#a08a71"), rgb("#cdbfae"), rgb("#a8242a"), rgb("#9a5a4e")
 
+    eye = ((0.098 + K) / (1 + K), 0.094 / (1 + K), 0.0205)
+
     def hide(t, x, s, up):
         """The back: grey brown, two dark bands along it, pale blotches; all of it knobbly."""
         c = mix(dun, sand, 0.75 * smooth(0.50, 0.72, fbm(x * 8.0, s * 8.0, 0.0, 5, 4)))
@@ -213,7 +215,12 @@ def batfish():
         c = mix(c, mix(pink, red, 0.55) * (0.75 + 0.4 * fbm(x * 40.0, h * 40.0, 0.0, 34, 3))[..., None], 0.80 * front)
         gill = np.exp(-((s - 0.445) / 0.006) ** 2) * smooth(0.17, 0.19, x) * smooth(0.25, 0.23, x) * up
         c = c * (1.0 - 0.55 * gill)[..., None]
-        return Skin(c, n - L * 0.004 * gill, rough=0.66)
+        # the rim of flesh its eyes sit in, and the folds round it
+        out = np.linalg.norm(t.P - f.skin(np.array(eye[0]), np.array(eye[1]))[0], axis=-1) / (eye[2] * f.L)
+        rim = np.exp(-((out - 1.22) / 0.16) ** 2)
+        fold = np.exp(-((out - 1.62) / 0.09) ** 2) + 0.6 * np.exp(-((out - 2.05) / 0.09) ** 2)
+        c = c * ((1.0 + 0.14 * rim) * (1.0 - 0.22 * fold) * (1.0 - 0.45 * np.exp(-((out - 1.0) / 0.10) ** 2)))[..., None]
+        return Skin(c, n - L * 0.004 * gill + eye[2] * f.L * (0.16 * rim - 0.06 * fold), rough=0.66)
 
     f.body(skin)
 
@@ -257,7 +264,7 @@ def batfish():
           lambda t: fin_skin(t, 9, mix(dun * 0.75, dark, smooth(0.35, 0.95, t.r)), dun * 0.9, root=dun, split=0.55, cut=0.05, seed=3, thin=0.35, L=L), (230, 200), nr=5, flutter=0.6)
     f.back_fin("dorsal", 0.687, 0.756, [[0, 0.018, 0.034], [0.5, 0.026, 0.042], [1, 0.034, 0.026]], lambda t: fin_skin(t, 4, dun * 0.8, sand * 0.9, root=dun, seed=6, thin=0.4, L=L), (80, 70), sink=0.010, flutter=0.4)
     f.back_fin("anal", 0.806, 0.862, [[0, 0.024, 0.022], [0.5, 0.034, 0.030], [1, 0.044, 0.020]], lambda t: fin_skin(t, 4, belly * 0.8, sand, root=belly, seed=7, thin=0.5, L=L), (70, 60), below=True, sink=0.008, flutter=0.4)
-    f.eye((0.098 + K) / (1 + K), 0.094 / (1 + K), 0.0205, lambda t: eye_skin(t, rgb("#a9762f"), rgb("#5a3218"), pupil=0.46, skin=dun * 0.6, dark_top=0.25, seed=5), bulge=0.50, px=128, ball=True, aim=(0.90, 0.30, 0.30), out=0.004)
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#a9762f"), rgb("#5a3218"), pupil=0.46, skin=dun * 0.6, dark_top=0.25, seed=5), bulge=0.50, px=128, ball=True, aim=(0.90, 0.30, 0.30), out=0.004)
     f.save()
 
 

@@ -23,8 +23,9 @@ class Fish:
     ellipse, less a lens, more a box)."""
 
     def __init__(self, name, length, top, bottom, wide, mid=None, full=(1.9, 2.1), tex=1024, px=(1000, 420), half=11,
-                 rings=RINGS, centre=0.55, bow=None):
+                 rings=RINGS, centre=0.55, bow=None, head=1.0):
         self.name, self.L, self.centre = name, length, centre
+        self.head = head                         # how many times finer the texture is on the head
         self.bow = bow or (lambda x, s: 0.0)     # how far back the skin lies at x from the middle
         # the snout is round: its outline goes as the square root of the way from its tip
         root = lambda tab: [[math.sqrt(max(r[0], 0.0))] + list(r[1:]) for r in tab]
@@ -121,6 +122,7 @@ class Fish:
         v[0], v[-1] = 0.0, 1.0
         # along it by the way over the skin, so that a blunt face gets its share of the texture
         way = np.linalg.norm(np.diff(np.concatenate([np.broadcast_to(tip, (1,) + P.shape[1:]), P]), axis=0), axis=2).mean(axis=1)
+        way *= mix(1.0, self.head, smooth(0.38, 0.28, s))
         way = np.cumsum(way) / way.sum()
         patch = Patch("body", P, self.px, u=way, v=v, N=N, s=S, h=H, g=G, t=t, girth=run[:, -1:], x=S * self.L, f=F)
         end = None if edge else self.place(0.0, s[-1] + 0.4 * w[-1], 0.5 * (up[-1] + dn[-1]))
@@ -371,22 +373,33 @@ def fin_skin(t, n, web, ray, root=None, spines=0, notch=0.35, cut=0.03, fray=0.0
                 thin=np.clip(thin * (1.0 - 0.62 * line) * (1.0 - 0.8 * meat), 0.0, 1.0), rough=rough)
 
 
-def eye_skin(t, iris, ring, pupil=0.50, skin=(0.2, 0.2, 0.2), dark_top=0.35, squash=1.0, limb=0.02, seed=3, glow=None):
-    """An eye seen from the side: iris (its colour near the pupil) and ring (near its edge), with
-    fine spokes; the skin round it past 1."""
+def eye_skin(t, iris, ring, pupil=0.50, skin=(0.2, 0.2, 0.2), dark_top=0.35, squash=1.0, seed=3, glow=None, rim=None, bar=None, notch=0.10, silver=0.45):
+    """An eye seen from the side: iris (its colour near the pupil) and ring (near its edge), full
+    of fine threads and clouds, darker above; the skin round it past 1. glow: the bright thread
+    round the pupil, rim: another near the edge, bar: the colour of a dark band that crosses it
+    from top to bottom, notch: how far the pupil runs to a point toward the snout."""
     x, y = t.ex, t.ey
     d, a = np.hypot(x, y), np.arctan2(y, x)
-    # a fish's pupil has a little point toward the snout
-    p = np.hypot(x, y / squash) - 0.06 * np.maximum(-np.cos(a), 0.0) ** 8 * 0.0
-    spokes = fbm(a * 9.0 / TAU * 6.0, d * 3.0, 0.0, seed, 3)
-    c = mix(np.asarray(iris, float), np.asarray(ring, float), smooth(pupil, 0.98, d))
-    c = c * (0.72 + 0.56 * spokes)[..., None]
-    c = c * (1.0 - dark_top * smooth(0.1, 0.9, y) * smooth(0.3, 0.8, d))[..., None]
-    c = mix(c, np.array([0.95, 0.85, 0.55]) if glow is None else np.asarray(glow, float), 0.55 * np.exp(-((p - pupil * 1.06) / 0.035) ** 2))
-    c = mix(c, np.array([0.004, 0.005, 0.008]), smooth(pupil + limb, pupil - limb, p))
-    c = c * (1.0 - 0.72 * np.exp(-((d - 1.0) / 0.075) ** 2))[..., None]
-    c = mix(c, np.asarray(skin, float) * 0.6, smooth(0.985, 1.04, d))
-    return Skin(c, 0.0, alpha=smooth(1.062, 1.035, d), rough=mix(0.12, 0.5, smooth(0.95, 1.05, d)), silver=0.40 * smooth(pupil, pupil + 0.1, d) * smooth(1.0, 0.9, d))
+    ca, sa = np.cos(a), np.sin(a)
+    p = np.hypot(x, y / squash) - notch * pupil * np.maximum(-ca, 0.0) ** 7
+    threads = fbm(ca * 8.0, sa * 8.0, d * 1.5, seed, 4) - 0.5
+    grain = fbm(x * 17.0, y * 17.0, 0.0, seed + 1, 2) - 0.5
+    cloud = fbm(x * 2.1 + 4.0, y * 2.1, 0.0, seed + 2, 3) - 0.5
+    c = mix(np.asarray(iris, float), np.asarray(ring, float), np.clip(smooth(pupil, 0.95, d) + 0.9 * cloud, 0.0, 1.0))
+    c = c * (1.0 + 0.75 * threads + 0.40 * grain)[..., None]
+    c = c * (1.0 - dark_top * smooth(-0.05, 0.75, y + 0.5 * cloud) * smooth(pupil * 0.9, pupil * 1.3, d))[..., None]
+    if bar is not None:
+        k = smooth(0.50, 0.30, np.abs(x) + 0.5 * cloud) * smooth(0.10, 0.45, np.abs(y)) * (0.92 - 0.35 * (y < 0.0))
+        c = mix(c, np.asarray(bar, float), k)
+    bright = np.array([0.95, 0.85, 0.55]) if glow is None else np.asarray(glow, float)
+    c = mix(c, bright, np.exp(-((p - pupil * 1.05) / 0.026) ** 2) * (0.25 + 0.75 * noise(ca * 1.6 + 5.0, sa * 1.6, 0.0, seed + 5)))
+    if rim is not None:
+        c = mix(c, np.asarray(rim, float), 0.75 * np.exp(-((d - 0.89) / 0.050) ** 2) * (0.45 + 0.75 * noise(ca * 1.9, sa * 1.9 + 3.0, 0.0, seed + 6)))
+    c = mix(c, np.array([0.006, 0.010, 0.020]) + np.array([0.0, 0.012, 0.035]) * smooth(pupil, 0.0, p)[..., None], smooth(pupil + 0.022, pupil - 0.016, p))
+    # the ball turns away under its lid of skin
+    c = c * (1.0 - 0.38 * smooth(0.80, 1.0, d) - 0.30 * np.exp(-((d - 1.0) / 0.030) ** 2))[..., None]
+    c = mix(c, np.asarray(skin, float) * 0.62, smooth(0.985, 1.03, d))
+    return Skin(c, 0.0, alpha=smooth(1.062, 1.035, d), rough=mix(0.11, 0.5, smooth(0.96, 1.04, d)), silver=silver * smooth(pupil, pupil + 0.08, p) * smooth(1.0, 0.88, d))
 
 
 def scale_grid(t, fish, rows, long=0.92, start=0.0):
@@ -458,30 +471,111 @@ def shaded(t, c, back=0.80, belly=1.0, grain=0.10, seed=21):
     return c * k[..., None]
 
 
-def face(t, L, c, mouth=None, lid=None, pre=None, nostril=None, dark=(0.02, 0.02, 0.03), gape=0.0019, deep=1.0):
-    """What every head has: the mouth, the edges of the cheek and of the gill cover, a nostril.
-    Lines in (s, h), from the snout back or from the top down."""
+def behind(t, pts):
+    """How far toward the tail of a line, drawn from the top of the head down, a texel lies."""
+    p = path(pts, 60)
+    k = np.argsort(p[:, 1])
+    return t.s - np.interp(t.h, p[k, 1], p[k, 0])
+
+
+def face(t, L, c, eye=None, mouth=None, lips=None, lip=0.0060, gape=0.0012, jaw=None, jaw_w=(0.0055, 0.0115), lid=None, pre=None, nostril=None,
+         cheek=0.0, dark=(0.085, 0.040, 0.040), deep=1.0, creases=(1.74, 2.20)):
+    """What every head has, bone by bone: the ring of flesh round the eye and the creases of the
+    little bones under it, the edge of the cheek (pre, a fine saw) and of the gill cover (lid, with
+    lines that fan out from its hinge and a hem of skin), two lips that close on a thin line, the
+    blade of the upper jaw along the mouth (jaw), nostrils, pores, and the small scales of the
+    cheek (cheek: how long). Lines in (s, h), from the snout back or from the top down; eye (s, h,
+    radius). Returns the colour and the relief in metres."""
+    s, h = t.s, t.h
     dark = np.asarray(dark, float)
-    height = L * 0.0011 * (fbm(t.x / (L * 0.011), t.g / (L * 0.011), 0.0, 27, 3) - 0.5)          # skin is never quite smooth
+    cloud = fbm(s * 26.0, h * 26.0, 0.0, 29, 3)
+    fore = smooth(0.32, 0.26, s) if lid is None else smooth(0.003, -0.003, behind(t, lid))
+    shade = np.ones_like(s)
+    # skin: a fine grain, and pores here and there
+    pit, _, who, _, _ = cells(t.x / (L * 0.0088), t.g / (L * 0.0088), 23, 0.9)
+    pores = smooth(0.17, 0.06, pit) * (who > 0.62) * fore
+    H = 0.00050 * (fbm(t.x / (L * 0.0050), t.g / (L * 0.0050), 0.0, 27, 3) - 0.5) - 0.0005 * pores
+    shade = shade * (1.0 - 0.20 * pores)
+    out = np.full(s.shape, 9.0)
+    if eye is not None:
+        es, eh, er = eye
+        out, a = np.hypot(s - es, h - eh) / er, np.arctan2(h - eh, s - es)
+        low = smooth(0.6, -0.5, np.sin(a))
+        ring = np.exp(-((out - 1.18) / 0.12) ** 2)
+        fold = np.exp(-((out - 1.44) / 0.060) ** 2) * (0.30 + 0.70 * low)
+        H = H + er * (0.090 * ring - 0.040 * fold)
+        shade = shade * (1.0 - 0.42 * np.exp(-((out - 1.0) / 0.075) ** 2)) * (1.0 - 0.28 * fold) * (1.0 + 0.10 * ring)
+        below = smooth(-2.75, -2.1, a) * smooth(0.60, 0.05, a)
+        for k in creases:
+            r = k * (1.0 + 0.06 * np.sin(2.3 * a + k * 5.0) + 0.10 * (cloud - 0.5))
+            line = np.exp(-((out - r) * er / 0.0015) ** 2) * below
+            hole = smooth(1.25, 0.6, np.hypot((out - r) * er, (np.mod(a / 0.36 + k, 1.0) - 0.5) * 0.36 * out * er) / 0.0017) * below
+            H = H - 0.0007 * line - 0.0006 * hole
+            shade = shade * (1.0 - 0.13 * line) * (1.0 - 0.26 * hole)
+    cover = np.zeros_like(s)
     if lid is not None:
-        up, shade = flap(t, lid, 0.0038)
-        c = c * (1.0 - 0.42 * deep * shade)[..., None]
-        height += L * 0.0040 * (up - shade)
+        d, at, side = line_distance(s, h, path(lid, 8 * len(lid)), 0.09)
+        e = np.where(side < 0.0, d, -d)                                                    # in front of its edge, or behind it
+        ends = smooth(0.0, 0.16, at) * smooth(1.0, 0.80, at)
+        plate = smooth(-0.0008, 0.0012, e)
+        hem = smooth(0.0100, 0.0072, e) * plate * ends
+        H = H + 0.0032 * ends * plate * np.exp(-np.maximum(e, 0.0) / 0.030) - 0.0008 * hem
+        shade = shade * (1.0 - 0.15 * hem) * (1.0 - 0.60 * deep * ends * (1.0 - plate) * np.exp(-np.maximum(-e, 0.0) / 0.0045))
+        back = 1.0 if pre is None else smooth(0.002, 0.008, behind(t, pre))
+        cover = plate * ends * back * smooth(0.0065, 0.0100, e)
+        top = np.asarray(lid[0], float) + (-0.040, -0.012)
+        fan = fbm(np.arctan2(h - top[1], s - top[0]) * 15.0, np.hypot(h - top[1], s - top[0]) * 13.0, 0.0, 37, 3) - 0.5
+        H = H + 0.0013 * fan * cover
+        shade = shade * (1.0 + 0.22 * fan * cover)
+    if cheek > 0.0:
+        edge, along, across, r1, r2 = scales((s + 0.28 * h) / cheek, (h - 0.28 * s) / cheek, 1.30, 1.0, 19)
+        es, eh, er = eye
+        m = fore * smooth(1.50, 1.80, out) * smooth(es - 1.0 * er, es + 0.1 * er, s) * smooth(1.9 * er, 0.7 * er, h - eh)
+        H = H + cheek * 0.050 * (0.5 * along - 0.55 * smooth(0.80, 1.0, edge)) * m
+        shade = shade * (1.0 + m * (0.13 * (r1 - 0.5) - 0.15 * smooth(0.62, 0.95, edge)))
     if pre is not None:
-        up, shade = flap(t, pre, 0.0026)
-        c = c * (1.0 - 0.26 * deep * shade)[..., None]
-        height += L * 0.0018 * (up - shade)
+        d, at, side = line_distance(s, h, path(pre, 8 * len(pre)), 0.07)
+        e = np.where(side < 0.0, d, -d) + 0.0008 * (np.abs(np.mod(at * 60.0, 1.0) * 2.0 - 1.0) - 0.5)
+        ends = smooth(0.0, 0.22, at) * smooth(1.0, 0.80, at)
+        on = smooth(-0.0007, 0.0010, e)
+        H = H + ends * (0.0015 * on * np.exp(-np.maximum(e, 0.0) / 0.016) - 0.0006 * np.exp(-((e - 0.0125) / 0.0018) ** 2))
+        shade = shade * (1.0 - 0.34 * deep * ends * (1.0 - on) * np.exp(-np.maximum(-e, 0.0) / 0.0036)) * (1.0 - 0.10 * ends * np.exp(-((e - 0.0125) / 0.0018) ** 2))
+    flesh = np.asarray(c, float) if lips is None else np.broadcast_to(np.asarray(lips, float), np.shape(c))
+    if jaw is not None:
+        d, at, side = line_distance(s, h, path(jaw, 8 * len(jaw)), 0.05)
+        w = mix(jaw_w[0], jaw_w[1], smooth(0.05, 0.95, at))
+        blade = smooth(w * 1.10, w * 0.84, d)
+        under = np.exp(-(np.maximum(d - w, 0.0) / 0.0028) ** 2) * (1.0 - blade) * np.where(side < 0.0, 1.0, 0.35 + 0.65 * smooth(0.9, 1.0, at))
+        H = H * (1.0 - 0.7 * blade) + 0.0014 * blade
+        shade = mix(shade, 1.0 + 0.07 * (cloud - 0.5), 0.75 * blade) * (1.0 - 0.36 * under)
+        c = mix(c, flesh, 0.30 * blade)
     if mouth is not None:
-        gap, _, d = groove(t, mouth, gape, 0.02)
-        lips = np.exp(-(d / 0.0085) ** 2)
-        c = mix(c, c * 0.25 + 0.5 * dark, 0.92 * gap)
-        height += L * (0.0034 * lips - 0.0050 * gap)
+        line = path(mouth, 8 * len(mouth))
+        d, at, side = line_distance(s, h, line, 0.06)
+        w = lip * (1.0 - 0.45 * at)
+        shut = smooth(1.0, 0.90, at)
+        roll = np.sqrt(np.clip(1.0 - ((d - 0.92 * w) / (0.98 * w)) ** 2, 0.0, 1.0)) * shut
+        gap = np.exp(-(d / gape) ** 2) * smooth(1.0, 0.75, at)
+        hem = np.exp(-((d - 2.05 * w) / (0.30 * w)) ** 2) * smooth(1.0, 0.7, at)
+        H = H * (1.0 - 0.7 * roll) + 0.0021 * roll - 0.0022 * gap - 0.0007 * hem
+        shade = mix(shade, 1.0, 0.7 * roll) * (1.0 - 0.17 * hem) * (1.0 - 0.34 * np.exp(-(d / (0.55 * w)) ** 2) * shut)
+        c = mix(c, flesh * (0.88 + 0.24 * cloud)[..., None], 0.72 * roll)
+        c = mix(c, dark, 0.85 * gap)
+        ms, mh = line[-1]
+        shade = shade * (1.0 - 0.24 * np.exp(-(np.hypot(s - ms, h - mh) / 0.0055) ** 2))
+        # the lower jaw ends in a crease that runs on along the throat
+        chin = [(ms + 0.002, mh - 0.004), (ms + 0.034, mh - 0.030), (ms + 0.080, mh - 0.046)]
+        d, at, side = line_distance(s, h, path(chin, 20), 0.03)
+        k = np.exp(-(d / 0.0024) ** 2) * smooth(0.0, 0.15, at) * smooth(1.0, 0.5, at)
+        H = H - 0.0009 * k
+        shade = shade * (1.0 - 0.15 * k)
     if nostril is not None:
-        for k, (ns, nh) in enumerate(nostril if isinstance(nostril, list) else [nostril]):
-            hole = smooth(1.25, 0.6, np.hypot((t.s - ns) / 0.0034, (t.h - nh) / 0.0025))
-            c = mix(c, dark, 0.72 * hole)
-            height -= L * 0.002 * hole
-    return c, height
+        for ns, nh in (nostril if isinstance(nostril, list) else [nostril]):
+            d = np.hypot((s - ns) / 0.0030, (h - nh) / 0.0023)
+            hole = smooth(1.15, 0.45, d)
+            H = H - 0.0014 * hole + 0.0009 * np.exp(-((d - 1.55) / 0.40) ** 2)
+            shade = shade * (1.0 - 0.72 * hole)
+    return np.asarray(c, float) * np.clip(shade, 0.0, 1.3)[..., None], L * H
 
 
 def hue(t, seed=31, scale=3.0):
@@ -495,13 +589,14 @@ def surgeonfish():
     """Yellowtail surgeonfish (Prionurus laticlavius), ~40 cm: blue-grey, dotted all over with
     dark, a white bar behind the eye between two dark ones, three keels on the root of a
     yellow tail."""
+    eye = (0.213, 0.118, 0.0315)
     f = Fish("surgeonfish", 0.33,
              top=[[0, 0.012], [0.02, 0.040], [0.045, 0.062], [0.072, 0.088], [0.105, 0.135], [0.146, 0.186], [0.225, 0.246], [0.324, 0.287],
                   [0.42, 0.303], [0.51, 0.304], [0.62, 0.282], [0.73, 0.237], [0.836, 0.166], [0.918, 0.092], [0.965, 0.053], [1.0, 0.046]],
              bottom=[[0, -0.012], [0.02, -0.027], [0.085, -0.043], [0.175, -0.062], [0.263, -0.088], [0.396, -0.119], [0.555, -0.139], [0.67, -0.142],
                      [0.787, -0.122], [0.87, -0.083], [0.93, -0.046], [0.967, -0.031], [1.0, -0.029]],
              wide=[[0, 0.006], [0.02, 0.022], [0.07, 0.036], [0.15, 0.058], [0.25, 0.073], [0.38, 0.080], [0.55, 0.074], [0.72, 0.052], [0.86, 0.029], [0.95, 0.018], [1.0, 0.014]],
-             full=(1.75, 1.9))
+             full=(1.75, 1.9), px=(1000, 460), head=1.5)
     navy, slate, pale, white = rgb("#1c2340"), rgb("#39425f"), rgb("#93a1b8"), rgb("#cfd8e4")
     yellow = rgb("#f2c500")
     L = f.L
@@ -543,17 +638,13 @@ def surgeonfish():
             shine = np.maximum(shine, smooth(0.62, 0.40, np.hypot((s - ks) / 0.014, (h - kh) / 0.0055)))
         c = mix(c, navy * 0.5, keel)
         c = mix(c, white, shine * 0.92)
-        # lips, mouth, gill cover
-        lips = smooth(0.034, 0.014, s) * smooth(0.05, 0.02, np.abs(h - 0.004))
-        c = mix(c, rgb("#8fa6cf"), 0.8 * lips)
-        mouth, _, _ = groove(t, [(-0.01, 0.003), (0.012, 0.0), (0.030, -0.010), (0.040, -0.020)], 0.0028, 0.02)
-        c = mix(c, navy * 0.4, 0.85 * mouth)
-        lid, shade = flap(t, [(0.262, 0.165), (0.285, 0.10), (0.290, 0.03), (0.275, -0.03), (0.235, -0.066)], 0.004)
-        c = c * (1.0 - 0.45 * shade)[..., None]
-        nostril = smooth(1.2, 0.7, np.hypot((s - 0.158) / 0.006, (h - 0.123) / 0.004))
-        c = mix(c, navy * 0.3, 0.9 * nostril)
+        # paler about the mouth, dark from the brow down through the eye
+        c = mix(c, rgb("#8ea2c2"), 0.60 * smooth(0.075, 0.020, s + 0.4 * np.abs(h)))
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, 0.003), (0.012, 0.0), (0.030, -0.009), (0.042, -0.020)], lips=rgb("#9aabc6"), lip=0.0070, gape=0.0014,
+                         lid=[(0.262, 0.165), (0.285, 0.10), (0.290, 0.03), (0.275, -0.03), (0.235, -0.066)],
+                         pre=[(0.250, 0.060), (0.252, 0.022), (0.238, -0.018), (0.196, -0.046)], nostril=[(0.162, 0.121), (0.173, 0.127)], creases=(1.62, 2.05))
         rough = fbm(t.x / 0.0016, t.g / 0.0016, 0.0, 9, 3)
-        height = L * (0.0030 * lid - 0.0030 * shade - 0.0035 * mouth + 0.005 * keel - 0.003 * nostril) + 0.00016 * rough - 0.00010 * spot
+        height = height + L * 0.005 * keel + 0.00016 * rough - 0.00010 * spot
         return Skin(c, height, rough=0.56 - 0.1 * shine)
 
     f.body(skin)
@@ -588,20 +679,21 @@ def surgeonfish():
 
     f.paired_fin("pectoral", 0.318, -0.005, (0.018, -0.062), [[0, 0.215, 0.62], [0.25, 0.205, 0.42], [0.6, 0.150, 0.10], [1, 0.085, -0.35]], pectoral, (150, 170), open_=0.55, tilt=0.12)
     f.paired_fin("pelvic", 0.375, -0.108, (0.035, -0.004), [[0, 0.115, -0.42], [0.5, 0.100, -0.30], [1, 0.050, -0.12]], pectoral, (90, 110), open_=0.30, tilt=0.1, flutter=0.35)
-    f.eye(0.213, 0.118, 0.028, lambda t: eye_skin(t, rgb("#26304e"), rgb("#51618c"), pupil=0.56, skin=slate * 0.8, glow=rgb("#a08a5c")))
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#5d6a8c"), rgb("#2c3654"), pupil=0.54, skin=slate * 0.75, glow=rgb("#c4b48a"), rim=rgb("#7d8db0"), dark_top=0.55), px=140)
     f.save()
 
 
 def angelfish():
     """King angelfish (Holacanthus passer), ~30 cm: a deep body of blue-black scales edged in
     blue, one white bar behind the gills, a yellow tail, long points on its fins."""
+    eye = (0.172, 0.100, 0.0300)
     f = Fish("angelfish", 0.235,
              top=[[0, 0.012], [0.015, 0.034], [0.04, 0.066], [0.08, 0.120], [0.13, 0.178], [0.20, 0.232], [0.30, 0.272], [0.42, 0.286], [0.55, 0.280],
                   [0.68, 0.243], [0.79, 0.185], [0.88, 0.124], [0.945, 0.090], [1.0, 0.084]],
              bottom=[[0, -0.014], [0.015, -0.034], [0.05, -0.070], [0.11, -0.124], [0.20, -0.186], [0.31, -0.238], [0.43, -0.265], [0.55, -0.264],
                      [0.68, -0.234], [0.79, -0.178], [0.88, -0.118], [0.945, -0.084], [1.0, -0.078]],
              wide=[[0, 0.010], [0.02, 0.026], [0.06, 0.042], [0.13, 0.064], [0.24, 0.084], [0.36, 0.090], [0.52, 0.080], [0.70, 0.054], [0.86, 0.030], [0.95, 0.020], [1.0, 0.016]],
-             full=(1.55, 1.7))
+             full=(1.55, 1.7), px=(1000, 450), head=1.6)
     L = f.L
     ink, night, blue, white = rgb("#0a0f1f"), rgb("#16244a"), rgb("#3566c4"), rgb("#e9edf0")
     gold, amber = rgb("#f0b80c"), rgb("#d9730d")
@@ -623,11 +715,14 @@ def angelfish():
         c = mix(c, white * (0.86 + 0.14 * r1)[..., None], bar * (0.90 + 0.10 * (1.0 - rim)))
         c = shaded(t, c, 0.85, 1.05, 0.10)
         c = mix(c, gold * (0.85 + 0.2 * r1)[..., None], smooth(0.955, 0.985, s + 0.012 * (r2 - 0.5)))
-        lips = smooth(0.050, 0.024, s + 0.4 * np.abs(h))
-        c = mix(c, rgb("#c9b36a"), 0.85 * lips)
-        c, height = face(t, L, c, mouth=[(-0.01, 0.0), (0.014, -0.003), (0.034, -0.016), (0.040, -0.026)],
+        # the face: a bluer mask, thin blue lines over the eye and before it, a yellowish mouth
+        c = mix(c, rgb("#1d3a78") * (0.55 + 0.7 * hue(t, 33, 7.0))[..., None], 0.60 * smooth(0.20, 0.10, s) * smooth(-0.06, 0.02, h))
+        for pts in ([(0.120, 0.128), (0.150, 0.144), (0.190, 0.148), (0.215, 0.140)], [(0.132, 0.070), (0.160, 0.058), (0.200, 0.066), (0.222, 0.092)]):
+            c = mix(c, blue * 1.15, 0.60 * groove(t, pts, 0.0030, 0.15)[0])
+        c = mix(c, rgb("#b7a05c"), 0.80 * smooth(0.052, 0.022, s + 0.4 * np.abs(h) + 0.010 * (hue(t, 34, 12.0) - 0.5)))
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, 0.0), (0.014, -0.003), (0.034, -0.016), (0.042, -0.027)], lips=rgb("#d0bb78"), lip=0.0078, gape=0.0015,
                          lid=[(0.285, 0.115), (0.312, 0.06), (0.315, 0.0), (0.298, -0.06), (0.255, -0.118)],
-                         pre=[(0.232, 0.060), (0.246, 0.0), (0.244, -0.055), (0.205, -0.098)], nostril=(0.128, 0.098))
+                         pre=[(0.232, 0.060), (0.246, 0.0), (0.244, -0.055), (0.205, -0.098)], nostril=[(0.122, 0.092), (0.133, 0.098)], cheek=0.0125)
         # the spine of the cheek
         d, at, _ = line_distance(s, h, [(0.215, -0.062), (0.262, -0.080), (0.292, -0.088)])
         spine = smooth(1.0, 0.55, d / (0.0085 * (1.0 - 0.72 * at)))
@@ -675,7 +770,7 @@ def angelfish():
 
     f.paired_fin("pectoral", 0.342, -0.045, (0.012, -0.080), [[0, 0.170, 0.85], [0.3, 0.205, 0.45], [0.65, 0.185, 0.02], [1, 0.110, -0.50]], pectoral, (150, 160), open_=0.55, tilt=0.12)
     f.paired_fin("pelvic", 0.345, -0.232, (0.045, -0.012), [[0, 0.300, -0.42], [0.3, 0.255, -0.36], [1, 0.090, -0.15]], pelvic, (70, 210), open_=0.16, tilt=0.1, flutter=0.4)
-    f.eye(0.172, 0.100, 0.0275, lambda t: eye_skin(t, rgb("#5a4a28"), rgb("#2c3d70"), pupil=0.54, skin=ink, glow=rgb("#d9a83c")))
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#7a6230"), rgb("#22315c"), pupil=0.54, skin=night, glow=rgb("#e6bf5c"), rim=rgb("#3f62a8"), dark_top=0.40), px=140)
     f.save()
 
 
@@ -686,13 +781,14 @@ def hue_fin(t, seed):
 def idol():
     """Moorish idol (Zanclus cornutus), ~20 cm with its fins: a tall disc behind a tube of a snout,
     two black bars over white and yellow, and a white plume longer than the fish."""
+    eye = (0.232, 0.118, 0.0335)
     f = Fish("moorish_idol", 0.135,
              top=[[0, 0.012], [0.02, 0.026], [0.07, 0.046], [0.115, 0.078], [0.155, 0.150], [0.20, 0.232], [0.27, 0.330], [0.36, 0.408], [0.46, 0.436],
                   [0.57, 0.408], [0.68, 0.326], [0.79, 0.212], [0.88, 0.122], [0.95, 0.080], [1.0, 0.074]],
              bottom=[[0, -0.012], [0.02, -0.026], [0.08, -0.044], [0.14, -0.080], [0.20, -0.145], [0.28, -0.240], [0.38, -0.322], [0.49, -0.352],
                      [0.60, -0.330], [0.71, -0.262], [0.81, -0.172], [0.89, -0.104], [0.95, -0.076], [1.0, -0.070]],
              wide=[[0, 0.010], [0.02, 0.020], [0.08, 0.034], [0.14, 0.054], [0.22, 0.080], [0.34, 0.098], [0.50, 0.092], [0.68, 0.062], [0.84, 0.034], [0.95, 0.021], [1.0, 0.016]],
-             full=(1.5, 1.6), px=(860, 560))
+             full=(1.5, 1.6), px=(860, 560), head=1.5)
     L = f.L
     black, white, cream, yellow = rgb("#0b0b0d"), rgb("#e8e7dc"), rgb("#f1e9b4"), rgb("#f0c51c")
 
@@ -723,8 +819,10 @@ def idol():
         c = mix(c, black, np.exp(-(d / 0.0045) ** 2) * smooth(0.0, 0.05, at) * 0.95)
         c = mix(c, black, smooth(0.050, 0.030, s + 0.5 * np.maximum(h, 0.0)) * smooth(0.03, 0.0, h) * 0.9)
         c = shaded(t, c, 0.90, 1.0, 0.06)
-        c, height = face(t, L, c, mouth=[(-0.01, 0.0), (0.02, -0.004), (0.036, -0.012)],
-                         lid=[(0.335, 0.115), (0.352, 0.05), (0.350, -0.02), (0.322, -0.085), (0.270, -0.140)], nostril=(0.150, 0.096), deep=0.6)
+        c = c * (1.0 + 0.55 * smooth(0.40, 0.75, hue(t, 33, 9.0)) * dark * smooth(0.38, 0.30, s))[..., None]
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, 0.0), (0.02, -0.004), (0.038, -0.013)], lip=0.0068, gape=0.0014,
+                         lid=[(0.335, 0.115), (0.352, 0.05), (0.350, -0.02), (0.322, -0.085), (0.270, -0.140)],
+                         pre=[(0.286, 0.040), (0.292, -0.005), (0.276, -0.055), (0.226, -0.098)], nostril=[(0.150, 0.096), (0.160, 0.103)], cheek=0.0110, deep=0.8)
         height = height + shingle(edge, along, across, r1, r2, L * 0.015, 0.2)
         return Skin(c, height, rough=0.55, silver=0.10 * (1.0 - dark))
 
@@ -771,20 +869,21 @@ def idol():
 
     f.paired_fin("pectoral", 0.372, -0.050, (0.008, -0.070), [[0, 0.150, 0.75], [0.3, 0.175, 0.40], [0.65, 0.155, 0.02], [1, 0.085, -0.50]], pectoral, (110, 120), open_=0.60, tilt=0.12)
     f.paired_fin("pelvic", 0.335, -0.275, (0.045, -0.030), [[0, 0.250, -0.62], [0.3, 0.210, -0.55], [1, 0.070, -0.35]], pelvic, (60, 130), open_=0.12, tilt=0.1, flutter=0.4)
-    f.eye(0.232, 0.118, 0.0335, lambda t: eye_skin(t, rgb("#6b4a1c"), rgb("#1c1510"), pupil=0.52, skin=black, glow=rgb("#c98a30")))
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#7d5524"), rgb("#2a1f17"), pupil=0.52, skin=black * 1.6, glow=rgb("#dba24a"), rim=rgb("#5e4526")))
     f.save()
 
 
 def parrotfish():
     """Bluechin parrotfish (Scarus ghobban), a male, ~50 cm: blue-green, every big scale edged in
     salmon, bright blue marks on the snout and chin, a beak."""
+    eye = (0.172, 0.062, 0.0225)
     f = Fish("parrotfish", 0.40,
              top=[[0, 0.022], [0.012, 0.050], [0.035, 0.082], [0.075, 0.118], [0.13, 0.150], [0.21, 0.176], [0.32, 0.190], [0.45, 0.187], [0.60, 0.166],
                   [0.74, 0.130], [0.85, 0.094], [0.93, 0.078], [1.0, 0.080]],
              bottom=[[0, -0.020], [0.012, -0.046], [0.04, -0.074], [0.09, -0.108], [0.17, -0.142], [0.28, -0.168], [0.42, -0.174], [0.57, -0.158],
                      [0.71, -0.124], [0.83, -0.090], [0.92, -0.072], [1.0, -0.073]],
              wide=[[0, 0.016], [0.015, 0.032], [0.05, 0.052], [0.12, 0.074], [0.24, 0.092], [0.38, 0.094], [0.55, 0.078], [0.72, 0.052], [0.86, 0.034], [0.95, 0.026], [1.0, 0.020]],
-             full=(2.0, 2.1))
+             full=(2.0, 2.1), px=(1000, 470), head=1.5)
     L = f.L
     teal, green, salmon, blue, pale = rgb("#1f8f95"), rgb("#4fae92"), rgb("#d5846a"), rgb("#1b6fd0"), rgb("#a9d3c4")
 
@@ -801,7 +900,9 @@ def parrotfish():
         rim = smooth(0.56, 0.86, edge)
         c = mix(c, salmon * (0.85 + 0.25 * r2)[..., None], 0.80 * rim * body * mix(0.55, 1.0, up))
         # the head: salmon and green without scales, blue marks
-        head = mix(mix(salmon, green, 0.45 + 0.35 * hue(t, 33, 6.0)), teal, 0.35 * up)
+        cloud = hue(t, 33, 7.0)
+        head = mix(mix(salmon, green, np.clip(0.10 + 0.95 * cloud, 0, 1)), teal, 0.40 * up)
+        head = mix(head, rgb("#c98f76"), 0.55 * smooth(0.03, -0.05, h) * smooth(0.05, 0.12, s)) * (0.84 + 0.32 * cloud)[..., None]
         c = mix(head, c, body)
         marks = [([(0.012, 0.050), (0.050, 0.055), (0.105, 0.072), (0.160, 0.085)], 0.0062), ([(0.020, 0.004), (0.060, 0.020), (0.110, 0.036), (0.150, 0.046)], 0.0060),
                  ([(0.030, -0.040), (0.070, -0.030), (0.120, -0.034), (0.170, -0.060)], 0.0065), ([(0.035, -0.070), (0.090, -0.070), (0.150, -0.096)], 0.0060),
@@ -813,13 +914,15 @@ def parrotfish():
         chin = smooth(0.10, 0.05, s) * smooth(-0.035, -0.055, h)
         c = mix(c, blue, 0.75 * chin)
         c = shaded(t, c, 0.76, 1.05, 0.11)
-        # the beak: pale plates behind a thin lip
-        beak = smooth(0.0185, 0.0155, s + 6.0 * np.maximum(np.abs(h - 0.001) - 0.010, 0.0) ** 1.3)
-        c = mix(c, salmon * 0.75, 0.7 * np.exp(-((s + 6.0 * np.maximum(np.abs(h - 0.001) - 0.010, 0.0) ** 1.3 - 0.0215) / 0.0045) ** 2))
-        c = mix(c, rgb("#b9c9b2") * (0.86 + 0.2 * noise(h * 260.0, s * 60.0, 0.0, 3))[..., None], beak)
-        c, height = face(t, L, c, mouth=[(-0.01, 0.001), (0.012, 0.0), (0.030, -0.006), (0.040, -0.014)],
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, 0.001), (0.012, 0.0), (0.030, -0.006), (0.044, -0.016)], lips=mix(salmon, green, 0.35), lip=0.0056, gape=0.0014,
                          lid=[(0.232, 0.096), (0.262, 0.05), (0.268, -0.01), (0.248, -0.070), (0.200, -0.112)],
-                         pre=[(0.178, 0.02), (0.190, -0.03), (0.165, -0.082)], nostril=[(0.098, 0.088), (0.112, 0.092)], gape=0.0018)
+                         pre=[(0.206, 0.030), (0.214, -0.012), (0.202, -0.056), (0.160, -0.090)], nostril=[(0.112, 0.084), (0.124, 0.089)], cheek=0.0270, creases=(1.85, 2.5))
+        # the beak: two pale plates of teeth, worn and stained, that the lips never quite hide
+        way = s + 6.0 * np.maximum(np.abs(h - 0.001) - 0.011, 0.0) ** 1.3
+        beak = smooth(0.0205, 0.0175, way)
+        plate = rgb("#c3cbb0") * (0.80 + 0.28 * noise(h * 260.0, s * 60.0, 0.0, 3))[..., None] * (1.0 - 0.80 * np.exp(-((h - 0.0005) / 0.0014) ** 2))[..., None]
+        c = mix(c * (1.0 - 0.35 * np.exp(-((way - 0.0215) / 0.0025) ** 2))[..., None], plate, beak)
+        height = height * (1.0 - beak)
         height = height + shingle(edge, along, across, r1, r2, L * 0.038, 0.25) * body
         return Skin(c, height, rough=0.42, silver=0.08 * body)
 
@@ -855,7 +958,7 @@ def parrotfish():
 
     f.paired_fin("pectoral", 0.292, -0.020, (0.022, -0.050), [[0, 0.205, 0.50], [0.25, 0.195, 0.32], [0.6, 0.140, 0.02], [1, 0.080, -0.40]], pectoral, (150, 170), open_=0.55, tilt=0.12)
     f.paired_fin("pelvic", 0.330, -0.155, (0.035, -0.006), [[0, 0.135, -0.36], [0.4, 0.115, -0.28], [1, 0.050, -0.12]], pectoral, (80, 110), open_=0.22, tilt=0.1, flutter=0.35)
-    f.eye(0.172, 0.062, 0.0195, lambda t: eye_skin(t, rgb("#b5562a"), rgb("#4c8f84"), pupil=0.46, skin=green * 0.6, glow=rgb("#ffb04a")))
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#c0713c"), rgb("#7d8f70"), pupil=0.48, skin=green * 0.6, glow=rgb("#f3b765"), rim=rgb("#c98a62"), dark_top=0.40), px=140)
     f.save()
 
 
@@ -881,13 +984,14 @@ def silver_side(t, f, rows, seed, long=0.88, bare=None):
 def salema():
     """Galápagos salema (Xenichthys agassizii), ~26 cm: silver, big-eyed, fine dark lines along
     its rows of scales and a broad one from the eye to the tail."""
+    eye = (0.119, 0.026, 0.0450)
     f = Fish("salema", 0.215,
-             top=[[0, 0.008], [0.012, 0.026], [0.04, 0.048], [0.09, 0.076], [0.17, 0.106], [0.28, 0.130], [0.40, 0.138], [0.54, 0.126], [0.68, 0.100],
+             top=[[0, 0.004], [0.010, 0.017], [0.04, 0.043], [0.09, 0.074], [0.17, 0.106], [0.28, 0.130], [0.40, 0.138], [0.54, 0.126], [0.68, 0.100],
                   [0.80, 0.071], [0.90, 0.050], [1.0, 0.046]],
-             bottom=[[0, -0.010], [0.012, -0.028], [0.05, -0.058], [0.11, -0.086], [0.20, -0.112], [0.32, -0.130], [0.45, -0.132], [0.58, -0.117],
+             bottom=[[0, -0.008], [0.010, -0.022], [0.05, -0.054], [0.11, -0.084], [0.20, -0.112], [0.32, -0.130], [0.45, -0.132], [0.58, -0.117],
                      [0.71, -0.088], [0.83, -0.058], [0.92, -0.044], [1.0, -0.042]],
              wide=[[0, 0.008], [0.015, 0.022], [0.06, 0.040], [0.13, 0.055], [0.25, 0.066], [0.40, 0.068], [0.56, 0.056], [0.72, 0.038], [0.86, 0.025], [0.95, 0.019], [1.0, 0.015]],
-             full=(2.0, 2.0), px=(1000, 340))
+             full=(2.0, 2.0), px=(1000, 400), head=1.8)
     L = f.L
     olive, silver, dark, white = rgb("#4d5a55"), rgb("#aeb9bd"), rgb("#1b2226"), rgb("#dfe5e6")
 
@@ -907,14 +1011,18 @@ def salema():
         band = smooth(0.0135, 0.0085, np.abs(h - line)) * smooth(0.015, 0.05, s)
         c = mix(c, dark, 0.86 * band)
         c = mix(c, white, 0.35 * smooth(0.013, 0.017, np.abs(h - line)) * smooth(0.028, 0.019, np.abs(h - line)) * body)
-        lips = smooth(0.030, 0.012, s)
-        c = mix(c, olive, 0.5 * lips)
-        c = shaded(t, c, 0.80, 1.02, 0.07)
-        c, height = face(t, L, c, mouth=[(-0.01, 0.006), (0.012, 0.0), (0.034, -0.020), (0.046, -0.040)],
-                         lid=[(0.215, 0.078), (0.250, 0.045), (0.258, 0.0), (0.236, -0.052), (0.180, -0.098)],
-                         pre=[(0.172, 0.02), (0.186, -0.025), (0.160, -0.068)], nostril=(0.044, 0.040))
+        # the head: a mirror clouded with olive over the brow, a little rose at the mouth
+        cloud = hue(t, 33, 7.0)
+        c = mix(c, c * (0.74 + 0.46 * cloud)[..., None], 1.0 - body)
+        c = mix(c, rgb("#b79a92"), 0.45 * smooth(0.075, 0.020, s) * smooth(0.040, 0.0, h))
+        c = mix(c, olive * 0.9, 0.60 * smooth(0.10, 0.02, s) * smooth(0.000, 0.028, h))
+        c = shaded(t, c, 0.80, 1.02, 0.08)
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, -0.001), (0.012, -0.006), (0.034, -0.020), (0.050, -0.036)], lips=rgb("#b9aca4"), lip=0.0050, gape=0.0011,
+                         jaw=[(0.018, -0.001), (0.040, -0.014), (0.062, -0.035)], jaw_w=(0.0042, 0.0080),
+                         lid=[(0.220, 0.078), (0.252, 0.045), (0.260, 0.0), (0.240, -0.052), (0.184, -0.096)],
+                         pre=[(0.198, 0.032), (0.207, -0.012), (0.196, -0.048), (0.156, -0.078)], nostril=[(0.050, 0.036), (0.058, 0.041)], cheek=0.0140)
         height = height + shingle(edge, along, across, r1, r2, L * 0.021, 0.7) * body
-        shine = mix(0.62, 0.72 * glint + 0.12, body) * (1.0 - 0.70 * up) * (1.0 - 0.8 * np.maximum(band, 0.6 * thin))
+        shine = mix(0.34 + 0.34 * cloud, 0.72 * glint + 0.12, body) * (1.0 - 0.70 * up) * (1.0 - 0.8 * np.maximum(band, 0.6 * thin))
         return Skin(c, height, rough=0.36 + 0.12 * up, silver=np.clip(shine, 0, 0.85))
 
     f.body(skin)
@@ -943,22 +1051,23 @@ def salema():
 
     f.paired_fin("pectoral", 0.272, -0.026, (0.012, -0.038), [[0, 0.215, 0.18], [0.3, 0.180, 0.06], [0.65, 0.115, -0.12], [1, 0.060, -0.42]], paired, (110, 170), open_=0.42, tilt=0.1)
     f.paired_fin("pelvic", 0.330, -0.118, (0.030, -0.004), [[0, 0.130, -0.40], [0.4, 0.110, -0.32], [1, 0.045, -0.15]], paired, (70, 110), open_=0.20, tilt=0.1, flutter=0.35)
-    f.eye(0.112, 0.026, 0.0370, lambda t: eye_skin(t, rgb("#4a4a40"), rgb("#7f8278"), pupil=0.58, skin=olive, glow=rgb("#b8ab7c")))
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#a9aba0"), rgb("#7c8078"), pupil=0.57, skin=olive * 0.8, glow=rgb("#e6dcae"), rim=rgb("#c3c6b8"), dark_top=0.72, silver=0.6), px=160)
     f.save()
 
 
 def creolefish():
     """Pacific creolefish (Paranthias colonus), ~32 cm: a small-headed sea bass gone to live in
     open water, salmon-red, five pale spots along its back, a tail like a swallow's."""
+    eye = (0.116, 0.030, 0.0345)
     f = Fish("creolefish", 0.245,
-             top=[[0, 0.006], [0.012, 0.028], [0.035, 0.050], [0.075, 0.078], [0.14, 0.110], [0.23, 0.140], [0.35, 0.158], [0.48, 0.154], [0.61, 0.132],
+             top=[[0, 0.003], [0.010, 0.018], [0.035, 0.044], [0.075, 0.075], [0.14, 0.110], [0.23, 0.140], [0.35, 0.158], [0.48, 0.154], [0.61, 0.132],
                   [0.74, 0.099], [0.85, 0.069], [0.93, 0.055], [1.0, 0.054]],
-             bottom=[[0, -0.012], [0.012, -0.030], [0.04, -0.052], [0.09, -0.078], [0.17, -0.108], [0.28, -0.134], [0.41, -0.146], [0.54, -0.138],
+             bottom=[[0, -0.010], [0.010, -0.024], [0.04, -0.049], [0.09, -0.077], [0.17, -0.108], [0.28, -0.134], [0.41, -0.146], [0.54, -0.138],
                      [0.67, -0.111], [0.79, -0.078], [0.89, -0.054], [1.0, -0.048]],
              wide=[[0, 0.008], [0.015, 0.024], [0.05, 0.042], [0.12, 0.060], [0.24, 0.076], [0.38, 0.080], [0.54, 0.068], [0.70, 0.046], [0.84, 0.030], [0.94, 0.022], [1.0, 0.017]],
-             full=(2.0, 2.0), px=(1000, 380))
+             full=(2.0, 2.0), px=(1000, 440), head=1.8)
     L = f.L
-    brick, salmon, pale, wine = rgb("#8f3b2c"), rgb("#cf6f56"), rgb("#dfa08a"), rgb("#4c1b1c")
+    brick, salmon, pale, wine = rgb("#8a4030"), rgb("#c4705a"), rgb("#dcae9c"), rgb("#4c1b1c")
 
     def skin(t):
         s, h = t.s, t.h
@@ -972,17 +1081,23 @@ def creolefish():
             hh = f.top(np.array(ss)) - 0.050 - 0.10 * (0.6 - ss) ** 2
             d = np.hypot((s - ss) * 0.85, h - hh) + 0.0035 * (noise(s * 120.0, h * 120.0, 0.0, 8) - 0.5)
             c = mix(c, rgb("#e9ddd2"), 0.88 * smooth(r * 1.25, r * 0.7, d))
-        # an orange-red streak behind the eye down to the gill cover
-        streak = groove(t, [(0.150, 0.030), (0.185, 0.015), (0.225, -0.012)], 0.0060)[0]
-        c = mix(c, rgb("#d2572c"), 0.45 * streak)
+        # the head: olive brown over the brow, silvery rose below, a warm streak behind the eye
+        cloud = hue(t, 33, 7.0)
+        face_ = mix(salmon * 0.96, rgb("#7d5a41"), 0.80 * smooth(0.015, 0.085, h))
+        face_ = mix(face_, rgb("#dcb9a8"), 0.75 * smooth(0.000, -0.050, h + 0.020 * (cloud - 0.5)))
+        face_ = mix(face_, rgb("#b5705c"), 0.55 * smooth(0.080, 0.015, s))
+        c = mix(face_ * (0.80 + 0.40 * cloud)[..., None], c, smooth(0.13, 0.22, s + 0.4 * np.maximum(h, 0.0)))
+        streak = groove(t, [(0.165, 0.026), (0.195, 0.012), (0.230, -0.014)], 0.0065)[0]
+        c = mix(c, rgb("#c9642f"), 0.45 * streak)
         base = smooth(0.030, 0.012, np.hypot(s - 0.262, h + 0.012))
         c = mix(c, wine, 0.55 * base)
         c = shaded(t, c, 0.76, 1.03, 0.10)
-        c, height = face(t, L, c, mouth=[(-0.01, 0.0), (0.012, -0.007), (0.040, -0.026), (0.052, -0.040)],
-                         lid=[(0.196, 0.076), (0.232, 0.045), (0.246, 0.002), (0.222, -0.050), (0.168, -0.092)],
-                         pre=[(0.160, 0.02), (0.174, -0.025), (0.148, -0.066)], nostril=[(0.050, 0.044), (0.060, 0.048)])
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, -0.002), (0.012, -0.008), (0.040, -0.026), (0.060, -0.044)], lips=rgb("#c08a78"), lip=0.0056,
+                         jaw=[(0.018, -0.003), (0.046, -0.020), (0.076, -0.043)], jaw_w=(0.0048, 0.0105),
+                         lid=[(0.202, 0.076), (0.238, 0.045), (0.250, 0.002), (0.228, -0.050), (0.174, -0.092)],
+                         pre=[(0.176, 0.034), (0.186, -0.010), (0.176, -0.048), (0.138, -0.076)], nostril=[(0.056, 0.043), (0.065, 0.048)], cheek=0.0110)
         height = height + shingle(edge, along, across, r1, r2, L * 0.013, 0.45) * smooth(0.14, 0.20, s)
-        return Skin(c, height, rough=0.42, silver=np.clip(0.34 * glint * (1.0 - 0.6 * up), 0, 0.6))
+        return Skin(c, height, rough=0.42, silver=np.clip(0.34 * glint * (1.0 - 0.6 * up) + 0.16 * smooth(0.18, 0.12, s) * smooth(0.02, -0.04, h), 0, 0.6))
 
     f.body(skin)
 
@@ -1010,46 +1125,61 @@ def creolefish():
 
     f.paired_fin("pectoral", 0.258, -0.024, (0.012, -0.046), [[0, 0.215, 0.35], [0.3, 0.205, 0.18], [0.65, 0.150, -0.08], [1, 0.075, -0.45]], paired, (130, 170), open_=0.45, tilt=0.1)
     f.paired_fin("pelvic", 0.300, -0.124, (0.030, -0.004), [[0, 0.145, -0.36], [0.4, 0.125, -0.28], [1, 0.050, -0.12]], paired, (70, 110), open_=0.20, tilt=0.1, flutter=0.35)
-    f.eye(0.104, 0.030, 0.0250, lambda t: eye_skin(t, rgb("#6a2c1c"), rgb("#a0603c"), pupil=0.57, skin=brick * 0.8, glow=rgb("#e6c07a")))
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#b59a7c"), rgb("#7c5a44"), pupil=0.55, skin=brick * 0.75, glow=rgb("#ecd7a4"), rim=rgb("#c9b296"), dark_top=0.62), px=150)
     f.save()
 
 
 def snapper():
-    """Blue-and-gold snapper (Lutjanus viridis), ~28 cm: bright yellow, five pale blue stripes with
-    dark edges, white below."""
+    """Blue-and-gold snapper (Lutjanus viridis), ~28 cm: yellow, thin pale blue stripes with dark
+    edges that keep to the rows of its scales, white below, a mauve snout with pale lips."""
+    eye = (0.158, 0.050, 0.0375)
     f = Fish("snapper", 0.225,
-             top=[[0, 0.004], [0.012, 0.024], [0.04, 0.046], [0.085, 0.080], [0.145, 0.124], [0.22, 0.162], [0.32, 0.188], [0.43, 0.192], [0.56, 0.172],
+             top=[[0, 0.002], [0.010, 0.014], [0.04, 0.036], [0.085, 0.073], [0.145, 0.120], [0.22, 0.161], [0.32, 0.188], [0.43, 0.192], [0.56, 0.172],
                   [0.70, 0.130], [0.82, 0.086], [0.91, 0.062], [1.0, 0.060]],
-             bottom=[[0, -0.016], [0.012, -0.034], [0.05, -0.058], [0.12, -0.088], [0.22, -0.122], [0.34, -0.146], [0.47, -0.148], [0.60, -0.130],
+             bottom=[[0, -0.013], [0.010, -0.025], [0.05, -0.048], [0.12, -0.081], [0.22, -0.116], [0.34, -0.144], [0.47, -0.148], [0.60, -0.130],
                      [0.73, -0.096], [0.85, -0.062], [0.93, -0.051], [1.0, -0.050]],
-             wide=[[0, 0.008], [0.015, 0.022], [0.06, 0.042], [0.13, 0.061], [0.25, 0.078], [0.39, 0.080], [0.55, 0.066], [0.71, 0.044], [0.85, 0.029], [0.95, 0.021], [1.0, 0.017]],
-             full=(1.85, 2.0), px=(1000, 420))
+             wide=[[0, 0.008], [0.015, 0.019], [0.06, 0.039], [0.13, 0.060], [0.25, 0.078], [0.39, 0.080], [0.55, 0.066], [0.71, 0.044], [0.85, 0.029], [0.95, 0.021], [1.0, 0.017]],
+             full=(1.85, 2.0), px=(1000, 480), head=1.8)
     L = f.L
-    yellow, blue, dark, white = rgb("#eab512"), rgb("#bcd9ea"), rgb("#2b2f45"), rgb("#ece7d2")
-    # the middle of each stripe
-    lines = [([[0.215, 0.140], [0.35, 0.160], [0.55, 0.146], [0.78, 0.086]], 0.0088), ([[0.150, 0.084], [0.26, 0.112], [0.45, 0.114], [0.65, 0.096], [0.90, 0.044]], 0.0100),
-             ([[0.040, 0.026], [0.16, 0.056], [0.30, 0.070], [0.50, 0.066], [0.72, 0.050], [0.94, 0.020]], 0.0105), ([[0.055, -0.004], [0.18, 0.014], [0.32, 0.024], [0.52, 0.020], [0.76, 0.012], [0.95, 0.000]], 0.0105),
-             ([[0.070, -0.034], [0.20, -0.024], [0.36, -0.020], [0.56, -0.022], [0.80, -0.022]], 0.0088)]
+    yellow, olive, blue, dark, white = rgb("#dfae17"), rgb("#8f7a24"), rgb("#9cc6ee"), rgb("#3b2c38"), rgb("#e9e2d2")
+    mauve, cheek = rgb("#a97f78"), rgb("#cfb27c")
+    # the middle of each stripe, how wide it is and how plain
+    lines = [([[0.170, 0.112], [0.30, 0.160], [0.46, 0.176]], 0.0048, 0.75), ([[0.200, 0.076], [0.32, 0.093], [0.41, 0.120], [0.52, 0.142], [0.67, 0.126]], 0.0062, 1.0),
+             ([[0.235, 0.034], [0.40, 0.046], [0.555, 0.060], [0.712, 0.070], [0.84, 0.058]], 0.0064, 1.0),
+             ([[0.050, -0.010], [0.16, -0.008], [0.27, -0.014], [0.38, -0.016], [0.51, -0.018], [0.68, -0.010], [0.88, -0.003]], 0.0062, 1.0),
+             ([[0.105, -0.040], [0.19, -0.050], [0.27, -0.055], [0.40, -0.061], [0.60, -0.056]], 0.0042, 0.55)]
 
     def skin(t):
         s, h = t.s, t.h
-        body = nape(t, 0.19, 0.27)
+        body = nape(t, 0.20, 0.28)
         edge, along, across, r1, r2 = scaly(t, f, 42, 0.90, seed=9, bare=body)
-        c = mix(yellow, rgb("#d99a0a"), 0.6 * hue(t) + 0.25 * smooth(0.08, 0.17, h))
-        c = mix(c, white, 0.88 * smooth(-0.050, -0.092, h + 0.015 * (hue(t, 4) - 0.5)))
-        c = c * (0.88 + 0.20 * r1 - 0.14 * smooth(0.7, 0.95, edge) * body)[..., None]
-        for pts, w in lines:
+        cloud = hue(t, 31, 6.0)
+        c = mix(yellow, olive, np.clip(0.25 * hue(t) + 0.60 * smooth(0.05, 0.17, h), 0, 1))
+        low = smooth(-0.036, -0.088, h + 0.018 * (hue(t, 4) - 0.5))
+        c = mix(c, white, 0.90 * low)
+        _, b = scale_grid(t, f, 42, 0.90)
+        rows = smooth(0.30, 0.12, np.abs(np.mod(b, 2.0) - 1.0) * 0.5)
+        c = mix(c, yellow * 0.92, 0.42 * rows * low * smooth(-0.135, -0.095, h))
+        # the head: mauve in front, olive over the brow, pale and silvery under the eye
+        face_ = mix(cheek, olive * 1.05, 0.80 * smooth(0.040, 0.100, h - 0.30 * (s - 0.12)))
+        face_ = mix(face_, mauve, 0.88 * smooth(0.165, 0.045, s - 0.35 * np.maximum(h, 0.0)) * smooth(-0.055, -0.018, h + 0.25 * s))
+        face_ = mix(face_, white, 0.80 * smooth(-0.022, -0.052, h + 0.22 * (s - 0.08) + 0.012 * (cloud - 0.5)))
+        face_ = mix(face_, rgb("#d98f80"), 0.30 * smooth(0.45, 0.75, cloud) * smooth(0.05, -0.02, h))
+        c = mix(face_ * (0.90 + 0.20 * cloud)[..., None], c * (0.90 + 0.22 * r1 - 0.20 * smooth(0.62, 0.95, edge))[..., None], smooth(0.17, 0.27, s + 0.5 * np.maximum(h, 0.0)))
+        for pts, w, much in lines:
             d, at, _ = line_distance(s, h, path(pts, 24), 0.03)
-            ends = smooth(0.0, 0.05, at) * smooth(1.0, 0.93, at)
-            wob = w * (1.0 + 0.16 * (noise(s * 60.0, h * 30.0, 0.0, 3) - 0.5))
-            c = mix(c, dark, 0.80 * smooth(wob * 1.42, wob * 1.12, d) * ends)
-            c = mix(c, blue * (0.91 + 0.1 * r1)[..., None], smooth(wob * 1.08, wob * 0.86, d) * ends)
-        c = shaded(t, c, 0.80, 1.02, 0.08)
-        c, height = face(t, L, c, mouth=[(-0.01, -0.002), (0.015, -0.010), (0.060, -0.030), (0.078, -0.042)],
-                         lid=[(0.222, 0.105), (0.258, 0.062), (0.268, 0.010), (0.246, -0.052), (0.190, -0.104)],
-                         pre=[(0.186, 0.040), (0.200, -0.015), (0.176, -0.075)], nostril=[(0.066, 0.046), (0.080, 0.054)])
+            ends = smooth(0.0, 0.07, at) * smooth(1.0, 0.90, at) * much
+            d = d + (0.0034 * (r2 - 0.5) - 0.0020 * edge) * body + 0.0024 * (noise(s * 95.0, h * 95.0, 0.0, 3) - 0.5)
+            c = mix(c, dark, 0.74 * smooth(w * 1.60, w * 1.20, d) * ends)
+            c = mix(c, blue * (0.86 + 0.18 * r1)[..., None], smooth(w * 1.12, w * 0.80, d) * ends)
+        c = shaded(t, c, 0.78, 1.02, 0.09)
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, -0.005), (0.018, -0.011), (0.055, -0.026), (0.088, -0.043)], lips=rgb("#d3a89a"), lip=0.0066,
+                         jaw=[(0.026, -0.006), (0.066, -0.020), (0.104, -0.041)], jaw_w=(0.0050, 0.0095),
+                         lid=[(0.228, 0.104), (0.264, 0.062), (0.274, 0.010), (0.252, -0.052), (0.196, -0.102)],
+                         pre=[(0.212, 0.048), (0.222, 0.000), (0.212, -0.048), (0.170, -0.082)], nostril=[(0.086, 0.047), (0.098, 0.055)], cheek=0.0135)
         height = height + shingle(edge, along, across, r1, r2, L * 0.020, 0.4) * body
-        return Skin(c, height, rough=0.42, silver=0.14 * body * r1)
+        bare = (1.0 - body) * smooth(0.06, -0.02, h)
+        return Skin(c, height, rough=0.42 + 0.06 * body, silver=np.clip(0.14 * body * r1 + 0.22 * bare + 0.20 * low * body, 0.0, 0.5))
 
     f.body(skin)
 
@@ -1072,59 +1202,67 @@ def snapper():
 
     f.paired_fin("pectoral", 0.278, -0.030, (0.012, -0.044), [[0, 0.245, 0.22], [0.3, 0.215, 0.08], [0.65, 0.140, -0.15], [1, 0.070, -0.48]], paired, (120, 180), open_=0.42, tilt=0.1)
     f.paired_fin("pelvic", 0.325, -0.136, (0.030, -0.004), [[0, 0.165, -0.42], [0.4, 0.140, -0.33], [1, 0.055, -0.15]], paired, (80, 120), open_=0.20, tilt=0.1, flutter=0.35)
-    f.eye(0.142, 0.056, 0.0290, lambda t: eye_skin(t, rgb("#5a3a1c"), rgb("#a8854a"), pupil=0.56, skin=yellow * 0.6, glow=rgb("#e8c060")))
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#8d6f38"), rgb("#4b4530"), pupil=0.56, skin=rgb("#7d6148"), glow=rgb("#f0d68a"), rim=rgb("#c9b06c"), dark_top=0.45), px=150)
     f.save()
 
 
 def soldierfish():
-    """Panamic soldierfish (Myripristis leiognathus), ~18 cm: red, with the great dark eyes of a
-    fish that keeps to the caves by day."""
+    """Panamic soldierfish (Myripristis leiognathus), ~18 cm: silvery rose netted in red, dark skin
+    behind the gill cover, and the great eyes of a fish that keeps to the caves by day, set in a
+    ring of flesh and crossed by a dark band."""
+    eye = (0.153, 0.020, 0.0510)
     f = Fish("soldierfish", 0.150,
-             top=[[0, 0.026], [0.010, 0.056], [0.030, 0.084], [0.070, 0.118], [0.13, 0.154], [0.22, 0.188], [0.33, 0.204], [0.45, 0.198], [0.58, 0.166],
+             top=[[0, 0.010], [0.010, 0.025], [0.037, 0.048], [0.089, 0.101], [0.149, 0.144], [0.226, 0.183], [0.33, 0.205], [0.45, 0.199], [0.58, 0.166],
                   [0.71, 0.117], [0.82, 0.072], [0.91, 0.053], [1.0, 0.055]],
-             bottom=[[0, -0.026], [0.010, -0.054], [0.04, -0.088], [0.10, -0.128], [0.19, -0.162], [0.30, -0.182], [0.42, -0.182], [0.55, -0.158],
+             bottom=[[0, -0.014], [0.010, -0.028], [0.030, -0.045], [0.086, -0.096], [0.155, -0.137], [0.26, -0.171], [0.36, -0.184], [0.45, -0.180], [0.55, -0.158],
                      [0.68, -0.114], [0.80, -0.070], [0.90, -0.048], [1.0, -0.047]],
-             wide=[[0, 0.018], [0.015, 0.038], [0.05, 0.060], [0.12, 0.080], [0.24, 0.096], [0.38, 0.096], [0.54, 0.078], [0.70, 0.050], [0.84, 0.031], [0.95, 0.022], [1.0, 0.018]],
-             full=(2.0, 2.05), px=(900, 440))
+             wide=[[0, 0.012], [0.015, 0.027], [0.05, 0.050], [0.12, 0.078], [0.24, 0.096], [0.38, 0.096], [0.54, 0.078], [0.70, 0.050], [0.84, 0.031], [0.95, 0.022], [1.0, 0.018]],
+             full=(2.0, 2.05), px=(1000, 500), head=1.7)
     L = f.L
-    red, deep, pink, silver = rgb("#c0301f"), rgb("#7d1512"), rgb("#e58d7c"), rgb("#e9b9ab")
+    red, deep, rose, silver = rgb("#ae3f2e"), rgb("#7a1c17"), rgb("#d18a7b"), rgb("#e6c0b2")
+    lid = [(0.262, 0.112), (0.292, 0.068), (0.299, 0.010), (0.278, -0.060), (0.218, -0.124)]
 
     def skin(t):
         s, h = t.s, t.h
-        body = nape(t, 0.23, 0.31)
+        body = nape(t, 0.24, 0.31)
         edge, along, across, r1, r2, glint = silver_side(t, f, 20, 6, 0.80, bare=body)
-        up = smooth(-0.10, 0.15, h)
-        c = mix(mix(silver, pink, smooth(-0.17, -0.08, h)), red, 0.35 + 0.65 * up)
-        c = c * (0.88 + 0.24 * r1)[..., None]
-        rim = smooth(0.62, 0.90, edge)
-        c = mix(c, deep, 0.62 * rim * body)
-        c = mix(c, pink * 1.05, 0.35 * smooth(0.55, 0.1, edge) * body * (1.0 - 0.4 * up))
-        c = mix(c, deep, 0.35 * smooth(0.10, 0.02, s))
-        c = shaded(t, c, 0.76, 1.02, 0.09)
-        # the dark skin behind the gill cover that tells the soldierfishes
-        bar = groove(t, [(0.292, 0.085), (0.306, 0.045), (0.306, 0.005)], 0.0085)[0]
-        c = mix(c, deep * 0.45, 0.75 * bar)
-        c, height = face(t, L, c, mouth=[(-0.01, 0.010), (0.015, -0.004), (0.070, -0.044), (0.095, -0.070)],
-                         lid=[(0.256, 0.120), (0.288, 0.070), (0.294, 0.010), (0.268, -0.065), (0.205, -0.128)],
-                         pre=[(0.226, 0.02), (0.232, -0.045), (0.190, -0.105)], nostril=[(0.036, 0.062), (0.046, 0.068)], gape=0.0026)
+        cloud = hue(t, 31, 7.0)
+        up = smooth(-0.06, 0.17, h + 0.03 * (cloud - 0.5))
+        rim = smooth(0.60, 0.92, edge)
+        c = mix(mix(silver, rose, smooth(-0.17, -0.02, h)), red, 0.78 * up)
+        c = c * (0.86 + 0.26 * r1)[..., None]
+        c = mix(c, silver * 1.04, 0.42 * smooth(0.60, 0.15, edge) * (1.0 - 0.55 * up) * body)
+        c = mix(c, mix(red, deep, 0.35 + 0.4 * up), (0.80 - 0.25 * smooth(-0.05, -0.16, h)) * rim * body)
+        # the head: red over the brow and the lips, rosy silver on its bones
+        face_ = mix(rose * 1.02, red, np.clip(0.80 * smooth(0.010, 0.120, h) + 0.55 * smooth(0.085, 0.020, s), 0, 1))
+        face_ = mix(face_, silver, 0.40 * smooth(0.40, 0.75, cloud) * smooth(0.05, -0.05, h) * smooth(0.06, 0.13, s))
+        c = mix(face_ * (0.86 + 0.28 * cloud)[..., None], c, smooth(0.20, 0.29, s + 0.35 * np.maximum(h, 0.0)))
+        c = shaded(t, c, 0.76, 1.02, 0.10)
+        # the dark skin that shows behind the gill cover
+        b = behind(t, lid) + 0.010 * (cloud - 0.5)
+        bar = smooth(-0.005, 0.001, b) * smooth(0.027, 0.012, b) * smooth(-0.070, -0.040, h) * smooth(0.120, 0.090, h)
+        c = mix(c, rgb("#38100f"), 0.86 * bar)
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, 0.001), (0.012, -0.006), (0.046, -0.034), (0.076, -0.060)], lips=rgb("#b5483c"), lip=0.0068, gape=0.0015,
+                         jaw=[(0.024, -0.006), (0.062, -0.038), (0.104, -0.074)], jaw_w=(0.0060, 0.0145), lid=lid,
+                         pre=[(0.236, 0.050), (0.248, 0.000), (0.240, -0.052), (0.196, -0.104)], nostril=[(0.066, 0.052), (0.077, 0.059)], cheek=0.0210, creases=(1.66, 1.92))
         height = height + shingle(edge, along, across, r1, r2, L * 0.036, 0.6) * body
-        return Skin(c, height, rough=0.38, silver=np.clip(0.42 * glint * (1.0 - 0.55 * up) * body, 0, 0.6))
+        return Skin(c, height, rough=0.40, silver=np.clip(0.46 * glint * (1.0 - 0.50 * up) * body + 0.20 * (1.0 - body) * (1.0 - 0.7 * up), 0, 0.6) * (1.0 - bar))
 
     f.body(skin)
 
     def unpaired(n, spines, seed, notch=0.35):
         def paint(t):
-            k = fin_skin(t, n, rgb("#d2503c"), rgb("#a3251b"), red, spines=spines, notch=notch, L=L, thin=0.95, seed=seed)
-            k.color = mix(k.color, rgb("#f1d6cc"), 0.8 * smooth(0.045, 0.02, t.q) * (spines < 5))
+            k = fin_skin(t, n, rgb("#c25643"), rgb("#9a2f22"), red, spines=spines, notch=notch, L=L, thin=0.80, seed=seed)
+            k.color = mix(k.color, rgb("#f1d6cc"), 0.7 * smooth(0.055, 0.015, t.q) * smooth(0.15, 0.60, t.r) * (spines < 5))
             return k
         return paint
 
     f.back_fin("dorsal", 0.300, 0.600, [[0, 0.015, 0.040], [0.12, 0.035, 0.086], [0.35, 0.050, 0.098], [0.65, 0.050, 0.070], [0.92, 0.030, 0.030], [1.0, 0.020, 0.014]], unpaired(10, 10, 2, 0.45), (230, 100))
-    f.back_fin("dorsal2", 0.610, 0.830, [[0, 0.030, 0.060], [0.14, 0.060, 0.128], [0.45, 0.065, 0.098], [0.85, 0.055, 0.050], [1.0, 0.030, 0.024]], unpaired(14, 1, 3), (190, 100))
-    f.back_fin("anal", 0.600, 0.830, [[0, 0.020, 0.040], [0.16, 0.060, 0.120], [0.45, 0.065, 0.092], [0.85, 0.055, 0.048], [1.0, 0.030, 0.024]], unpaired(13, 2, 5), (190, 100), below=True)
+    f.back_fin("dorsal2", 0.610, 0.830, [[0, 0.030, 0.060], [0.14, 0.060, 0.128], [0.45, 0.065, 0.098], [0.85, 0.055, 0.050], [1.0, 0.030, 0.024]], unpaired(14, 1, 3, 0.07), (190, 100))
+    f.back_fin("anal", 0.600, 0.830, [[0, 0.020, 0.040], [0.16, 0.060, 0.120], [0.45, 0.065, 0.092], [0.85, 0.055, 0.048], [1.0, 0.030, 0.024]], unpaired(13, 2, 5, 0.12), (190, 100), below=True)
 
     def tail(t):
-        k = fin_skin(t, 17, rgb("#d2503c"), rgb("#a3251b"), red, L=L, thin=0.8, split=0.20, cut=0.015, seed=4)
+        k = fin_skin(t, 17, rgb("#c25643"), rgb("#9a2f22"), red, L=L, thin=0.7, split=0.20, cut=0.015, seed=4)
         side = np.abs(t.q * 2.0 - 1.0)
         k.color = mix(k.color, rgb("#f1d6cc"), 0.6 * smooth(0.95, 0.985, side))
         return k
@@ -1136,13 +1274,14 @@ def soldierfish():
 
     f.paired_fin("pectoral", 0.300, -0.045, (0.010, -0.050), [[0, 0.240, 0.20], [0.3, 0.205, 0.05], [0.65, 0.135, -0.15], [1, 0.070, -0.48]], paired, (110, 160), open_=0.42, tilt=0.1)
     f.paired_fin("pelvic", 0.310, -0.172, (0.035, -0.004), [[0, 0.165, -0.38], [0.4, 0.140, -0.30], [1, 0.055, -0.15]], paired, (80, 110), open_=0.20, tilt=0.1, flutter=0.35)
-    f.eye(0.138, 0.036, 0.0650, lambda t: eye_skin(t, rgb("#2a0f10"), rgb("#b8483a"), pupil=0.62, skin=red * 0.7, glow=rgb("#8c5a40"), dark_top=0.5), bulge=0.24, px=150)
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#d9a596"), rgb("#b5584a"), pupil=0.55, skin=red * 0.75, glow=rgb("#f1d3a6"), bar=rgb("#4a1214"), rim=rgb("#dba08c"), notch=0.05), bulge=0.26, px=170)
     f.save()
 
 
 def grouper():
     """Galápagos sailfin grouper, the "bacalao" (Mycteroperca olfax), ~85 cm: grey-brown, mazed all
     over with darker spots, a big jaw and a sail of long spines at the front of its fin."""
+    eye = (0.138, 0.052, 0.0190)
     f = Fish("grouper", 0.70,
              top=[[0, 0.002], [0.010, 0.016], [0.035, 0.034], [0.080, 0.058], [0.14, 0.086], [0.22, 0.117], [0.32, 0.141], [0.43, 0.148], [0.56, 0.138],
                   [0.69, 0.115], [0.81, 0.086], [0.91, 0.070], [1.0, 0.069]],
@@ -1175,14 +1314,11 @@ def grouper():
         streak = groove(t, [(0.168, 0.046), (0.205, 0.026), (0.245, 0.000)], 0.0060)[0]
         c = mix(c, dark, 0.45 * streak)
         c = shaded(t, c, 0.76, 1.04, 0.12)
-        lips = groove(t, [(-0.01, -0.006), (0.020, -0.016), (0.070, -0.036), (0.112, -0.052)], 0.0110, 0.02)[0]
-        c = mix(c, brown * 0.9, 0.35 * lips)
-        c, height = face(t, L, c, mouth=[(-0.01, -0.010), (0.020, -0.018), (0.070, -0.040), (0.118, -0.058)],
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, -0.010), (0.020, -0.018), (0.070, -0.040), (0.116, -0.058)], lips=brown * 1.02, lip=0.0082, gape=0.0015,
+                         jaw=[(0.030, -0.010), (0.080, -0.028), (0.134, -0.054)], jaw_w=(0.0060, 0.0125),
                          lid=[(0.238, 0.086), (0.290, 0.040), (0.302, -0.004), (0.272, -0.060), (0.205, -0.104)],
-                         pre=[(0.205, 0.040), (0.222, -0.010), (0.196, -0.066), (0.150, -0.084)], nostril=[(0.082, 0.046), (0.096, 0.052)], gape=0.0018)
-        # the long bone over the corner of the mouth
-        jaw = groove(t, [(0.030, -0.014), (0.080, -0.026), (0.128, -0.044)], 0.0090, 0.1)[0]
-        height = height + shingle(edge, along, across, r1, r2, L * 0.0075, 0.4) * smooth(0.10, 0.2, s) + L * 0.0030 * jaw
+                         pre=[(0.205, 0.040), (0.222, -0.010), (0.196, -0.066), (0.150, -0.084)], nostril=[(0.088, 0.047), (0.101, 0.053)], cheek=0.0080, creases=(1.8, 2.5))
+        height = height + shingle(edge, along, across, r1, r2, L * 0.0075, 0.4) * smooth(0.10, 0.2, s)
         return Skin(c, height, rough=0.52)
 
     f.body(skin)
@@ -1216,7 +1352,7 @@ def grouper():
 
     f.paired_fin("pectoral", 0.312, -0.045, (0.014, -0.052), [[0, 0.130, 0.55], [0.3, 0.152, 0.25], [0.65, 0.140, -0.10], [1, 0.080, -0.55]], paired, (300, 290), open_=0.55, tilt=0.12)
     f.paired_fin("pelvic", 0.330, -0.126, (0.032, -0.004), [[0, 0.120, -0.34], [0.4, 0.112, -0.26], [1, 0.050, -0.12]], paired, (190, 210), open_=0.20, tilt=0.1, flutter=0.35)
-    f.eye(0.138, 0.052, 0.0165, lambda t: eye_skin(t, rgb("#4e3a1e"), rgb("#7d6a42"), pupil=0.56, skin=brown * 0.8, glow=rgb("#a88a4c")), px=128)
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#8a6c3a"), rgb("#54442a"), pupil=0.54, skin=brown * 0.8, glow=rgb("#d2b26c"), rim=rgb("#8f7a50"), dark_top=0.5), px=170)
     f.save()
 
 
