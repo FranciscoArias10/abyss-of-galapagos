@@ -4,6 +4,7 @@
 // for lobsters and crabs, whose feet stand where they are set down, octopus.gdshader (#define
 // ARMS), all of it soft and of a colour that changes, manta.gdshader (#define JAW, LOBES), whose
 // "horns" unroll when it feeds, penguin.gdshader (#define JAW, BIRD), that stands up on land,
+// porcupine.gdshader (#define QUILLS), whose spines stand up as it fills itself with water,
 // wraith.gdshader (#define JAW, WRAITH) for the Vent Wraith, with a jaw and lights of its own.
 // Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
 // (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
@@ -19,7 +20,8 @@
 //   5..6  leg (part - 5) * 16 of a lobster or a crab, UV2.x 1 beyond the knee; 6 a claw, 7 an
 //         antenna (UV2.x -1 its stem, 0..1 along its whip), 8 the tail of a lobster (0..1)
 //   9..10 a lobe at the mouth of the manta: across it from its upper edge, UV2.x along it
-//   (of a penguin, 8 is its tail, UV2.x: how much it bends)
+//   (of a penguin, 8 is its tail, UV2.x: how much it bends; of a porcupinefish, 3 is a spine,
+//   UV2.x: metres from its root, NORMAL that of the skin it stands on)
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -442,6 +444,14 @@ void vertex() {
 		}
 	} else
 #endif
+#ifdef QUILLS
+	// what follows moves the root of a spine with the skin; the rest of it is laid on again after
+	float quill = part > 2.5 ? UV2.x : 0.0;
+	if (part > 2.5) {
+		VERTEX -= normalize(vec3(0.0, 0.0, 1.0) - NORMAL * (NORMAL.z - 0.12)) * quill;
+		t = clamp((VERTEX.z - z_head) / L, 0.0, 1.0);
+	} else
+#endif
 	if (part > 0.999) {
 		// a limb: it turns about its root, the tip a little behind the rest
 		bool fore = part < 1.5;
@@ -487,16 +497,22 @@ void vertex() {
 		}
 	}
 	if (puffed > 0.001) {
-		// flanks and belly go out until it is a ball, and take the fins with them
-		float s = (t - 0.37) / 0.34;
+		// flanks and belly go out until it is a ball; the fins go with the skin they stand on, as
+		// they are
+		bool limb = part > 0.999 && part < 1.5;
+		vec3 foot = limb ? limb_fore * vec3(VERTEX.x < 0.0 ? -1.0 : 1.0, 1.0, 1.0) : VERTEX;
+		float s = ((foot.z - z_head) / L - 0.37) / 0.34;
 		float full = max(1.0 - s * s, 0.0);
-		vec2 off = VERTEX.xy - vec2(0.0, 0.03 * L);
+		vec2 off = foot.xy - vec2(0.0, 0.03 * L);
 		float r = max(length(off), 0.0001);
 		vec2 u = off / r;
 		float grow = puffed * L * (0.165 * u.x * u.x + (u.y < 0.0 ? 0.205 : 0.065) * u.y * u.y) * min(r / (0.14 * L), 1.0);
 		VERTEX.xy += u * grow * full * full * (3.0 - 2.0 * full);
-		NORMAL = normalize(vec3(NORMAL.xy, NORMAL.z + dot(NORMAL.xy, u) * grow * 6.0 * full * (1.0 - full) * 2.0 * s / (0.34 * L)));
+		NORMAL = limb ? NORMAL : normalize(vec3(NORMAL.xy, NORMAL.z + dot(NORMAL.xy, u) * grow * 6.0 * full * (1.0 - full) * 2.0 * s / (0.34 * L)));
 	}
+#ifdef QUILLS
+	VERTEX += normalize(mix(vec3(0.0, 0.0, 1.0) - NORMAL * (NORMAL.z - 0.12), NORMAL, smoothstep(0.0, 0.6, puffed))) * quill;
+#endif
 	if (flap > 0.0) {
 		// ray: wings beat with a wave running from the root to the tip. They bend, and do not get
 		// any longer: each point lies at the end of a line that turns up more and more

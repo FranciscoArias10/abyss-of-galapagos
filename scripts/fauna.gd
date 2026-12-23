@@ -28,6 +28,14 @@ const SWIM := {
 	"puffer_golden": {"wave_len": 0.55, "amp": 0.016, "flutter": 0.020, "flutter_speed": 9.0, "limb_fore": Vector3(0.0449, -0.0034, -0.0410), "beat_fore": Vector4(0.42, 0.55, 0.45, 22.0)},
 	"trumpetfish": {"wave_len": 1.1, "amp": 0.010, "flutter": 0.006, "flutter_speed": 15.0},
 	"trumpetfish_yellow": {"wave_len": 1.1, "amp": 0.010, "flutter": 0.006, "flutter_speed": 15.0},
+	# the fish of fauna_reef2.py: barberfish and rainbow wrasses in schools, the others each on its own
+	"barberfish": {"wave_len": 0.40, "amp": 0.014, "time_freq": 6.5, "flutter": 0.005, "limb_fore": Vector3(0.0103, -0.0062, -0.0237), "beat_fore": Vector4(0.80, 0.40, 0.35, 18.0)},
+	"rainbow_wrasse": {"brightness": 0.85, "wave_len": 0.30, "amp": 0.010, "time_freq": 9.0, "flutter": 0.004, "limb_fore": Vector3(0.0053, -0.0028, -0.0262), "beat_fore": Vector4(1.05, 0.35, 0.40, 26.0)},
+	"rainbow_wrasse_male": {"brightness": 0.85, "wave_len": 0.36, "amp": 0.013, "time_freq": 8.0, "flutter": 0.005, "limb_fore": Vector3(0.0072, -0.0021, -0.0285), "beat_fore": Vector4(1.05, 0.35, 0.40, 22.0)},
+	"hawkfish": {"brightness": 0.85, "wave_len": 0.22, "amp": 0.012, "flutter": 0.003, "flutter_speed": 5.0, "limb_fore": Vector3(0.0050, -0.0051, -0.0177), "beat_fore": Vector4(0.55, 0.30, 0.30, 24.0)},
+	"boxfish": {"wave_len": 0.60, "amp": 0.004, "still": 0.02, "flutter": 0.012, "flutter_speed": 15.0, "limb_fore": Vector3(0.0226, -0.0166, -0.0262), "beat_fore": Vector4(0.45, 0.55, 0.45, 26.0)},
+	"boxfish_male": {"wave_len": 0.60, "amp": 0.004, "still": 0.02, "flutter": 0.012, "flutter_speed": 15.0, "limb_fore": Vector3(0.0226, -0.0166, -0.0262), "beat_fore": Vector4(0.45, 0.55, 0.45, 26.0)},
+	"porcupinefish": {"brightness": 0.78, "wave_len": 0.80, "amp": 0.022, "flutter": 0.022, "flutter_speed": 8.0, "limb_fore": Vector3(0.0563, 0.0054, -0.0600), "beat_fore": Vector4(0.42, 0.55, 0.45, 16.0)},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
 	"galapagos_shark": {"brightness": 0.62, "wave_len": 2.2, "amp": 0.13, "still": 0.08, "flutter": 0.0, "neck": Vector2(-0.42, 0.50),
@@ -78,6 +86,8 @@ static func shader_of(id: String) -> String:
 		return "eel"
 	if id.begins_with("spiny") or id == "zayapa":
 		return "shell"
+	if id == "porcupinefish":
+		return "porcupine"
 	return id if id in ["wraith", "octopus", "manta", "penguin"] else "fauna"
 
 
