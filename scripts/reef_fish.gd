@@ -52,7 +52,7 @@ const SITS := {
 	"hawkfish": [0.017, 0.22, 0.0, Vector2(4.0, 16.0), 2.2, 1.1, 1.5, 0.22, 0.22],
 	"blenny": [0.018, 0.10, 0.0, Vector2(2.0, 7.0), 0.9, 0.9, 1.8, 0.45, 0.40],
 	"scorpionfish": [0.042, 0.02, 0.0, Vector2(60.0, 180.0), 2.4, 0.7, 1.4, 0.16, 1.20],
-	"lizardfish": [0.0205, 0.13, 0.26, Vector2(9.0, 35.0), 2.5, 1.0, 2.3, 0.14, 0.90],
+	"lizardfish": [0.0190, 0.15, 0.16, Vector2(9.0, 35.0), 2.5, 1.0, 2.3, 0.14, 0.90],
 }
 const IN_SAND := Vector2(0.0415, 0.34)         # how deep a lizardfish sinks into it (m), and how it holds its head there (radians): out, up to its eyes
 const TOUCH := 0.46          # so near to his middle line the diver touches a scorpionfish (m)
@@ -67,7 +67,7 @@ const STIFF := ["puffer", "boxfish", "boxfish_male", "porcupinefish"]       # th
 enum {ROAM, STAY, FEED, CHASE, VISIT, HANG, SHADOW, PUFF, FLEE, SLEEP, SIT, HOP, COURT}
 const MOODS := ["roam", "stay", "feed", "chase", "visit", "hang", "shadow", "puff", "flee", "sleep", "sit", "hop", "court"]
 
-static var _dark: GradientTexture2D
+static var _darks := {}      # model -> the dark under it (_dark_under)
 static var driving: Array[ReefFish] = []     # whom the schools make way for just now: damselfish that clear their lawns, lizardfish
 
 var kind := "damselfish"
@@ -127,6 +127,7 @@ var _dig := false            # a lizardfish: whether it is in the sand, and how 
 var _sunk := 0.0
 var _raiding := false        # it is one of `driving` until it sits again
 var _shade: Decal            # the dark under the belly of one that sits
+var _dark_size := Vector2.ZERO                # and how wide and long it is (m)
 var _from := Vector3.ZERO    # a hop: where it began, over what, and how long it takes (s)
 var _via := Vector3.ZERO
 var _span := 1.0
@@ -163,28 +164,23 @@ func setup(species: String, model: String, at: Vector3, reach: float, seed_v: in
 	var tint := Vector3.ONE * _rng.randf_range(0.90, 1.08)
 	set_instance_shader_parameter("dye", tint * STONES[_rng.randi() % STONES.size()] if kind == "scorpionfish" else tint)
 	if not _sit.is_empty():
-		_lay_shade(box)
+		_lay_shade(model)
 
 
 ## So small a fish casts next to no shadow, and would seem to hang over what it sits on: the dark
 ## between the two of them, that goes as it rises.
-func _lay_shade(box: AABB) -> void:
+func _lay_shade(model: String) -> void:
 	layers = 4                       # (not on itself; layer 2 is the diver's body)
-	if not _dark:
-		var g := Gradient.new()
-		g.offsets = PackedFloat32Array([0.0, 0.35, 0.70, 1.0])
-		g.colors = PackedColorArray([Color(0, 0, 0, 1), Color(0, 0, 0, 0.80), Color(0, 0, 0, 0.22), Color(0, 0, 0, 0)])
-		_dark = GradientTexture2D.new()
-		_dark.gradient = g
-		_dark.fill = GradientTexture2D.FILL_RADIAL
-		_dark.fill_from = Vector2(0.5, 0.5)
-		_dark.fill_to = Vector2(1.0, 0.5)
+	var box := mesh.get_aabb()
+	_dark_size = Vector2(box.size.x * 1.35 + 0.02, box.size.z * 1.14)
+	if not _darks.has(model):
+		_darks[model] = _dark_under(mesh, _sit, _dark_size)
 	_shade = Decal.new()
-	_shade.texture_albedo = _dark
+	_shade.texture_albedo = _darks[model]
 	_shade.cull_mask = 1
-	_shade.size = Vector3(maxf(float(_cfg[5]) * 4.6, 0.05), 0.10, box.size.z * 1.02)
+	_shade.size = Vector3(_dark_size.x, 0.10, _dark_size.y)
 	_shade.position = Vector3(0.0, -float(_sit[0]), box.get_center().z)
-	_shade.modulate = Color(1, 1, 1, 0.80)
+	_shade.modulate = Color(1, 1, 1, 0.92)
 	_shade.upper_fade = 0.6
 	_shade.lower_fade = 0.9
 	_shade.normal_fade = 0.2
@@ -192,6 +188,38 @@ func _lay_shade(box: AABB) -> void:
 	_shade.distance_fade_begin = 9.0
 	_shade.distance_fade_length = 3.0
 	add_child(_shade)
+
+
+## Its own shape seen from above as it sits: black where it touches the ground, the paler the
+## higher it is over it, and soft round about.
+static func _dark_under(m: Mesh, sit: Array, over: Vector2) -> Texture2D:
+	const W := 19
+	const H := 32
+	var box := m.get_aabb()
+	var bow := maxf(float(sit[2]), 0.001) / box.size.z
+	var mid := box.get_center().z
+	var dark := PackedFloat32Array()
+	dark.resize(W * H)
+	for p: Vector3 in m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		var y := p.y + (1.0 / bow - p.y) * (1.0 - cos((p.z - mid) * bow))          # (its back bent up, its head raised)
+		var deep := exp(-maxf(y + float(sit[0]) - p.z * float(sit[1]), 0.0) / 0.016)
+		var i := clampi(int(((p.z - mid) / over.y + 0.5) * H - 0.5), 0, H - 2) * W + clampi(int((p.x / over.x + 0.5) * W), 0, W - 1)
+		dark[i] = maxf(dark[i], deep)
+		dark[i + W] = maxf(dark[i + W], deep)          # (its rings of points are wider apart than the rows)
+	var soft := PackedByteArray()
+	soft.resize(W * H * 2)                             # grey, alpha
+	for i in W * H:
+		var x := i % W
+		var sum := 0.0
+		for u in range(maxi(-2, -x), mini(2, W - 1 - x) + 1):
+			for j: int in [i + u - W, i + u, i + u + W]:
+				if j >= 0 and j < W * H:
+					sum += dark[j] * (3.0 - absi(u)) / 27.0
+		soft[i * 2 + 1] = int(255.0 * lerpf(sum, dark[i], 0.45))
+	var img := Image.create_from_data(W, H, false, Image.FORMAT_LA8, soft)
+	img.resize(W * 4, H * 4, Image.INTERPOLATE_CUBIC)
+	img.convert(Image.FORMAT_RGBA8)
+	return ImageTexture.create_from_image(img)
 
 
 func _ready() -> void:
@@ -1437,8 +1465,8 @@ func _animate(delta: float) -> void:
 		set_instance_shader_parameter("fold", _show * _show * (3.0 - 2.0 * _show))
 	elif kind == "lizardfish":
 		# in the sand there is only its head to throw it
-		_shade.size.z = lerpf(0.20, 0.075, _sunk)
-		_shade.position = Vector3(0.0, -float(_sit[0]) + 0.012 * _sunk, lerpf(0.004, -0.070, _sunk))
+		_shade.size = Vector3(lerpf(_dark_size.x, 0.040, _sunk), 0.10, lerpf(_dark_size.y, 0.066, _sunk))
+		_shade.position = Vector3(0.0, -float(_sit[0]) + 0.012 * _sunk, lerpf(0.004, -0.069, _sunk))
 	if kind == "puffer" or kind == "porcupinefish":
 		var p := _puffed
 		set_instance_shader_parameter("puffed", p * p * (3.0 - 2.0 * p))

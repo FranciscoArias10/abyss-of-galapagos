@@ -212,8 +212,9 @@ nada.
       tiene al buzo encima (`_lurk`, `_show`; `TOUCH` y `STING`: pincha), y el pez lagarto
       se posa en la arena o se entierra hasta los ojos y sale disparado (`_lie`, `_dig`,
       `IN_SAND`). Un pez tan pequeño apenas da sombra y parecería flotar: `_lay_shade` le
-      pone debajo un `Decal` oscuro. Sargentos, doncellas, barberos, pargos amarillos y
-      roncadores son cardúmenes (`fish_school.gd`).
+      pone debajo un `Decal` con su propia silueta, negra donde toca el suelo
+      (`_dark_under`). Sargentos, doncellas, barberos, pargos amarillos y roncadores son
+      cardúmenes (`fish_school.gd`).
     - `dweller.gd`: quien tiene un hueco (`Seabed.DENS`) o no se aleja de su sitio.
       `moray.gd` (el cuerpo sigue la línea por la que ha ido la cabeza; si el buzo, otro
       animal o el camino que ya ha elegido otra morena se cruzan en el suyo, busca otro, y
