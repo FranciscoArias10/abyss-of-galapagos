@@ -198,6 +198,7 @@ func _process(delta: float) -> void:
 		_hold = minf(0.6 + 0.01 * (d - 120.0), 1.5)
 		_lead(minf(_dt, 0.6), null)
 		_dt = 0.0
+		FarOff.sleep(self, _hold)
 		return
 	visible = true
 	_frame += 1
@@ -230,6 +231,11 @@ func _process(delta: float) -> void:
 			if not h.is_empty():
 				_at[i] = _center.lerp(h["position"], 0.8)
 	_swim(dt, pl, space)
+
+
+## Back from FarOff after so many seconds.
+func slept(seconds: float) -> void:
+	_dt += seconds
 
 
 ## The middle of the school goes from place to place about its anchor, over water deep enough,

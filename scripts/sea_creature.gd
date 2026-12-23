@@ -285,6 +285,8 @@ func _process(delta: float) -> void:
 	var away := pl.global_position.distance_to(global_position) if pl else 0.0
 	var far := away > 160.0
 	_hold = _pace(away)
+	if far:
+		FarOff.sleep(self, _hold)
 	visible = not far and (_mood != ASHORE or bed.origin != Vector3.ZERO)
 	wake(_flesh, visible and away < 16.0)
 	_clock += delta
@@ -322,6 +324,11 @@ func _process(delta: float) -> void:
 ## Seconds from one look at it to the next, that far from the diver.
 func _pace(away: float) -> float:
 	return 0.9 + 0.2 * _own if away > 160.0 else (0.0 if away < 26.0 else (0.03 if away < 50.0 else (0.055 if away < 85.0 else 0.12)))
+
+
+## Back from FarOff after so many seconds.
+func slept(seconds: float) -> void:
+	_idle_t += seconds
 
 
 ## What it does next: how it wants to swim, m/s.

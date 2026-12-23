@@ -90,7 +90,7 @@ func _init() -> void:
 func _ready() -> void:
 	instance = self
 	# back from the main menu: what the game before this one left in the classes
-	for c: Script in [Caves, Formations, WorldDecor, SeaFood, ReefLife]:
+	for c: Script in [Caves, Formations, WorldDecor, SeaFood, ReefLife, FarOff]:
 		c.call("forget")
 	rng.seed = 20261213
 	_parse_args()
@@ -509,6 +509,7 @@ func _spawn_wraiths() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	FarOff.tick(delta)
 	_max_dt = maxf(_max_dt, delta)
 	if floori(SeaFood.clock) != floori(SeaFood.clock + delta) and player:
 		SeaFood.tend(get_tree(), player.global_position)

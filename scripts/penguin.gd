@@ -160,6 +160,7 @@ func _process(delta: float) -> void:
 	_clock += delta
 	_mood_t -= delta
 	if away > 160.0:
+		FarOff.sleep(self, _hold)
 		visible = false
 		if _mood != ASHORE or _abroad():
 			_catch_up()
