@@ -2,8 +2,9 @@
 // fauna.gdshader for most of the real ones, eel.gdshader (#define JAW, SPINE) for the morays,
 // which have a jaw to open and a body that lies along a line, shell.gdshader (#define LEGS)
 // for lobsters and crabs, whose feet stand where they are set down, octopus.gdshader (#define
-// ARMS), all of it soft and of a colour that changes, wraith.gdshader (#define JAW, WRAITH) for
-// the Vent Wraith, with a jaw and lights of its own.
+// ARMS), all of it soft and of a colour that changes, manta.gdshader (#define JAW, LOBES), whose
+// "horns" unroll when it feeds, wraith.gdshader (#define JAW, WRAITH) for the Vent Wraith, with a
+// jaw and lights of its own.
 // Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
 // (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
 // The head points down -Z (z_head) and the body bends in a wave that grows toward the tail;
@@ -17,6 +18,7 @@
 //         lower jaw, below 0 the skull, thrown back); 4 the stalk of the Wraith's lure
 //   5..6  leg (part - 5) * 16 of a lobster or a crab, UV2.x 1 beyond the knee; 6 a claw, 7 an
 //         antenna (UV2.x -1 its stem, 0..1 along its whip), 8 the tail of a lobster (0..1)
+//   9..10 a lobe at the mouth of the manta: across it from its upper edge, UV2.x along it
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -38,6 +40,7 @@ uniform float roam = 0.0;              // 1: a resident fish (WorldDecor), see v
 uniform float nocturnal = 0.0;         // 1: it is out at night and rests by day, not the other way round
 uniform float flap = 0.0;              // >0: ray wing beat amplitude (m at the tip)
 uniform float wing_span = 1.0;
+uniform float wing_lift = 0.0;          // how much higher than low its wings beat, next to the stroke
 uniform float flutter = 0.006;         // how far the edges of the fins ripple (m)
 uniform float flutter_speed = 7.0;
 uniform vec3 limb_fore = vec3(0.0);    // the right shoulder and hip; the left ones mirror them
@@ -75,6 +78,11 @@ uniform vec3 jaw_hinge = vec3(0.0, -0.34, -0.60);
 uniform float jaw_max = 0.62;          // radians
 uniform float skull = -0.30;           // the share of the skull in the turn
 instance uniform float jaw_open = 0.0;
+#endif
+#ifdef LOBES
+uniform vec3 lobe_root = vec3(0.4, 0.02, -0.78);       // the upper edge of the right one, where it begins
+uniform float lobe_long = 0.585;
+instance uniform float unroll = 0.0;   // 0: rolled up, to swim; 1: let down, to feed
 #endif
 #ifdef SPINE
 // The body lies along a line of points at even distances from the snout to the tip of the tail,
@@ -261,6 +269,48 @@ void vertex() {
 	float effort = swim_amount * (1.0 - 0.8 * asleep);
 	vec3 T = TANGENT;
 	float part = 1.0 - UV2.y;
+#ifdef LOBES
+	if (part > 8.5) {
+		// modelled flat, hanging from its upper edge: here it goes on along its own middle, more and
+		// more down and inwards when it is let down, and across it is an arc, or rolls up like a scroll
+		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
+		float q = (part - 9.0) / 0.96;
+		float along = UV2.x * (1.0 - 0.42 * q * (1.0 - unroll));         // rolled up, the inner turns end first: a horn
+		float down = lobe_root.y - VERTEX.y;
+		float proud = VERTEX.x * side - lobe_root.x;
+		float idle = 0.05 * sin(TIME * 0.7 + own + side) * (1.0 - unroll);
+		vec3 at = lobe_root;
+		vec3 on = vec3(0.0, 0.0, -1.0);
+		vec3 low = vec3(0.0, -1.0, 0.0);
+		vec3 out_ = vec3(1.0, 0.0, 0.0);
+		for (int i = 0; i <= 6; i++) {
+			float a = i < 6 ? (float(i) + 0.5) / 6.0 * along : along;
+			float pitch = mix(0.20 + 0.10 * a, 0.30 + 1.05 * a, unroll) + idle;
+			float yaw = mix(-0.22 + 0.85 * a, 0.05 + 0.55 * a, unroll) + idle;
+			on = vec3(-sin(yaw) * cos(pitch), -sin(pitch), -cos(yaw) * cos(pitch));
+			low = vec3(sin(yaw) * sin(pitch), -cos(pitch), cos(yaw) * sin(pitch));
+			out_ = -cross(on, low);
+			if (i < 6) {
+				at += on * lobe_long * mix(0.80, 1.0, unroll) * along / 6.0;
+			}
+		}
+		float turns = mix(6.6, -0.75, smoothstep(0.0, 1.0, unroll));
+		float w = 0.0;
+		for (int i = 0; i < 8; i++) {
+			w = (float(i) + 0.5) / 8.0 * q;
+			w = turns * (w + 0.22 * w * w);
+			at += (low * cos(w) + out_ * sin(w)) * down / 8.0;
+		}
+		w = turns * (q + 0.22 * q * q);
+		vec3 over = low * cos(w) + out_ * sin(w);
+		vec3 face = out_ * cos(w) - low * sin(w);
+		// let down, the lower corner of its root stays with the jaw, behind and higher
+		at += vec3(0.0, 0.10, 0.36) * lobe_long * q * (1.0 - along) * (1.0 - along) * unroll;
+		VERTEX = (at + face * proud) * vec3(side, 1.0, 1.0);
+		NORMAL = normalize(face * NORMAL.x * side) * vec3(side, 1.0, 1.0);
+		T = (on * -T.z + over * -T.y) * vec3(side, 1.0, 1.0);
+	} else
+#endif
 #ifdef JAW
 	if (part > 2.5) {
 		bool stalk = part > 3.5;
@@ -380,13 +430,30 @@ void vertex() {
 		NORMAL = normalize(vec3(NORMAL.xy, NORMAL.z + dot(NORMAL.xy, u) * grow * 6.0 * full * (1.0 - full) * 2.0 * s / (0.34 * L)));
 	}
 	if (flap > 0.0) {
-		// ray: wings beat with a wave running from the root to the tip
-		float u = clamp(abs(VERTEX.x) / wing_span, 0.0, 1.0);
-		float ph = phase - u * 1.6 - VERTEX.z * 0.8;
-		VERTEX.y += sin(ph) * flap * swim_amount * u * u;
-		float dw = sin(ph) * flap * swim_amount * 2.0 * u / wing_span;
-		NORMAL = normalize(NORMAL - vec3(sign(VERTEX.x) * dw * NORMAL.y, 0.0, 0.0));
-		VERTEX.x += sin(phase * 0.5 - VERTEX.z * 2.0) * 0.04 * t * t * L * step(u, 0.12);
+		// ray: wings beat with a wave running from the root to the tip. They bend, and do not get
+		// any longer: each point lies at the end of a line that turns up more and more
+		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
+		float far = abs(VERTEX.x);
+		float ph = phase - VERTEX.z * 0.8 / wing_span;
+		float reach = 2.0 * flap / wing_span * swim_amount;
+		float sway = sin(phase * 0.5 - VERTEX.z * 2.0) * 0.04 * t * t * L * step(far, 0.12 * wing_span);
+		vec2 at = vec2(0.0);
+		float a = 0.0;
+		for (int i = 0; i <= 6; i++) {
+			float u = (i < 6 ? (float(i) + 0.5) / 6.0 : 1.0) * far / wing_span;
+			a = reach * u * (sin(ph - u * 1.6) + wing_lift);
+			if (i < 6) {
+				at += vec2(cos(a), sin(a)) * far / 6.0;
+			}
+		}
+		mat2 bent = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a)));
+		vec2 mirror = vec2(side, 1.0);
+		VERTEX.xy = (at + bent[1] * VERTEX.y) * mirror;
+		NORMAL.xy = bent * (NORMAL.xy * mirror) * mirror;
+		T.xy = bent * (T.xy * mirror) * mirror;
+		// the body gives way to them, up and down
+		VERTEX.y -= 0.10 * flap * swim_amount * sin(phase - 0.8);
+		VERTEX.x += sway;
 	} else {
 		float k = 6.2831853 / wave_len;
 		float a = amp * effort;

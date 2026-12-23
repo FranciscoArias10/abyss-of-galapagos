@@ -24,6 +24,8 @@ const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 s
 	"octside": [90.0, 14.0, 0.44, Vector3(0, 0.03, 0.0), false], "octfront": [35.0, 28.0, 0.50, Vector3(0, 0.02, 0.0), false], "octtop": [90.0, 82.0, 0.60, Vector3(0, 0.02, 0.0), false],
 	"octhead": [74.0, 12.0, 0.17, Vector3(0, 0.045, 0.02), false], "octeye": [80.0, 6.0, 0.060, Vector3(0.015, 0.046, -0.012), false], "octback": [150.0, 30.0, 0.30, Vector3(0, 0.04, 0.05), false],
 	"octarm": [40.0, 24.0, 0.18, Vector3(0.10, 0.01, -0.10), false], "octsea": [48.0, 16.0, 0.52, Vector3(0, 0.03, 0.0), true],
+	"mantatop": [90.0, 88.0, 4.6, Vector3(0, 0, 0.1), false], "mantaunder": [90.0, -86.0, 4.6, Vector3(0, 0, 0.1), false], "mantahead": [40.0, 12.0, 1.9, Vector3(0, 0, -0.7), false], "mantaside": [90.0, 2.0, 3.2, Vector3(0, 0, 0.3), false],
+	"mantafeed": [24.0, 4.0, 1.9, Vector3(0, -0.1, -0.8), true], "mantaface": [66.0, 2.0, 1.7, Vector3(0, -0.1, -0.8), false], "mantaup": [30.0, 16.0, 4.9, Vector3(0, 0.1, 0), true], "mantadown": [30.0, -16.0, 4.9, Vector3(0, 0, 0), true], "mantalobe": [58.0, 8.0, 0.8, Vector3(0.40, 0.0, -1.0), false],
 	"face": [66.0, 5.0, 0.17, 0.115, false], "jaw": [58.0, 2.0, 0.30, 0.10, false], "mouth": [14.0, 2.0, 0.24, 0.08, false], "abyss": [38.0, 6.0, 0.62, 0.22, true],
 	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
 
@@ -160,6 +162,13 @@ func _picture(id: String, path: String) -> void:
 			fish.set_instance_shader_parameter("flex", {"lobflip": 2.3, "lobback": 0.5}.get(views[i], 0.0))
 			fish.set_instance_shader_parameter("horns", Vector4(0.25, 0.35, 0.1, -0.1))
 			fish.set_instance_shader_parameter("claws", Vector4(0.45, 0.0, -0.2, 0.1))
+		if id == "manta":
+			var fed := 1.0 if views[i] in ["mantafeed", "mantaface"] else 0.0
+			fish.set_instance_shader_parameter("jaw_open", fed)
+			fish.set_instance_shader_parameter("unroll", fed)
+			if views[i] in ["mantaup", "mantadown"]:
+				fish.set_instance_shader_parameter("swim_amount", 1.0)
+				fish.set_instance_shader_parameter("swim_phase", 2.2 if views[i] == "mantaup" else 5.2)
 		if id.begins_with("moray"):
 			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i].begins_with("gape") else 0.0)
 		var water := Color(0.06, 0.38, 0.46) if views[i] != "abyss" else Color(0.004, 0.02, 0.035)

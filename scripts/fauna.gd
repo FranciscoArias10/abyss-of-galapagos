@@ -30,7 +30,11 @@ const SWIM := {
 	"trumpetfish_yellow": {"wave_len": 1.1, "amp": 0.010, "flutter": 0.006, "flutter_speed": 15.0},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
+	"galapagos_shark": {"brightness": 0.62, "wave_len": 2.2, "amp": 0.13, "still": 0.08, "flutter": 0.0, "neck": Vector2(-0.42, 0.50),
+			"limb_fore": Vector3(0.1342, -0.0826, -0.3936), "tuck_fore_a": Vector3(0.0, 0.0, -0.75)},
 	"eagle_ray": {"flap": 0.42, "wing_span": 1.0, "amp": 0.0, "flutter": 0.0},
+	"manta": {"brightness": 0.62, "flap": 0.92, "wing_span": 2.184, "wing_lift": 0.30, "amp": 0.0, "flutter": 0.0, "wet": 0.45, "jaw_hinge": Vector3(0.0, -0.0585, -0.2925), "jaw_max": 0.52, "skull": 0.0,
+			"lobe_root": Vector3(0.3822, 0.0429, -0.7312), "lobe_long": 0.6142},
 	"turtle": {"amp": 0.0, "flutter": 0.0, "neck": Vector2(-0.36, 0.11), "limb_fore": Vector3(0.19, 0.0, -0.25), "beat_fore": Vector4(0.62, 0.30, 0.45, 1.3),
 			"limb_hind": Vector3(0.08, -0.003, 0.40), "beat_hind": Vector4(0.12, 0.26, 0.10, 1.0)},
 	"sea_lion": {"upright": 1.0, "wave_len": 2.5, "amp": 0.055, "still": 0.12, "flutter": 0.0, "wet": 0.8, "neck": Vector2(-0.30, 0.30), "limb_fore": Vector3(0.145, -0.09, -0.17),
@@ -71,7 +75,7 @@ static func shader_of(id: String) -> String:
 		return "eel"
 	if id.begins_with("spiny") or id == "zayapa":
 		return "shell"
-	return id if id in ["wraith", "octopus"] else "fauna"
+	return id if id in ["wraith", "octopus", "manta"] else "fauna"
 
 
 static func has(id: String) -> bool:

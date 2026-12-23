@@ -1943,6 +1943,30 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 			var c := Vector2(spots[si][0], spots[si][1])
 			if c.length() > 220.0:
 				_school(root, rng, "sergeant", reef_point(rng, c, 24.0, SCHOOLS["sergeant"][4]))
+	# Galápagos sharks along the slopes, a few to a place, and mantas over the deep water beside them
+	rng = RandomNumberGenerator.new()
+	rng.seed = 1905
+	for n: int in [3, 2]:
+		_scattered(root, rng, "galapagos_shark", sea_point(rng, Vector2.ZERO, 150.0, 15.0), n, 55.0)
+	for i in 2:
+		_creature(root, rng, "manta", sea_point(rng, Vector2.ZERO, 130.0, 17.0), 60.0)
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() < 220.0:
+				continue
+			if si % 3 == 1:
+				_scattered(root, rng, "galapagos_shark", sea_point(rng, c, 35.0, 14.0), rng.randi_range(2, 4), 50.0)
+			elif si % 6 == 2 and isl.get("kind", "") == "island":
+				_creature(root, rng, "manta", sea_point(rng, c, 45.0, 17.0), 60.0)
+
+
+## n of a kind that share a place, each on its own way.
+static func _scattered(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, n: int, area: float) -> void:
+	for i in n:
+		var c := _creature(root, rng, kind, sea_point(rng, p, 14.0), area)
+		c.home = Vector3(p.x, c.home.y, p.y)
 
 
 ## A school of one of the SCHOOLS at p; n: how many fish, roam: how far it goes, if not as usual.
@@ -1954,8 +1978,8 @@ static func _school(root: Node3D, rng: RandomNumberGenerator, kind: String, p: V
 
 
 static func _creature(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, area: float) -> SeaCreature:
-	var s := SeaCreature.new()
-	s.setup(kind, Vector3(p.x, minf(Terrain.height_at(p.x, p.y) + 3.0, -3.0), p.y), rng.randi(), area)
+	var s: SeaCreature = GalapagosShark.new() if kind == "galapagos_shark" else (Manta.new() if kind == "manta" else SeaCreature.new())
+	s.setup(kind, Vector3(p.x, minf(Terrain.height_at(p.x, p.y) + (3.0 if kind != "manta" else 7.0), -3.0), p.y), rng.randi(), area)
 	root.add_child(s)
 	return s
 

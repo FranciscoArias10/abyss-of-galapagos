@@ -27,7 +27,7 @@ const HABITS := {
 	"sergeant": [0.3, 8.0, Vector2(20.0, 60.0), Vector2(1.3, 3.0), 1.15, 0.15, SLEEP],
 }
 ## How far they keep from the large animals (m), and from the diver when he keeps still
-const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "turtle": 0.9, "ray": 1.1}
+const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2}
 const FROM_DIVER := 1.15
 const ASLEEP := 1.0e6
 
@@ -39,6 +39,7 @@ var habit: Array
 var _roam := 9.0
 var _spread := Vector3(3, 1.2, 3)
 var _darts := false
+var _cleans := false            # king angelfish rise to clean a manta
 var _rng := RandomNumberGenerator.new()
 var _clock := 0.0
 var _center := Vector3.ZERO
@@ -80,6 +81,7 @@ var _big_t := 0.0
 func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), roam := -1.0) -> void:
 	habit = HABITS.get(mesh.resource_name, HABITS["snapper"])
 	_darts = mesh.resource_name in ["creolefish", "sergeant"]
+	_cleans = mesh.resource_name == "angelfish"
 	_rng.seed = seed_v
 	_roam = roam if roam >= 0.0 else float(habit[1])
 	_spread = spread
@@ -311,6 +313,7 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 	var a := PackedVector3Array()
 	var b := PackedVector3Array()
 	var r := PackedFloat32Array()
+	var host: Manta = null
 	if space:
 		var reach := _reach * loose + 3.0
 		if pl and pl.global_position.distance_to(_center) < reach + 4.0:
@@ -325,6 +328,9 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 				if c._mood != SeaCreature.ASHORE and c.global_position.distance_to(_center) < reach + 6.0:
 					_big.append(c)
 		for c in _big:
+			if _cleans and c is Manta and c._mood == SeaCreature.CLEAN and c.vel.length() < 0.8 and c.global_position.distance_to(_center) < 8.0:
+				host = c                     # it has come to be cleaned
+				continue
 			var line := c._lines(c.global_position)
 			a.append(line[0])
 			b.append(line[1])
@@ -361,6 +367,15 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 				ahead = true
 			if (_moving if _left[i] < 1000.0 else out < 0.25):
 				_left[i] = 0.0
+		elif host and out < 0.4:
+			# up to it, each to its own place under its belly, to peck at the skin there
+			var up := host.global_transform.basis.y
+			face = (up * 0.8 - host.global_transform.basis.z * 0.6).normalized()
+			var off := host.spot(own, _clock) - up * 0.04 - face * _nose - p
+			want = host.vel + off * 1.5 + (face * 0.14 * sin(_clock * 5.0 + own) if off.length() < 0.3 else Vector3.ZERO)
+			ahead = off.length() > 0.5
+			quick = maxf(ease, 0.6 * hurry)
+			limit = 1.5
 		else:
 			var o := _slot[i]
 			var to := _center - p

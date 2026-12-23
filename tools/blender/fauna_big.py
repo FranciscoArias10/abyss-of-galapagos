@@ -1,4 +1,4 @@
-"""The large animals of make_fauna.py: sharks, the eagle ray, the green turtle and the sea lion.
+"""The large animals of make_fauna.py: sharks, the eagle ray (the manta is in fauna_manta.py), the green turtle and the sea lion.
 
 They use the kit of fauna_fish.py (outlines in lengths of the animal, s from the snout, h up)
 with thick fins and flippers in place of membranes.
@@ -236,6 +236,113 @@ def hammerhead():
     f.foil("pelvic", [[0, 0.022, 0.560, -0.048], [0.5, 0.050, 0.582, -0.060], [1, 0.070, 0.616, -0.068]], [[0, 0.018, 0.640, -0.042], [0.5, 0.046, 0.636, -0.057], [1, 0.071, 0.623, -0.068]],
            [[0, 0.010], [0.6, 0.006], [1, 0.0015]], fin(seed=6), fin(True, 0.4, seed=7), (210, 190), nr=7)
     f.eye(0.046, 0.0008, 0.0084, lambda t: round_eye(t, bronze * 0.5, (0.34, 0.32, 0.25), 0.50), bulge=0.62, px=140, ball=True)
+    f.save()
+
+
+def galapagos_shark():
+    """Galápagos shark (Carcharhinus galapagensis), 2.5 m: a heavy grey-bronze shark with a tall
+    first fin over the end of its pectorals, a low ridge from there to the second one, a pale
+    band that climbs its flank, plain fins with dusky ends and a dark hem to its tail."""
+    rings = np.array([0.0005, 0.003, 0.008, 0.016, 0.027, 0.041, 0.056, 0.072, 0.088, 0.104, 0.121, 0.140, 0.161, 0.184, 0.210, 0.238, 0.268, 0.300, 0.336, 0.376, 0.42, 0.47,
+                      0.52, 0.57, 0.62, 0.67, 0.72, 0.765, 0.81, 0.85, 0.885, 0.915, 0.94, 0.962, 0.982, 1.0])
+    f = Fish("galapagos_shark", 1.92,
+             top=[[0, 0.0], [0.006, 0.0095], [0.02, 0.0165], [0.05, 0.027], [0.10, 0.041], [0.16, 0.054], [0.23, 0.066], [0.31, 0.078], [0.39, 0.087], [0.46, 0.091],
+                  [0.55, 0.086], [0.65, 0.074], [0.75, 0.058], [0.85, 0.041], [0.93, 0.030], [0.965, 0.026], [1.0, 0.029]],
+             bottom=[[0, 0.0], [0.006, -0.0085], [0.02, -0.0145], [0.05, -0.0215], [0.09, -0.031], [0.13, -0.044], [0.18, -0.055], [0.25, -0.065], [0.33, -0.074], [0.42, -0.079],
+                     [0.52, -0.077], [0.62, -0.066], [0.71, -0.050], [0.80, -0.035], [0.88, -0.025], [0.95, -0.020], [1.0, -0.021]],
+             wide=[[0, 0.0], [0.005, 0.019], [0.015, 0.031], [0.035, 0.043], [0.065, 0.054], [0.105, 0.063], [0.15, 0.069], [0.21, 0.075], [0.29, 0.081], [0.38, 0.083],
+                   [0.48, 0.077], [0.58, 0.066], [0.68, 0.051], [0.78, 0.036], [0.87, 0.024], [0.94, 0.0175], [1.0, 0.014]],
+             mid=[[0, 0.0], [0.05, 0.002], [0.12, 0.000], [0.25, 0.002], [0.5, 0.003], [1.0, 0.004]], full=(2.0, 2.2), px=(1990, 860), tex=(2048, 2048), half=19, rings=rings)
+    L = f.L
+    bronze, umber, pale, dark = rgb("#77716a"), rgb("#5d574f"), rgb("#e2dfd6"), rgb("#2b2a29")
+
+    def skin(t):
+        s, h, x = t.s, t.h, np.abs(t.P[..., 0]) / L
+        # the white of the belly begins low on the head, and behind the pectorals a pale band climbs the flank
+        line = curve([[0.0, -0.004], [0.06, -0.010], [0.13, -0.018], [0.22, -0.016], [0.32, -0.024], [0.45, -0.034], [0.62, -0.030], [0.80, -0.016], [1.0, -0.010]], s)
+        c, below = shark_skin(t, mix(bronze, umber, 0.55 * smooth(0.0, 0.085, h)), pale, line, 25, blur=0.017, wander=0.020)
+        band = np.exp(-((h - curve([[0.0, 0.0], [0.36, -0.012], [0.55, 0.000], [0.72, 0.010], [0.90, 0.014], [1.0, 0.014]], s)) / 0.0085) ** 2) * smooth(0.33, 0.50, s) * smooth(0.90, 0.74, s)
+        c = mix(c, pale * 0.80, 0.38 * band)
+        c = c * (1.0 - 0.10 * np.exp(-((h - line - 0.017) / 0.009) ** 2) * smooth(0.36, 0.5, s) * smooth(0.86, 0.7, s))[..., None]
+        cut, slits = gills(t, c, 0.262, 0.0165, 0.026, -0.026, width=0.0016, lean=0.007)
+        c = mix(c, cut, 0.80)
+        # the mouth: a wide arch under the snout whose corners turn down, a lip a shade darker
+        under = smooth(-0.010, -0.016, h)
+        k = x / 0.0475
+        arch = 0.077 + 0.079 * np.abs(np.clip(k, 0.0, 1.2)) ** 2.2
+        ends = smooth(1.03, 0.95, k)
+        thin = 0.0010 + 0.0013 * smooth(1.0, 0.45, k) * (0.75 + 0.5 * noise(x * 160.0, s * 60.0, 0.0, 14))
+        mouth = np.exp(-((s - arch + 0.0012 * (noise(x * 90.0, 0.0, 0.0, 15) - 0.5)) / thin) ** 2) * ends * under
+        inner = np.exp(-(np.maximum(s - arch, 0.0) / 0.0065) ** 2) * (s > arch) * smooth(1.0, 0.8, k) * under
+        c = mix(c, rgb("#b9a79b"), 0.42 * inner)
+        c = mix(c, rgb("#8c8379"), 0.42 * np.exp(-((s - arch + 0.006) / 0.007) ** 2) * ends * under)
+        c = mix(c, rgb("#3a2c28"), 0.84 * mouth)
+        jowl = np.exp(-(np.hypot((s - 0.163) / 0.012, (h + 0.041) / 0.010)) ** 2)                      # the hollow behind them
+        c = c * (1.0 - 0.16 * jowl)[..., None]
+        # the nostrils: a slit with a small flap over it
+        nose = smooth(1.15, 0.70, np.hypot((s - 0.036 - 0.35 * (x - 0.030)) / 0.0045, (x - 0.030) / 0.0085)) * smooth(0.002, -0.006, h)
+        c = mix(c, dark * 0.6, 0.85 * nose)
+        flap = smooth(1.15, 0.70, np.hypot((s - 0.030 - 0.35 * (x - 0.030)) / 0.0045, (x - 0.028) / 0.0060)) * smooth(0.002, -0.006, h)
+        c = mix(c, pale * 0.82, 0.35 * flap)
+        # pores about the snout, the line along its flank, a paler ring round the eye
+        d = cells(t.x / 0.0105, t.g / 0.0105, 12, 0.95)[0]
+        pores = smooth(0.24, 0.12, d) * smooth(0.10, 0.03, s) * (1.0 - mouth)
+        c = c * (1.0 - 0.17 * pores)[..., None]
+        ring = np.hypot(s - 0.1085, (h - 0.0125) * 1.1)
+        c = mix(c, pale * 0.80, 0.16 * smooth(0.0165, 0.0100, ring))
+        c = c * (1.0 - 0.30 * np.exp(-((ring - 0.0086) / 0.0014) ** 2))[..., None]
+        lateral = np.exp(-((h - curve([[0.2, 0.034], [0.45, 0.034], [0.75, 0.022], [1.0, 0.010]], np.clip(s, 0.2, 1.0))) / 0.0013) ** 2) * smooth(0.2, 0.26, s)
+        c = c * (1.0 - 0.09 * lateral)[..., None]
+        # the scars of a life among others: bites of courtship on the flanks, nicks
+        luck = np.random.default_rng(7)
+        scar = np.zeros_like(s)
+        for _ in range(13):
+            o, a, long = np.array([luck.uniform(0.24, 0.90), luck.uniform(-0.02, 0.055)]), luck.uniform(-0.6, 0.6), luck.uniform(0.008, 0.030)
+            way = np.array([math.cos(a), math.sin(a)]) * long
+            e, at, _ = line_distance(s, h, path([o - way, o + 0.12 * np.array([-way[1], way[0]]), o + way], 7), reach=0.01)
+            scar = np.maximum(scar, smooth(0.0013, 0.0004, e) * smooth(0.0, 0.25, at) * smooth(1.0, 0.7, at))
+        c = mix(c, rgb("#a49d92"), 0.40 * scar)
+        c = mix(c, umber, 0.6 * smooth(0.985, 1.02, s))
+        grain, tone = denticles(t, 0.0021)
+        c = c * (1.0 + 0.09 * tone)[..., None]
+        keel = np.exp(-(x / 0.0035) ** 2) * smooth(0.57, 0.62, s) * smooth(0.87, 0.83, s) * (h > 0.0)            # the ridge between its fins
+        return Skin(c, grain + L * slits + L * (0.0022 * keel + 0.0016 * inner - 0.0045 * mouth - 0.0035 * nose + 0.0012 * flap - 0.0016 * jowl - 0.0004 * scar), rough=0.58 - 0.05 * below)
+
+    f.body(skin, edge=(0.96, 0.80, 0.55))
+
+    def fin(under=False, tip=0.45, seed=0, start=0.62):
+        def paint(t):
+            q = t.c if "c" in t else t.q
+            c = np.broadcast_to(pale * 0.96 if under else mix(bronze, umber, 0.45), t.r.shape + (3,))
+            wob = 0.10 * (noise(q * 5.0, t.r * 6.0, 0.0, seed) - 0.5)
+            c = mix(c, dark, tip * smooth(start, 0.99, t.r + wob))
+            c = mix(c, dark, 0.30 * smooth(0.80, 0.98, q + 0.5 * wob) * (0.3 if under else 1.0))                  # its hind edge
+            return fleshy(t, c, seed=121 + seed)
+        return paint
+
+    f.blade("dorsal", [[0, 0.392, 0.082], [0.5, 0.455, 0.083], [1, 0.520, 0.080]],
+            [[0, 0.476, 0.185], [0.07, 0.498, 0.216], [0.14, 0.519, 0.230], [0.22, 0.529, 0.222], [0.40, 0.527, 0.168], [0.62, 0.533, 0.122], [0.85, 0.558, 0.094], [1, 0.574, 0.085]], fin(tip=0.35), (420, 420), 0.024, nr=9, columns=21)
+    f.blade("dorsal2", [[0, 0.843, 0.038], [0.5, 0.872, 0.034], [1, 0.900, 0.030]],
+            [[0, 0.876, 0.062], [0.12, 0.888, 0.070], [0.26, 0.898, 0.067], [0.55, 0.910, 0.050], [0.82, 0.932, 0.038], [1, 0.946, 0.034]], fin(seed=1, tip=0.6), (170, 120), 0.013)
+    f.blade("anal", [[0, 0.836, -0.026], [0.5, 0.866, -0.023], [1, 0.896, -0.020]],
+            [[0, 0.866, -0.056], [0.13, 0.880, -0.066], [0.28, 0.889, -0.060], [0.58, 0.898, -0.040], [0.84, 0.918, -0.029], [1, 0.932, -0.026]], fin(seed=2, tip=0.6), (170, 120), 0.012)
+
+    def tail(t):
+        c = np.broadcast_to(mix(bronze, umber, 0.40), t.r.shape + (3,))
+        c = mix(c, pale * 0.8, 0.25 * smooth(0.010, -0.030, t.h) * smooth(0.6, 0.2, t.r))
+        hem = np.maximum(smooth(0.80, 1.0, t.r + 0.05 * (noise(t.q * 14.0, 0.0, 0.0, 131) - 0.5)) * smooth(0.10, 0.30, t.q), smooth(0.11, 0.17, t.h))
+        return fleshy(t, mix(c, dark, 0.80 * hem), seed=127)
+
+    shark_tail(f, tail, (430, 470), upper=0.292, rise=0.190, lower=0.128, drop=0.098, fork=0.062, hp=0.026, thick=0.024)
+    # the pectorals: long and hooked; it lowers them when it threatens (limb 1 of the shader)
+    f.foil("pectoral", [[0, 0.040, 0.296, -0.042], [0.2, 0.082, 0.318, -0.052], [0.5, 0.144, 0.362, -0.068], [0.78, 0.200, 0.418, -0.084], [0.94, 0.229, 0.460, -0.092], [1, 0.236, 0.482, -0.094]],
+           [[0, 0.040, 0.404, -0.046], [0.14, 0.074, 0.421, -0.052], [0.32, 0.104, 0.424, -0.059], [0.6, 0.156, 0.446, -0.072], [0.86, 0.212, 0.482, -0.087], [1, 0.237, 0.493, -0.094]],
+           [[0, 0.022], [0.4, 0.014], [0.85, 0.006], [1, 0.0015]], fin(seed=4, tip=0.45), fin(True, 0.85, seed=5, start=0.80), (460, 330), sway=[[0, 0.0], [0.10, 0.35], [0.25, 1.0], [1, 1.0]], limb=1.0)
+    f.foil("pelvic", [[0, 0.022, 0.655, -0.046], [0.5, 0.048, 0.676, -0.055], [1, 0.066, 0.708, -0.061]], [[0, 0.018, 0.735, -0.038], [0.5, 0.044, 0.728, -0.052], [1, 0.067, 0.716, -0.061]],
+           [[0, 0.010], [0.6, 0.006], [1, 0.0015]], fin(seed=6), fin(True, 0.5, seed=7), (190, 170), nr=7)
+    P0, _ = f.skin(np.array(0.345), np.array(-0.043))
+    print("  galapagos_shark: limb_fore Vector3(%.4f, %.4f, %.4f)" % (P0[0], P0[2], -P0[1]))
+    f.eye(0.1085, 0.0125, 0.0084, lambda t: slit_eye(t, rgb("#6b6656"), umber * 0.55, tilt=0.10, width=0.42), bulge=0.36, px=150)
     f.save()
 
 
@@ -699,4 +806,4 @@ def dark_eye(t, skin):
     return Skin(c, 0.0, alpha=smooth(1.062, 1.035, np.hypot(t.ex, t.ey)), rough=mix(0.07, 0.45, smooth(0.88, 1.0, d)))
 
 
-SPECIES = {"whitetip": whitetip, "hammerhead": hammerhead, "eagle_ray": eagle_ray, "turtle": turtle, "sea_lion": sea_lion}
+SPECIES = {"whitetip": whitetip, "hammerhead": hammerhead, "galapagos_shark": galapagos_shark, "eagle_ray": eagle_ray, "turtle": turtle, "sea_lion": sea_lion}

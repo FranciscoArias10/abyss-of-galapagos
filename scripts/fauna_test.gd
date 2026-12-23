@@ -93,7 +93,7 @@ func watch(game: Game, delta: float) -> void:
 		# (some way off they move every second frame, or fourth)
 		var was: Array = _last.get_or_add(id, [sp[0], _now])
 		var gone := (was[0] as Vector3).distance_to(sp[0])
-		if gone > maxf(7.0 * (_now - float(was[1])), 0.12):
+		if gone > maxf((11.0 if st in ["bolt", "strike"] else 7.0) * (_now - float(was[1])), 0.12):
 			c["jump"] += 1
 			_say(game, kind, "jump", "%.2f m, %s" % [gone, st], n)
 		if gone > 0.0001 or _now - float(was[1]) > 0.3:

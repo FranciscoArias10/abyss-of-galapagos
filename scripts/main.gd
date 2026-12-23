@@ -580,6 +580,9 @@ func _process(delta: float) -> void:
 			if not awake.is_empty() and not is_instance_valid(_tracked):
 				_tracked = all[int(args["which"]) % all.size()]
 			c = _tracked if is_instance_valid(_tracked) else c
+		if c is SeaCreature and args.has("mood"):               # test: --mood=warn: it is held in that mood
+			c._mood = SeaCreature.MOODS.find(args["mood"])
+			c._mood_t = 3.0
 		if c and args.has("beside"):
 			# test: --beside=x,y,z --hover: the camera goes along with it, that far to its right, over and behind it
 			# (--beside="1,0.5,1;9:0.3,0.2,0.3;11:stay": nearer from second 9 on, and still from second 11)
@@ -1333,6 +1336,8 @@ func _fauna_check() -> void:
 				WorldDecor._creature(self, rng, "turtle", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 26.0)
 				WorldDecor._creature(self, rng, "ray", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 30.0)
 			WorldDecor._company(self, rng, "shark", c, 4, 70.0)
+			WorldDecor._scattered(self, rng, "galapagos_shark", c, 3, 40.0)
+			WorldDecor._creature(self, rng, "manta", c, 45.0)
 			for i in 3:
 				WorldDecor._school(self, rng, "surgeonfish" if i < 2 else "salema", c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)), 40)
 		_fauna_nodes = find_children("*", "Node3D", true, false).filter(func(n): return n is SeaCreature or n is FishSchool)

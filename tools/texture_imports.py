@@ -54,7 +54,7 @@ SETS = [
     ("assets/camano/*_normal.png", 1),
 ]
 
-CARDS = ["assets/camano/*_fur.glb", "assets/camano/*_far.glb", "assets/camano/*_[0-9].glb", "assets/fauna/octopus*.glb"]
+CARDS = ["assets/camano/*_fur.glb", "assets/camano/*_far.glb", "assets/camano/*_[0-9].glb", "assets/fauna/octopus*.glb", "assets/fauna/manta.glb"]
 WOOD = ("tree", "branch")          # but the trunks themselves, solid, may be simplified
 
 PARAMS = """compress/mode=2
