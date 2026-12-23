@@ -99,12 +99,14 @@ static func resolve_material(m: Material, id: String) -> Material:
 	return out
 
 
-## The baked maps of a piece of the diver's clothing (DiverCharacter), for its item.
+## The baked maps of a piece of the diver's clothing (DiverCharacter), for its item. The sea
+## turns black neoprene navy, and it has no studio sky to shine with: so does the card.
 static func _worn_material(piece: String) -> StandardMaterial3D:
 	var base := DiverCharacter.TEX_DIR + piece.to_lower()
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = load(base + "_albedo.png")
-	m.albedo_color = Color.WHITE * float(DiverCharacter.BRIGHTNESS.get(piece, 1.0)) * 1.5   # a card is darker than the sea
+	m.albedo_color = Color(0.59, 0.83, 0.98) * (1.0 if piece == "Wetsuit" else 0.85)
+	m.metallic_specular = 0.26 if piece == "Wetsuit" else 0.12
 	m.normal_enabled = true
 	m.normal_texture = load(base + "_normal.png")
 	m.roughness_texture = load(base + "_rough.png")
