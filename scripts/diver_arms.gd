@@ -96,7 +96,8 @@ const EAT_POSES := {
 	"oyster": [Vector3(0.040, -0.088, -0.200), 0.30, Vector3(0.012, -0.088, -0.075), 0.84],
 	"ulva": [Vector3(0.045, -0.125, -0.205), 0.12, Vector3(0.015, -0.142, -0.085), 0.75],
 }
-const HELD_FOOD := {"edible_clam": "oyster", "sea_lettuce": "ulva"}
+const HELD_FOOD := {"edible_clam": "oyster", "sea_lettuce": "ulva", "green_urchin": "urchin", "slipper_lobster": "lobster"}
+const LIKE_OYSTER := ["urchin", "lobster"]         # held and eaten as the oyster is: a bowl with its flesh
 const EAT_BAG := Vector3(0.17, -0.36, -0.12)       # the bag at the hip, out of sight
 const EAT_BITE := 1.10
 const EAT_TIME := 1.70
@@ -155,7 +156,7 @@ var _strap_a := 0.0            # strap angle (0 round the head, PI/2 hanging) an
 var _strap_v := 0.0
 var _eat_w := 0.0
 var _food: Node3D              # what the right hand eats: one child for each kind
-var _meat: Node3D              # the oyster's flesh, gone after the bite
+var _flesh := {}               # what the hand holds -> what is eaten of it
 var _crouch := 0.0             # smoothed procedural crouch leg/spine blend (out of water only)
 var _gw := 0.0
 var _drown := 0.0              # 0 .. 1: out of air, clawing for the surface
@@ -828,25 +829,27 @@ func _hand_frame(skel: Skeleton3D, arm: Dictionary, Ti: Transform3D) -> Transfor
 	return Transform3D(h.basis.orthonormalized(), h.origin)
 
 
-## What the diver eats, ready in the hand: half an oyster and its flesh, and a handful
-## of sea lettuce (tools/blender/make_reef.py).
+## What the diver eats, ready in the hand: half an oyster and a handful of sea lettuce
+## (tools/blender/make_reef.py), half an urchin and the tail of a lobster (fauna_shell.py),
+## each shell with its flesh in it.
 func _build_food() -> void:
 	_food = Node3D.new()
 	_food.name = "HeldFood"
 	_food.visible = false
 	add_child(_food)
-	for part in [["oyster", "oyster_held_0"], ["oyster", "oyster_meat_0"], ["ulva", "ulva_held_0"]]:
+	for part in [["oyster", "oyster_held_0"], ["oyster", "oyster_meat_0"], ["ulva", "ulva_held_0"],
+			["urchin", "urchin_open"], ["urchin", "urchin_roe"], ["lobster", "lobster_tail"], ["lobster", "lobster_meat"]]:
 		var kind: Node3D = _food.get_node_or_null(NodePath(part[0]))
 		if kind == null:
 			kind = Node3D.new()
 			kind.name = part[0]
 			_food.add_child(kind)
 		var mi := MeshInstance3D.new()
-		mi.mesh = AssetFactory.reef_mesh(part[1])
+		mi.mesh = AssetFactory.reef_mesh(part[1]) if part[0] in ["oyster", "ulva"] else AssetFactory.mesh_from_scene(load("res://assets/fauna/%s.glb" % part[1]), part[1])
 		mi.material_override = AssetFactory.held_food_material(part[1])
 		kind.add_child(mi)
-		if part[1] == "oyster_meat_0":
-			_meat = mi
+		if kind.get_child_count() > 1:
+			_flesh[part[0]] = mi
 
 
 ## Eating: the hand goes to the bag at the hip, shows the food, takes it to the lips
@@ -894,16 +897,22 @@ func _update_eating(delta: float) -> void:
 	_food.visible = _eat_w > 0.0 and _eat > 0.22 and _eat < EAT_TIME - 0.12
 	if not _food.visible:
 		return
-	# the oyster slides out of its shell; the sheets are bitten off short
+	# the flesh slides out of its shell; the sheets are bitten off short
 	var gone := smoothstep(EAT_BITE - 0.10, EAT_BITE + 0.05, _eat)
-	_meat.position = Vector3(0.0, 0.004, 0.045) * gone
-	_meat.visible = gone < 1.0
+	if _flesh.has(_eat_kind):
+		(_flesh[_eat_kind] as Node3D).position = Vector3(0.0, 0.004, 0.045) * gone
+		(_flesh[_eat_kind] as Node3D).visible = gone < 1.0
 	(_food.get_node("ulva") as Node3D).scale = Vector3(1.0, 1.0 - 0.6 * gone, 1.0)
+
+
+## The way the hand holds what he eats (GRIPS, EAT_POSES).
+func _grip() -> String:
+	return "oyster" if _eat_kind in LIKE_OYSTER else _eat_kind
 
 
 ## The food in camera space `t` seconds into the gesture.
 func _food_pose(t: float) -> Transform3D:
-	var at: Array = EAT_POSES[_eat_kind]
+	var at: Array = EAT_POSES[_grip()]
 	var up := smoothstep(0.20, 0.60, t)
 	var lips := smoothstep(0.76, 1.06, t)
 	var away := smoothstep(EAT_BITE + 0.14, EAT_TIME - 0.08, t)
@@ -1199,12 +1208,12 @@ func _apply(delta: float) -> void:
 			_pose_fingers(arm, float(_curl[a]), float(_thumb_tuck[a]), wt, side, finger_mode, finger_u)
 		if side > 0.0:
 			_hold(skel, arm, T, TH, up_c, fo_c, _wipe_pose(_wipe), GRIPS["visor"], _wipe_w, 1.0)
-			_hold(skel, arm, T, TH, up_c, fo_c, _food_pose(_eat), GRIPS[_eat_kind], _eat_w, smoothstep(0.14, 0.24, _eat))
+			_hold(skel, arm, T, TH, up_c, fo_c, _food_pose(_eat), GRIPS[_grip()], _eat_w, smoothstep(0.14, 0.24, _eat))
 		_mask_arm(skel, arm, T, TH, up_c, fo_c)
 		if player.sinking:
 			_drowning_arm(skel, arm, T, TH, up_c, fo_c)
 		if side > 0.0 and _food.visible and _food_v == Vector3.INF:
-			var g: Array = GRIPS[_eat_kind]
+			var g: Array = GRIPS[_grip()]
 			_food.transform = _hand_frame(skel, arm, Ti) * Transform3D(Basis.looking_at(g[1], g[2]), g[0]).affine_inverse()
 		# the watch rides on the forearm, whatever pose it ended in
 		if side < 0.0:

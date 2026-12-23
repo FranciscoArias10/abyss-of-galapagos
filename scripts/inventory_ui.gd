@@ -27,6 +27,7 @@ const TABS := [
 const ITEM_NAMES := {
 	"flashlight": "Linterna", "mask": "Máscara", "suit": "Traje",
 	"sea_lettuce": "Alga comestible", "edible_clam": "Ostra perlera",
+	"green_urchin": "Erizo verde", "slipper_lobster": "Langostino",
 	"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo",
 }
 
@@ -377,7 +378,7 @@ func _rebuild_resource_strip() -> void:
 	for c in _res_strip.get_children():
 		c.queue_free()
 	var pl := Game.instance.player
-	for rid in ["titanium", "copper", "quartz", "sea_lettuce", "edible_clam"]:
+	for rid in ["titanium", "copper", "quartz"] + Player.FOOD_ITEMS.keys():
 		var qty := int(pl.inventory.get(rid, 0))
 		var chip := PanelContainer.new()
 		var cs := _cut_box(Color(0.0, 0.04, 0.06, 0.55), Color(ACCENT, 0.22), 6, 1)
@@ -435,8 +436,8 @@ func _populate_gear_grid() -> void:
 				_rebuild_all()
 	)
 
-	_add_food_card("sea_lettuce")
-	_add_food_card("edible_clam")
+	for food: String in Player.FOOD_ITEMS:
+		_add_food_card(food)
 
 	for mat_id in ["titanium", "copper", "quartz"]:
 		var om := AssetFactory.get_mesh("ore_%s_0" % mat_id, func(): return AssetFactory.ore_mesh(mat_id, 800))
@@ -683,7 +684,7 @@ func _rebuild_inspector() -> void:
 				_inspect_upgrade_ladder("mask", Player.MASK_TIERS, pl.mask_tier)
 			"suit":
 				_inspect_suit()
-			"sea_lettuce", "edible_clam":
+			"sea_lettuce", "edible_clam", "green_urchin", "slipper_lobster":
 				_inspect_food(selected_id)
 			_:
 				_inspect_material(selected_id)

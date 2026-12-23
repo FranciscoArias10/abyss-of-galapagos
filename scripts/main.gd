@@ -378,27 +378,19 @@ func _build_far_sea() -> void:
 
 
 func _spawn_resources() -> void:
-	# guaranteed starter deposits + edible ocean food around spawn & island reefs
+	# guaranteed starter deposits (what there is to eat grows everywhere: SeaFood)
 	for i in 14:
 		_spawn_resource("titanium", "near")
 	for i in 5:
 		_spawn_resource("quartz", "near")
 	for i in 3:
 		_spawn_resource("copper", "near")
-	for i in 14:
-		_spawn_resource("sea_lettuce", "near")
-	for i in 8:
-		_spawn_resource("edible_clam", "near")
 	for i in 45:
 		_spawn_resource("titanium", "any")
 	for i in 30:
 		_spawn_resource("copper", "vents")
 	for i in 25:
 		_spawn_resource("quartz", "deep")
-	for i in 35:
-		_spawn_resource("sea_lettuce", "island")
-	for i in 20:
-		_spawn_resource("edible_clam", "island")
 	# every island has deposits along its coast
 	for i in 45:
 		_spawn_resource("titanium", "island")
@@ -464,7 +456,7 @@ func place_ore(kind: String, at: Transform3D, amount := 0) -> void:
 
 func free_of_ore(p: Vector3, r: float) -> bool:
 	for n in get_tree().get_nodes_in_group("harvestable"):
-		if (n as Node3D).position.distance_to(p) < r:
+		if (n as Node3D).global_position.distance_to(p) < r:
 			return false
 	return true
 
@@ -511,6 +503,9 @@ func _spawn_wraiths() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	_max_dt = maxf(_max_dt, delta)
+	if floori(SeaFood.clock) != floori(SeaFood.clock + delta) and player:
+		SeaFood.tend(get_tree(), player.global_position)
+	SeaFood.clock += delta
 	if _frame == 150:
 		_max_dt = 0.0
 		terrain.worst_chunk_ms = 0.0   # ignore start-up (shader compilation)
@@ -586,6 +581,10 @@ func _process(delta: float) -> void:
 			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
 			if _frame % 60 == 0:
 				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c._mood if c is SeaCreature else c.state])
+	if args.has("forage") and player and _frame == 20:       # the chunks round --pos are there by now
+		_stand_at_food()
+	if _foraged and is_instance_valid(_foraged):
+		_look_at(_foraged.middle())
 	if args.has("near_t") and player and _t >= float(args["near_t"]) and not has_meta("near_done"):
 		set_meta("near_done", true)
 		_stand_near()
@@ -599,7 +598,7 @@ func _process(delta: float) -> void:
 		if player.arms._eat < 90.0:
 			player.arms._eat = float(args["eatt"])
 	if args.has("food") and player and player.arms._eat_next != "":
-		# test: what the hand eats, whatever it was (oyster, ulva)
+		# test: what the hand eats, whatever it was (oyster, ulva, urchin, lobster)
 		player.arms._eat_next = str(args["food"])
 	if args.has("wipet") and player:
 		# test: hold the visor's wipe at T seconds
@@ -870,6 +869,48 @@ func _stand_near() -> void:
 		print("[Test] near ", args["near"], " at ", best, " size ", box.size)
 	else:
 		print("[Test] near: no ", args["near"], " loaded")
+
+
+func _look_at(at: Vector3) -> void:
+	var to := (at - player.camera.global_position).normalized()
+	player.set_look(atan2(-to.x, -to.z), asin(clampf(to.y, -1.0, 1.0)))
+
+
+## test: --forage=KIND[,N] puts the diver where he can reach the Nth food of that kind
+## (SeaFood; the nearest to --pos first) and keeps his eyes on it; --forage_dist=<m> how
+## far from it.
+func _stand_at_food() -> void:
+	var want: PackedStringArray = (args["forage"] as String).split(",")
+	var from := player.global_position
+	var all: Array = get_tree().get_nodes_in_group("harvestable").filter(func(n: Node) -> bool: return n is SeaFood and n.kind == want[0])
+	all.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_to(from) < b.global_position.distance_to(from))
+	var n := int(want[1]) if want.size() > 1 else 0
+	if n >= all.size():
+		print("[Test] forage: only %d %s loaded" % [all.size(), want[0]])
+		return
+	var it: SeaFood = all[n]
+	_foraged = it
+	var up := it.global_basis.y.normalized()
+	var p := it.middle()
+	var back := float(args.get("forage_dist", "1.6"))
+	var space := get_world_3d().direct_space_state
+	# the freest way to it, rather from a swimmer's height than from right above
+	var best := Vector3.ZERO
+	var score := -1.0
+	for k in 96:
+		var d := Vector3(cos(k * 2.4), 0.0, sin(k * 2.4)) * sqrt(1.0 - pow(k / 48.0 - 1.0, 2.0)) + Vector3.UP * (k / 48.0 - 1.0)
+		if d.dot(up) < 0.12:
+			continue
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(p + up * 0.05, p + d * (back + 0.45), 1 | WorldDecor.LIVING))
+		var free := (back + 0.45) if hit.is_empty() else (hit["position"] as Vector3).distance_to(p)
+		var s := free / (back + 0.45) - 0.25 * absf(d.y - 0.5)
+		if s > score:
+			score = s
+			best = d * minf(back, free - 0.4)
+	var eye := p + best
+	player.global_position = eye - Vector3(0.0, player.camera.global_position.y - player.global_position.y, 0.0)
+	_look_at(p)
+	print("[Test] forage %s %d of %d at %s, %.1f m deep, seen from %.1f m%s" % [want[0], n, all.size(), p.snappedf(0.01), -p.y, best.length(), ", out for the night" if it.out else ""])
 
 
 ## test: --site=ID[,N] goes to the Nth formation of that kind, the nearest to --pos first;
@@ -1360,6 +1401,7 @@ func _hide_rocks_in(box: AABB) -> void:
 
 
 var _pressed := {}         # --press: entries already down (true) or done (false)
+var _foraged: SeaFood          # --forage: the one he keeps his eyes on
 var _mask_was := -1
 
 

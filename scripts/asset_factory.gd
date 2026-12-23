@@ -1000,16 +1000,9 @@ const ORE_SINK := 0.12
 static func ore_mesh(kind: String, seed: int) -> ArrayMesh:
 	var v := seed % 3
 	var parts := []
-	if ORE_HOST.has(kind):
-		var stone := volcanic_rock_mesh("rubble_%d" % v)
-		if stone:
-			var hs: float = ORE_HOST[kind]
-			var key := "orehost:%d" % v
-			if not _cache.has(key):
-				_cache[key] = stone.surface_get_material(0).duplicate()
-				(_cache[key] as ShaderMaterial).set_shader_parameter("dust", 0.0)
-				(_cache[key] as ShaderMaterial).set_shader_parameter("skirt_height", 0.05)
-			parts.append([stone, Transform3D(Basis.from_scale(Vector3(hs, hs * ORE_FLAT, hs)), Vector3(0, -ORE_SINK, 0)), _cache[key]])
+	var host := ore_host(kind, v)
+	if not host.is_empty():
+		parts.append(host)
 	match kind:
 		"titanium", "copper", "quartz":
 			var path := "res://assets/ores/%s_%d.glb" % [kind, v]
@@ -1025,16 +1018,25 @@ static func ore_mesh(kind: String, seed: int) -> ArrayMesh:
 					if q.y > top.y:
 						top = q
 				parts.append([ulva, xf((parts[0][1] as Transform3D) * top - Vector3(0, 0.02, 0), Vector3(0, seed * 1.7, 0), Vector3.ONE * 1.2), food_material("ulva")])
-		"edible_clam":
-			# pearl oyster, a little open
-			var oyster := reef_mesh("pearl_oyster_0")
-			if oyster:
-				parts.append([oyster, xf(Vector3.ZERO, Vector3(0, seed * 1.7, 0), Vector3.ONE * 1.2), food_material("pearl_oyster")])
 	var out := merge(parts)
 	if kind == "sea_lettuce":
 		out = with_lods(out)
 	out.resource_name = "ore_" + kind   # --near=ore_<kind> finds it
 	return out
+
+
+## The loose stone under an outcrop: [mesh, transform, material]; [] when it has none.
+static func ore_host(kind: String, v: int) -> Array:
+	var stone := volcanic_rock_mesh("rubble_%d" % v) if ORE_HOST.has(kind) else null
+	if stone == null:
+		return []
+	var hs: float = ORE_HOST[kind]
+	var key := "orehost:%d" % v
+	if not _cache.has(key):
+		_cache[key] = stone.surface_get_material(0).duplicate()
+		(_cache[key] as ShaderMaterial).set_shader_parameter("dust", 0.0)
+		(_cache[key] as ShaderMaterial).set_shader_parameter("skirt_height", 0.05)
+	return [stone, Transform3D(Basis.from_scale(Vector3(hs, hs * ORE_FLAT, hs)), Vector3(0, -ORE_SINK, 0)), _cache[key]]
 
 
 ## The crystals of the minerals (shaders/ore.gdshader).
@@ -1065,19 +1067,23 @@ static func ore_material(kind: String) -> ShaderMaterial:
 	return m
 
 
-## Materials of the food resources modelled in make_reef.py: the flora shader
-## (sway, caustics, the nacre's faint glint) without its surface ceiling, so
-## the inventory and encyclopedia previews, which sit above y = 0, keep their
-## shape.
+## A tuft of sea lettuce by itself, as it grows on the rock (SeaFood).
+static func ulva_mesh() -> Mesh:
+	return get_mesh("food:ulva", func():
+		var m := reef_mesh("ulva_0").duplicate() as Mesh
+		m.surface_set_material(0, food_material("ulva"))
+		m.resource_name = "food_ulva"
+		return m)
+
+
+## Material of the sea lettuce modelled in make_reef.py: the flora shader (sway,
+## caustics) without its surface ceiling, so the inventory and encyclopedia
+## previews, which sit above y = 0, keep their shape.
 static func food_material(id: String) -> Material:
 	var key := "foodmat:" + id
 	if _cache.has(key):
 		return _cache[key]
-	var m: ShaderMaterial
-	if id == "pearl_oyster":
-		m = reef_material("pearl_oyster", Color(1, 1, 1), Color(0.96, 0.98, 1.0), 0.0, 0.0, 0.5, 0.02, 1.0, 1.0, Color(0.80, 0.92, 1.0), 0.45, false, 0.45, true)
-	else:
-		m = reef_material("ulva", Color(0.24, 0.34, 0.12), Color(0.29, 0.37, 0.13), 0.45, 0.8, 0.45, 0.22, 0.6, 1.0)
+	var m := reef_material(id, Color(0.24, 0.34, 0.12), Color(0.29, 0.37, 0.13), 0.45, 0.8, 0.45, 0.22, 0.6, 1.0)
 	m.set_shader_parameter("water_ceiling", 1.0e6)
 	_cache[key] = m
 	return m
@@ -1097,6 +1103,15 @@ static func held_food_material(id: String) -> Material:
 		wet.albedo_color = Color(0.58, 0.58, 0.58)
 		wet.roughness = 0.2
 		m = wet
+	elif ResourceLoader.exists("res://assets/fauna/%s_albedo.png" % id):
+		# what comes from an animal (fauna_shell.py)
+		var skin := StandardMaterial3D.new()
+		skin.albedo_texture = load("res://assets/fauna/%s_albedo.png" % id)
+		skin.albedo_color = Color(0.58, 0.58, 0.58)
+		skin.normal_enabled = true
+		skin.normal_texture = load("res://assets/fauna/%s_normal.png" % id)
+		skin.roughness = 0.35
+		m = skin
 	else:
 		var oyster := id.begins_with("oyster")
 		m = (reef_material("pearl_oyster", Color(1, 1, 1), Color(1, 1, 1), 0.0, 0.0, 0.5, 0.0, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3) if oyster

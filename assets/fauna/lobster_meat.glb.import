@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c264s1og1snye"
-path="res://.godot/imported/slipper_lobster_0.glb-6c95f092965ff1c708313a4bb6662647.scn"
+uid="uid://dhae77pwsfy77"
+path="res://.godot/imported/lobster_meat.glb-9f6b8b499392ea43bd93bbb872dce136.scn"
 
 [deps]
 
-source_file="res://assets/reef/slipper_lobster_0.glb"
-dest_files=["res://.godot/imported/slipper_lobster_0.glb-6c95f092965ff1c708313a4bb6662647.scn"]
+source_file="res://assets/fauna/lobster_meat.glb"
+dest_files=["res://.godot/imported/lobster_meat.glb-9f6b8b499392ea43bd93bbb872dce136.scn"]
 
 [params]
 

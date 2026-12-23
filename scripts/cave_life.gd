@@ -113,6 +113,7 @@ static func _growth(job: Dictionary, d: Dictionary) -> bool:
 		_grow(job, rng, Vector3(w[0], w[1], w[2]), Vector3(w[3], w[4], w[5]).normalized(), w[6], w[7], w[8], w[9])
 	var mats: Dictionary = m["mats"]
 	for c: Vector2i in job["cells"]:
+		_larder(job, job["cells"][c])
 		if not await WorldDecor._embody(job["root"], job["cells"][c], m, _slice.bind(job)):
 			return false
 		for bkey: String in job["cells"][c]:
@@ -122,6 +123,13 @@ static func _growth(job: Dictionary, d: Dictionary) -> bool:
 			WorldDecor._emit_multimesh(job["root"], m.get(mesh_id), mats.get(bkey.get_slice("|", 1)), job["cells"][c][bkey], WorldDecor.reach_of(bkey), false)
 	job["cells"] = {}
 	return true
+
+
+## The slipper lobster of a cell of the cave can be caught and eaten: one in each at most.
+static func _larder(job: Dictionary, cell: Dictionary) -> void:
+	for xf: Transform3D in cell.get("slipper_lobster|food", []).slice(0, 1):
+		SeaFood.plant(job["root"], {"kind": "slipper_lobster", "size": xf.basis.x.length(), "at": xf.orthonormalized()})
+	cell.erase("slipper_lobster|food")
 
 
 ## One place of the rock: p, its normal, the daylight there, the metres to the exit, how
@@ -183,7 +191,7 @@ static func _grow(job: Dictionary, rng: RandomNumberGenerator, p: Vector3, nrm: 
 		elif roll < 0.24:
 			_fix(job, "urchin_cluster_%d|urchin_black" % v, "urchin_cluster", p, nrm, rng.randf_range(0.5, 0.8), yaw)
 		elif roll < 0.32:
-			_fix(job, "slipper_lobster_0|bottom_life", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.2), yaw)
+			_fix(job, "slipper_lobster|food", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.2), yaw)
 		elif roll < 0.32 + 0.25 * dusk:
 			_fix(job, WorldDecor._sponge_crust(rng, v), "encrusting_sponge", p, nrm, rng.randf_range(0.7, 1.1), yaw)
 	elif roll < 0.42:
@@ -193,7 +201,7 @@ static func _grow(job: Dictionary, rng: RandomNumberGenerator, p: Vector3, nrm: 
 	elif roll < 0.82:
 		_fix(job, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 	elif roll < 0.88:
-		_fix(job, "slipper_lobster_0|bottom_life", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.25), yaw)
+		_fix(job, "slipper_lobster|food", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.25), yaw)
 	elif dusk > 0.7:
 		if roll < 0.94:
 			_fix(job, WorldDecor._sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, 1.0)

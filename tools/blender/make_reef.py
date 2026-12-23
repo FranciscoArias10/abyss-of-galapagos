@@ -6,7 +6,7 @@
 # turf, Caulerpa, Sargassum, the Eisenia sea palm) with baked PBR textures.
 #
 # Run headless with Blender 5.3:
-#   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/make_reef.py [-- spondylus pearl_oyster ...]
+#   & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python tools/blender/make_reef.py [-- spondylus oyster_held ...]
 #   (with names after --, only those models and their own texture sets)
 #
 # Outputs:
@@ -1981,47 +1981,6 @@ def _oyster_dish(bm, uv1, uv2, col, n, outside, inside):
                                             [(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(inner[0], us)]], wrap=False)
 
 
-def build_pearl_oyster(variant):
-    """Pacific pearl oyster (Pinctada mazatlanica), the edible resource: two
-    flat round valves on a straight winged hinge, scaly dark-olive outside
-    with pale rays and flaky growth lines, lying a little open so the nacre
-    shows. Texture rows: outside 0.02..0.46 (umbo -> margin), inside
-    0.52..0.96 (nacre -> dark margin), margin edge 0.975."""
-    ob, me, bm, uv1, uv2, col = make_mesh_object(f"pearl_oyster_{variant}")
-    z_rim = 0.03
-    dome = 0.042
-    gape = math.radians(30.0)   # wide open: the nacre must show from any side
-    outline, shade = _oyster_rim, _oyster_shade
-    phis, us = _oyster_angles(32)
-    U0 = Vector((0.0, OYSTER_HINGE + 0.14 * OYSTER_R, 0.0))
-
-    def hinge(p):
-        return _rot_x(p, OYSTER_HINGE, z_rim, gape)
-
-    # lower (right) valve lying on the sand: a flat dish, nacre inside
-    _oyster_dish(bm, uv1, uv2, col, 32, ((1.0, z_rim), (0.78, 0.010), (0.48, -0.004), (0.2, -0.008)),
-                 ((0.965, z_rim - 0.003), (0.78, 0.018), (0.48, 0.008), (0.2, 0.005)))
-
-    # upper (left) valve: gently domed, lifted on the hinge
-    def up(phi, s, inset=1.0, dz=0.0):
-        q = U0 + (outline(phi) - U0) * (s * inset)
-        return hinge(Vector((q.x, q.y, z_rim + dome * (1.0 - s ** 2.0) + dz)))
-
-    outer = [[(up(phi, s), _uv(u, 0.02 + 0.44 * s), (0.0, s), shade(s)) for phi, u in zip(phis, us)]
-             for s in (1.0, 0.82, 0.62, 0.42, 0.22)]
-    add_quad_ring_strip(bm, uv1, uv2, col, outer, wrap=False)
-    add_fan(bm, uv1, uv2, col, (up(0.0, 0.0), _uv(1.0, 0.02), (0.0, 0.0), shade(0.0)), outer[-1])
-    inner = [[(up(phi, s, inset, dz), _uv(u, 0.52 + 0.44 * s), (0.0, s), shade(0.75 + 0.25 * s)) for phi, u in zip(phis, us)]
-             for s, dz, inset in ((1.0, -0.004, 0.965), (0.8, -0.009, 1.0), (0.5, -0.010, 1.0), (0.22, -0.010, 1.0))]
-    add_quad_ring_strip(bm, uv1, uv2, col, inner, wrap=False)
-    add_fan(bm, uv1, uv2, col, (up(0.0, 0.0, 1.0, -0.010), _uv(1.0, 0.52), (0.0, 0.0), shade(0.75)), inner[-1])
-    add_quad_ring_strip(bm, uv1, uv2, col, [[(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(outer[0], us)],
-                                            [(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(inner[0], us)]], wrap=False)
-
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=0.0004)
-    finish_and_export(ob, me, bm, f"pearl_oyster_{variant}.glb")
-
-
 def _ulva_sheet(bm, uv1, uv2, col, a, length, width, lean, ph, nu, nv, stalk=0.0, base=0.012):
     """One ruffled sheet growing from the origin towards angle `a`. With `stalk`
     it is one to see from close by: its gathered foot goes on that far under the
@@ -3417,12 +3376,12 @@ BUILDERS = [
     ("rock_algae_turf", build_rock_algae_turf, 2), ("sargassum", build_sargassum, 2),
     ("pencil_urchin", build_pencil_urchin, 2), ("barnacle", build_barnacle, 2),
     ("encrusting_sponge", build_encrusting_sponge, 2), ("coralline_crust", build_coralline_crust, 2),
-    ("pearl_oyster", build_pearl_oyster, 1), ("ulva", build_ulva, 1),
+    ("ulva", build_ulva, 1),
     ("oyster_held", build_oyster_held, 1), ("oyster_meat", build_oyster_meat, 1), ("ulva_held", build_ulva_held, 1),
 ]
 # texture sets of their own (the shared coral, sponge and anemone sets come
 # from generate_textures)
-OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "pearl_oyster": generate_pearl_oyster_texture,
+OWN_TEXTURES = {"spondylus": generate_spondylus_texture, "oyster_held": generate_pearl_oyster_texture,
                 "ulva": generate_ulva_texture, "rock_algae_turf": generate_turf_texture,
                 "caulerpa": generate_caulerpa_texture, "sargassum": generate_sargassum_texture,
                 "eisenia": generate_eisenia_texture, "porites": generate_porites_texture,

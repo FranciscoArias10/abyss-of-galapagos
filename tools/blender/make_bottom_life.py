@@ -1,6 +1,6 @@
 """Animals of the Galápagos seabed that hold still (Blender headless).
 
-    blender --background --factory-startup --python tools/blender/make_bottom_life.py [-- sea_star sea_cucumber garden_eel slipper_lobster]
+    blender --background --factory-startup --python tools/blender/make_bottom_life.py [-- sea_star sea_cucumber garden_eel]
 
 Meshes to assets/reef/<id>.glb and one shared, near-white skin (fine granules)
 to assets/textures/reef/bottom_skin_*.png: their colours are in the vertices.
@@ -15,7 +15,6 @@ vertex layout is that of make_reef.py (UV2.x = how far a point sways).
   sea_cucumber_0/1 Isostichopus fuscus: brown, set with orange warts
   garden_eel_0/1   Heteroconger klausewitzi, the Galápagos garden eel: half out
                    of its burrow in the sand, facing the current (model +X)
-  slipper_lobster_0 Scyllarides astori: broad and flat, russet, in the caves
 """
 import math
 import os
@@ -210,68 +209,7 @@ def build_garden_eel(variant):
     mr.finish_and_export(ob, me, bm, f"garden_eel_{variant}.glb")
 
 
-def build_slipper_lobster(variant):
-    """Scyllarides astori: a broad flattened carapace, plate-like antennae in
-    front (+X), the tail half tucked under; mottled russet with pale edges."""
-    rng = np.random.default_rng(34000)
-    ob, me, bm, uv1, uv2, col = mr.make_mesh_object(f"slipper_lobster_{variant}")
-    russet, dark, pale = (0.250, 0.098, 0.052), (0.105, 0.045, 0.030), (0.430, 0.235, 0.110)
-
-    def shell(sections, uv_k):
-        """sections: (x, half width, height, colour mix) from tail to head; a low vault over each."""
-        prof = [(-1.0, 0.0), (-1.0, 0.24), (-0.84, 0.60), (-0.58, 0.84), (-0.28, 0.93), (0.0, 1.0), (0.28, 0.93), (0.58, 0.84), (0.84, 0.60), (1.0, 0.24), (1.0, 0.0)]
-        rows = []
-        for x, hw, hh, mx in sections:
-            row = []
-            for y, z in prof:
-                e = abs(y) ** 4
-                spot = rng.uniform(0.0, 1.0)            # blotched all over, a pale grain here and there
-                c = [(russet[k] + (dark[k] - russet[k]) * mx) * (1.0 - e) + pale[k] * e * 0.8 for k in range(3)]
-                c = [v * (0.62 + 0.75 * spot) for v in c] if spot < 0.86 else [0.5 * v + 0.5 * p for v, p in zip(c, pale)]
-                row.append((Vector((x, y * hw * (1.0 + 0.03 * math.sin(x * 190.0)), z * hh + 0.004 + (0.0018 * rng.uniform(-1.0, 1.0) if abs(y) < 0.9 else 0.0))), (x * uv_k, y * hw * uv_k), (0.0, 0.0), (c[0], c[1], c[2], 0.0)))
-            rows.append(row)
-        mr.add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
-
-    shell([(-0.02, 0.062, 0.030, 0.5), (-0.005, 0.071, 0.042, 0.2), (0.02, 0.074, 0.048, 0.1), (0.045, 0.075, 0.052, 0.0), (0.07, 0.074, 0.046, 0.5),
-           (0.095, 0.073, 0.048, 0.1), (0.12, 0.069, 0.040, 0.2), (0.138, 0.063, 0.030, 0.4), (0.150, 0.056, 0.012, 0.7)], 6.0)
-    # six tail rings, each lapping over the next, curling down to the fan
-    x = -0.012
-    for i in range(6):
-        w = 0.069 - 0.0040 * i
-        h = 0.040 - 0.0040 * i
-        shell([(x - 0.030, w * 0.93, h * 0.72, 0.7), (x - 0.016, w, h * 0.98, 0.25), (x, w * 0.96, h, 0.0)], 8.0)
-        x -= 0.021
-    fan = [(-0.052, 0.0), (-0.044, 0.55), (-0.026, 0.92), (0.0, 1.0), (0.026, 0.92), (0.044, 0.55), (0.052, 0.0)]
-    row0 = [(Vector((x, y * 0.85, 0.014)), (0.0, y * 6.0), (0.0, 0.0), dark + (0.0,)) for y, _f in fan]
-    row1 = [(Vector((x - 0.014 - 0.038 * f, y * 1.16, 0.006)), (0.3, y * 6.0), (0.0, 0.0), tuple(0.55 * v for v in pale) + (0.0,)) for y, f in fan]
-    mr.add_quad_ring_strip(bm, uv1, uv2, col, [row0, row1], wrap=False)
-    # the shovel-like antennae: two scalloped plates each side
-    for sgn in (1.0, -1.0):
-        for ang, off, size in ((0.22, 0.020, 0.036), (0.80, 0.046, 0.033)):
-            c0 = Vector((0.142, sgn * off, 0.014))
-            d = Vector((math.cos(ang), sgn * math.sin(ang), 0.0))
-            s = Vector((-d.y, d.x, 0.0))
-            mid = (bm.verts.new(c0 + d * size * 0.5 + Vector((0.0, 0.0, 0.008))), (0.2, 0.2), (0.0, 0.0), russet + (0.0,))
-            rim = []
-            for k in range(10):
-                t = math.tau * k / 10
-                r = size * (0.62 + 0.10 * math.cos(5.0 * t))
-                p = c0 + d * (size * 0.55 + r * math.cos(t)) + s * (r * 0.86 * math.sin(t))
-                rim.append((bm.verts.new(p), (0.2 + 0.2 * math.cos(t), 0.2 + 0.2 * math.sin(t)), (0.0, 0.0), pale + (0.0,)))
-            for k in range(10):
-                mr._face(bm, uv1, uv2, col, [rim[k], rim[(k + 1) % 10], mid])
-        # eyes on the corners of the shell and three folded legs
-        knob(bm, uv1, uv2, col, Vector((0.128, sgn * 0.048, 0.030)), Vector((0.4, sgn * 0.3, 1.0)).normalized(), 0.005, 0.009, (0.08, 0.05, 0.05), (0.02, 0.02, 0.02), 5)
-        for lx in (0.015, 0.055, 0.095):
-            a = Vector((lx, sgn * 0.058, 0.018))
-            b = a + Vector((0.012, sgn * 0.036, 0.012))
-            c = b + Vector((0.020, sgn * 0.012, -0.034))
-            mr.add_tube_chain(bm, uv1, uv2, col, [a, b, c], [0.0075, 0.0062, 0.0024], 4, [dark + (0.0,), russet + (0.0,), pale + (0.0,)], [(0.0, 0.0)] * 3)
-    mr.finish_and_export(ob, me, bm, f"slipper_lobster_{variant}.glb", facing=(0.0, 0.0, 1.0))
-
-
-BUILDERS = [("sea_star", build_sea_star, 2), ("sea_cucumber", build_sea_cucumber, 2), ("garden_eel", build_garden_eel, 2),
-            ("slipper_lobster", build_slipper_lobster, 1)]
+BUILDERS = [("sea_star", build_sea_star, 2), ("sea_cucumber", build_sea_cucumber, 2), ("garden_eel", build_garden_eel, 2)]
 
 if __name__ == "__main__":
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

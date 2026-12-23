@@ -585,7 +585,7 @@ func _process(delta: float) -> void:
 
 	# interaction prompt
 	if pl.interact_target != null and is_instance_valid(pl.interact_target) and not pl.builder.active:
-		prompt_label.text = "[E] Harvest %s" % pl.interact_target.display_name()
+		prompt_label.text = "[E] Recoger %s" % pl.interact_target.display_name()
 	else:
 		prompt_label.text = ""
 

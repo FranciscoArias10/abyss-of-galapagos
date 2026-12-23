@@ -77,11 +77,11 @@ func _build() -> void:
 		Game.instance.hud.message("[DEV] +50 Titanio, Cobre y Cuarzo", HUD.GOOD)
 		_refresh()
 	)
-	_add_btn(vb, "+10 Comida Marina (Algas + Ostras)", func():
+	_add_btn(vb, "+10 de cada comida marina", func():
 		var pl := Game.instance.player
-		pl.inventory["sea_lettuce"] = int(pl.inventory.get("sea_lettuce", 0)) + 10
-		pl.inventory["edible_clam"] = int(pl.inventory.get("edible_clam", 0)) + 10
-		Game.instance.hud.message("[DEV] +10 Alga Comestible y +10 Ostra", HUD.GOOD)
+		for food: String in Player.FOOD_ITEMS:
+			pl.inventory[food] = int(pl.inventory.get(food, 0)) + 10
+		Game.instance.hud.message("[DEV] +10 algas, ostras, erizos y langostinos", HUD.GOOD)
 		_refresh()
 	)
 	_add_btn(vb, "Restaurar Todo 100% (HP / Hambre / O₂ / Traje)", func():
@@ -180,11 +180,12 @@ func _refresh() -> void:
 	if g == null or g.player == null:
 		return
 	var pl := g.player
-	_status_lbl.text = "HP:%d  Hambre:%d  Traje:%d%%  O₂:%d/%d  Fly:%s  Máscara:%s\nTi:%d  Cu:%d  Qz:%d  Alga:%d  Ostra:%d" % [
+	_status_lbl.text = "HP:%d  Hambre:%d  Traje:%d%%  O₂:%d/%d  Fly:%s  Máscara:%s\nTi:%d  Cu:%d  Qz:%d  Alga:%d  Ostra:%d  Erizo:%d  Langostino:%d" % [
 		int(pl.health), int(pl.hunger), int(pl.suit_integrity), int(pl.oxygen), int(pl.max_oxygen()),
 		"ON" if pl.fly_mode else "OFF", "ON" if pl.mask_worn else "OFF",
 		int(pl.inventory.get("titanium", 0)), int(pl.inventory.get("copper", 0)), int(pl.inventory.get("quartz", 0)),
 		int(pl.inventory.get("sea_lettuce", 0)), int(pl.inventory.get("edible_clam", 0)),
+		int(pl.inventory.get("green_urchin", 0)), int(pl.inventory.get("slipper_lobster", 0)),
 	]
 
 

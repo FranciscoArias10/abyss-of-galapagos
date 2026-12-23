@@ -80,6 +80,9 @@ static func push_out_of_rocks(pos: Vector3, radius := 0.7) -> Vector3:
 ## module); chunks that stream in later skip the box too.
 static func clear_flora(box: AABB) -> void:
 	_cleared.append(box.grow(1.5))
+	for n in (Engine.get_main_loop() as SceneTree).get_nodes_in_group("harvestable"):
+		if n is SeaFood and box.grow(1.0).has_point((n as Node3D).global_position):
+			n.queue_free()
 	for body in _living:
 		if is_instance_valid(body):
 			for o in body.get_shape_owners():
@@ -152,17 +155,19 @@ const FOOT := {
 	"barnacle": [0.12, 0.006, 1.0, 0.07], "encrusting_sponge": [0.22, 0.008, 1.0, 0.05],
 	"coralline_crust": [0.24, 0.006, 1.0, 0.04],
 	"sea_star": [0.07, 0.006, 1.0, 0.04], "sea_cucumber": [0.09, 0.008, 1.0, 0.07], "garden_eel": [0.02, 0.0, 0.3, 0.38],
-	"slipper_lobster": [0.09, 0.004, 1.0, 0.07],
+	"slipper_lobster": [0.085, 0.002, 1.0, 0.06],
+	# food (SeaFood)
+	"ulva": [0.05, 0.02, 0.5, 0.36], "pearl_oyster": [0.034, 0.002, 1.0, 0.11], "green_urchin": [0.028, 0.002, 1.0, 0.05],
 }
 ## Metres round the opening of a submarine cave left to what grows on its own rock (CaveLife).
 const CAVE_RIM := 7.6
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
 ## Mesh families whose bodies bend and interleave (algae, grass, sea palms): they
 ## may crowd each other, never a rigid coral, sponge or shell.
-const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "padina", "codium", "garden_eel"]
+const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "padina", "codium", "garden_eel", "ulva"]
 ## Families whose lowest parts hang free over the surface (an anemone's outer
 ## tentacles, the wide low fans of a Padina): only the foot in FOOT has to hold.
-const FREE_RIM := ["anemone", "padina"]
+const FREE_RIM := ["anemone", "padina", "ulva", "pearl_oyster", "green_urchin", "slipper_lobster"]
 ## Shelf corals (laminar Pavona): upright, jutting out of steep rock faces along
 ## their model -Z. Their footing is measured along that outward axis: FOOT
 ## sink is how deep the root is set into the face, height how far they reach.
@@ -249,6 +254,9 @@ static func _populate(job: Dictionary, key: Vector2i, size: float, hs: PackedFlo
 	var o := Vector2(key.x * size, key.y * size)
 	var rp := func() -> Vector2: return o + Vector2(rng.randf() * size, rng.randf() * size)
 	await _populate_reef_flora(job, _chunk_meshes(), rng, rp, rocks)
+	if not await _slice(job):
+		return
+	await SeaFood.sow(job, key, rocks)
 	if not await _slice(job):
 		return
 	rng.seed = hash(Vector2i(key.x * 6151 + 5, key.y * 98317 + 3))
@@ -537,13 +545,15 @@ static func _chunk_meshes() -> Dictionary:
 		"spondylus", "reef_mound", "urchin_cluster", "pencil_urchin", "barnacle",
 		"encrusting_sponge", "coralline_crust",
 		"caulerpa", "sargassum", "rock_algae_turf",
-		"sea_star", "sea_cucumber", "garden_eel", "slipper_lobster"   # tools/blender/make_bottom_life.py
+		"sea_star", "sea_cucumber", "garden_eel"   # tools/blender/make_bottom_life.py
 	]:
 		for v in 2:
 			var id := "%s_%d" % [base_id, v]
 			_meshes[id] = AssetFactory.reef_mesh(id)
 	_meshes["deep_crystal"] = AssetFactory.get_mesh("deep_crystal", func(): return AssetFactory.crystal_cluster(700, AssetFactory.shared("deep_crystal"), 1.6))
 	(_meshes["deep_crystal"] as Mesh).resource_name = "deep_crystal"
+	for id: String in SeaFood.MODELS:
+		_meshes[id] = SeaFood.model(SeaFood.MODEL_OF.find_key(id))
 
 	for id: String in _meshes:
 		if _meshes[id] != null:
@@ -1077,7 +1087,7 @@ static func _dark_growth(add: Callable, rng: RandomNumberGenerator, p: Vector3, 
 		elif roll < 0.60:
 			_plant(add, _bottom_animal(rng, 0.7), "sea_star", p, nrm, rng.randf_range(1.0, 1.4), yaw)
 		elif roll < 0.72:
-			_plant(add, "slipper_lobster_0|bottom_life", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.2), yaw)
+			_plant(add, "slipper_lobster|food", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.2), yaw)
 		elif roll < 0.88:
 			_plant_crust(add, _sponge_crust(rng, v), "encrusting_sponge", p, nrm, rng.randf_range(0.7, 1.15), yaw)
 		return
@@ -1101,7 +1111,7 @@ static func _dark_growth(add: Callable, rng: RandomNumberGenerator, p: Vector3, 
 	elif roll < 0.80 and depth < 45.0:
 		_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.3), yaw)
 	elif roll < 0.88:
-		_plant(add, "slipper_lobster_0|bottom_life", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.25), yaw)
+		_plant(add, "slipper_lobster|food", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.25), yaw)
 	elif roll < 0.92:
 		_plant(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", p, nrm, rng.randf_range(0.4, 0.7), yaw)
 	elif gloom < 0.7:
@@ -1407,6 +1417,10 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 	_emit_multimesh(chunk, m["deep_crystal"], null, crystals, 85.0, false)
 	if not crystals.is_empty():
 		buckets["deep_crystal|"] = crystals
+	# what can be eaten is not decor (SeaFood)
+	job["lobsters"] = buckets.get("slipper_lobster|food", [])
+	job["spots"] = spots
+	buckets.erase("slipper_lobster|food")
 	if not await _embody(chunk, buckets, m, _slice.bind(job)):
 		return
 	job["corals"] = _solid_boxes(buckets, m)

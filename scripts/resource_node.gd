@@ -1,6 +1,8 @@
 class_name ResourceNode
 extends StaticBody3D
-## A harvestable mineral outcrop. Aim + E to harvest.
+## A harvestable mineral outcrop. Aim + E to harvest. What there is to eat is a SeaFood.
+
+const GRAB := 64              # physics layer of what can be aimed at but never stands in the way
 
 const NAMES := {
 	"titanium": "Mena de Titanio",
@@ -8,6 +10,8 @@ const NAMES := {
 	"quartz": "Cristal de Cuarzo",
 	"sea_lettuce": "Alga Comestible (Ulva)",
 	"edible_clam": "Ostra Perlera",
+	"green_urchin": "Erizo Verde",
+	"slipper_lobster": "Langostino de Galápagos",
 }
 
 var kind := "titanium"
@@ -19,7 +23,7 @@ var settled := false
 func setup(k: String, v: int, rng: RandomNumberGenerator) -> void:
 	kind = k
 	variant = v
-	amount = rng.randi_range(1, 2) if kind in ["titanium", "copper", "sea_lettuce"] else 1
+	amount = rng.randi_range(1, 2) if kind in ["titanium", "copper"] else 1
 
 
 func _ready() -> void:
@@ -46,12 +50,11 @@ func settle() -> void:
 	settled = true
 	var at := Vector2(position.x, position.z)
 	var home := (at / Terrain.CHUNK).floor()
-	var r := 0.18 if kind == "edible_clam" else 0.42
 	for k in 40:
 		var q := at + Vector2.from_angle(k * 2.4) * sqrt(k) * 1.1
 		if (q / Terrain.CHUNK).floor() != home or Terrain.normal_at(q.x, q.y).y < 0.7:
 			continue
-		var spot := Seabed.ground_anchor(q.x, q.y, r, 0.6, 3.0, 0.0)
+		var spot := Seabed.ground_anchor(q.x, q.y, 0.42, 0.6, 3.0, 0.0)
 		if not spot.is_empty():
 			transform = Transform3D(Seabed.basis_up(spot["up"], rotation.y, 1.0), spot["pos"])
 			return
@@ -63,14 +66,18 @@ func display_name() -> String:
 
 func harvest(player: Player) -> void:
 	player.add_item(kind, amount)
+	_taken()
+	# a wisp of what lay on it, a cloud when a stone is broken
+	var small := collision_layer == GRAB
+	var dust := AssetFactory.silt_puff(0.45 if small else 1.3, Color(0.46, 0.41, 0.30, 0.30) if small else Color(0.52, 0.52, 0.48, 0.42))
+	get_parent().add_child(dust)
+	dust.global_position = global_position + global_basis.y.normalized() * (0.05 if small else 0.3)
+	dust.restart()
+	get_tree().create_timer(5.0).timeout.connect(dust.queue_free)
+	queue_free()
+
+
+## What happens to its place: another outcrop shows up somewhere (Game).
+func _taken() -> void:
 	if Game.instance:
 		Game.instance.on_resource_harvested(self)
-	var burst := AssetFactory.make_particles(24, 1.2, 0.12, Color(0.8, 0.85, 0.9, 0.7),
-			Vector3(0.4, 0.4, 0.4), Vector2(1.0, 3.0), Vector3(0, 0.5, 0), Vector3.UP, 180.0)
-	burst.one_shot = true
-	burst.explosiveness = 1.0
-	get_parent().add_child(burst)
-	burst.global_position = global_position + Vector3(0, 0.4, 0)
-	burst.emitting = true
-	get_tree().create_timer(2.0).timeout.connect(burst.queue_free)
-	queue_free()

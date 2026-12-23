@@ -29,7 +29,9 @@ const SWIM_MIN_PITCH := -1.48 # full downward pitch while diving underwater
 const SUIT_REPAIR_COST := {"titanium": 1, "copper": 1}
 const FOOD_ITEMS := {
 	"sea_lettuce": {"name": "Alga Comestible (Ulva)", "hunger": 28.0, "health": 18.0, "desc": "Lechuga de mar verde recolectada del arrecife. Restaura +28 hambre y +18 salud."},
-	"edible_clam": {"name": "Ostra Perlera", "hunger": 42.0, "health": 32.0, "desc": "Ostra perlera del Pacífico (Pinctada mazatlanica), con nácar por dentro. Restaura +42 hambre y +32 salud."},
+	"edible_clam": {"name": "Ostra Perlera", "hunger": 42.0, "health": 32.0, "desc": "Ostra perlera del Pacífico (Pinctada mazatlanica), con nácar por dentro. Vive sujeta a las paredes de roca, hasta 35 m. Restaura +42 hambre y +32 salud."},
+	"green_urchin": {"name": "Erizo Verde", "hunger": 16.0, "health": 10.0, "desc": "Erizo verde (Lytechinus semituberculatus). Se abre en dos y se comen sus cinco lenguas de huevas. Vive en grupos sobre la roca somera. Restaura +16 hambre y +10 salud."},
+	"slipper_lobster": {"name": "Langostino de Galápagos", "hunger": 60.0, "health": 45.0, "desc": "Langosta sin pinzas (Scyllarides astori) con mucha carne en la cola. De día se esconde bajo las cornisas y en las cuevas; de noche sale a comer. Restaura +60 hambre y +45 salud."},
 }
 const TORCH_EASE := 7.0       # metres from which the rock no longer dazzles by torchlight
 const CAVE_PACE := 4.4        # metres a second a diver makes finding the way out of a cave
@@ -118,7 +120,8 @@ var hunger := 100.0
 var suit_integrity := 100.0
 var oxygen := MAX_OXYGEN
 var stamina := 100.0
-var inventory := {"titanium": 0, "copper": 0, "quartz": 0, "sea_lettuce": 0, "edible_clam": 0}
+var _hand_reach: PhysicsShapeQueryParameters3D
+var inventory := {"titanium": 0, "copper": 0, "quartz": 0, "sea_lettuce": 0, "edible_clam": 0, "green_urchin": 0, "slipper_lobster": 0}
 var flashlight_tier := 0
 var mask_tier := 0
 var mask_worn := true            # what the diver wants: on the face or off (G)
@@ -394,13 +397,10 @@ func repair_suit() -> bool:
 func eat_food(kind := "") -> bool:
 	var pick := kind
 	if pick == "":
-		if int(inventory.get("edible_clam", 0)) > 0:
-			pick = "edible_clam"
-		elif int(inventory.get("sea_lettuce", 0)) > 0:
-			pick = "sea_lettuce"
-		else:
+		pick = _best_food()
+		if pick == "":
 			if Game.instance and Game.instance.hud:
-				Game.instance.hud.message("No tienes comida marina (recolecta Alga Comestible u Ostra con E).", HUD.WARN)
+				Game.instance.hud.message("No tienes comida marina (recoge algas, ostras, erizos o langostinos con E).", HUD.WARN)
 			return false
 	if not FOOD_ITEMS.has(pick) or int(inventory.get(pick, 0)) <= 0:
 		return false
@@ -417,6 +417,21 @@ func eat_food(kind := "") -> bool:
 	if Game.instance and Game.instance.hud:
 		Game.instance.hud.message("Comiste %s (+%d hambre, +%d salud)." % [spec["name"], int(spec["hunger"]), int(spec["health"])], HUD.GOOD)
 	return true
+
+
+## What to eat first: of what he carries, what feeds him most without wasting any of it; when
+## everything is too much, the least of it.
+func _best_food() -> String:
+	var best := ""
+	for kind: String in FOOD_ITEMS:
+		if int(inventory.get(kind, 0)) <= 0:
+			continue
+		var fills: float = FOOD_ITEMS[kind]["hunger"]
+		var now: float = FOOD_ITEMS[best]["hunger"] if best != "" else 0.0
+		var room := 100.0 - hunger
+		if best == "" or (fills > now if fills <= room else now > room and fills < now):
+			best = kind
+	return best
 
 
 ## Takes the mask off or puts it on, with a two-hand gesture (DiverArms). It is
@@ -979,13 +994,42 @@ func _update_interact() -> void:
 	interact_target = null
 	var from := head.global_position
 	var to := from - camera.global_transform.basis.z * 3.8
-	var q := PhysicsRayQueryParameters3D.create(from, to, 4)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 4 | ResourceNode.GRAB)
 	q.exclude = [get_rid()]
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	q.hit_from_inside = true         # with his nose on it
+	var space := get_world_3d().direct_space_state
+	var hit := space.intersect_ray(q)
 	if not hit.is_empty():
 		var col = hit.get("collider")
-		if col != null and col.has_method("harvest"):
+		# never through a rock
+		if col != null and col.has_method("harvest") and space.intersect_ray(PhysicsRayQueryParameters3D.create(from, hit["position"], 1)).is_empty():
 			interact_target = col
+	if interact_target == null:
+		interact_target = _at_hand(from, (to - from).normalized(), space)
+
+
+## What there is to eat is small, and swimming nobody holds a steady aim: a few degrees off
+## the middle of the view will do, the nearest to it first.
+func _at_hand(from: Vector3, ahead: Vector3, space: PhysicsDirectSpaceState3D) -> SeaFood:
+	if _hand_reach == null:
+		_hand_reach = PhysicsShapeQueryParameters3D.new()
+		_hand_reach.shape = SphereShape3D.new()
+		(_hand_reach.shape as SphereShape3D).radius = 1.6
+		_hand_reach.collision_mask = ResourceNode.GRAB
+	_hand_reach.transform = Transform3D(Basis(), from + ahead * 1.6)
+	var best: SeaFood = null
+	var off := 0.15                  # tangent of the angle: some 8 degrees
+	for hit in space.intersect_shape(_hand_reach, 24):
+		var it := hit["collider"] as SeaFood
+		if it == null:
+			continue
+		var at := it.middle()
+		var along := (at - from).dot(ahead)
+		var o := (at - from - ahead * along).length() / maxf(along, 0.3)
+		if o < off and space.intersect_ray(PhysicsRayQueryParameters3D.create(from, at, 1)).is_empty():
+			off = o
+			best = it
+	return best
 
 
 func _interact() -> void:
@@ -998,7 +1042,7 @@ func _interact() -> void:
 			body.one_shot("pick_up", 0.7, 4.2, 1.7)
 		var names := {
 			"titanium": "Titanio", "copper": "Cobre", "quartz": "Cuarzo",
-			"sea_lettuce": "Alga Comestible", "edible_clam": "Ostra Perlera",
+			"sea_lettuce": "Alga Comestible", "edible_clam": "Ostra Perlera", "green_urchin": "Erizo Verde", "slipper_lobster": "Langostino",
 		}
 		for k in inventory:
 			var got := int(inventory[k]) - int(before.get(k, 0))
@@ -1342,8 +1386,6 @@ func take_damage(amount: float, cause: String, flash := true) -> void:
 
 func add_item(kind: String, n: int) -> void:
 	inventory[kind] = int(inventory.get(kind, 0)) + n
-	if Game.instance.hud:
-		Game.instance.hud.message("+%d %s" % [n, kind.capitalize()], HUD.GOOD)
 
 
 func can_afford(cost: Dictionary) -> bool:

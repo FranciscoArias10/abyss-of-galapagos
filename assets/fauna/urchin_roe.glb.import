@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://c0lhomewn2flq"
-path="res://.godot/imported/pearl_oyster_0.glb-d75731983a8a70a54828e274500ec6e4.scn"
+uid="uid://cvij6elflth7d"
+path="res://.godot/imported/urchin_roe.glb-65e2c7f59d890afe46a63e33168e9a5b.scn"
 
 [deps]
 
-source_file="res://assets/reef/pearl_oyster_0.glb"
-dest_files=["res://.godot/imported/pearl_oyster_0.glb-d75731983a8a70a54828e274500ec6e4.scn"]
+source_file="res://assets/fauna/urchin_roe.glb"
+dest_files=["res://.godot/imported/urchin_roe.glb-65e2c7f59d890afe46a63e33168e9a5b.scn"]
 
 [params]
 
@@ -17,6 +17,7 @@ nodes/root_type=""
 nodes/root_name=""
 nodes/root_script=null
 mesh_library/use_node_names_as_mesh_names=false
+mesh_library/create_categories_from_hierarchy=false
 array_mesh/deduplicate_surfaces=true
 nodes/apply_root_scale=true
 nodes/root_scale=1.0

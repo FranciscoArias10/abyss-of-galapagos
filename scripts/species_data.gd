@@ -12,8 +12,8 @@ const ENTRIES := [
 		"status": "edible",
 		"badge": "COMESTIBLE",
 		"edible_text": "Sí — Alimento marino abundante (+28 hambre, +18 salud).",
-		"depth": "1 – 25 m (Arrecifes someros y rocas)",
-		"desc": "Alga verde rica en minerales que tapiza las rocas volcánicas soleadas del Canal Bolívar. Fuente segura y sostenible de energía bajo el mar.",
+		"depth": "1 – 15 m (Rocas y lava donde da el sol)",
+		"desc": "Alga verde rica en minerales, en láminas finas como el papel, que crece donde hay luz: en lo alto de las rocas y en las piedras sueltas de la arena. Es lo más fácil de encontrar y vuelve a crecer en pocos minutos.",
 	},
 	{
 		"id": "edible_clam",
@@ -22,8 +22,28 @@ const ENTRIES := [
 		"status": "edible",
 		"badge": "COMESTIBLE",
 		"edible_text": "Sí — Molusco nutritivo abundante (+42 hambre, +32 salud).",
-		"depth": "1 – 30 m (Rocas, grietas y cascajo)",
-		"desc": "Concha plana y redonda con dos alas junto a la bisagra, escamosa y oscura por fuera y de nácar iridiscente por dentro. Vive sujeta a las rocas. Aporta proteínas rápidas para curar heridas y combatir el hambre. En la reserva real su extracción está regulada.",
+		"depth": "3 – 38 m (Costados de las rocas)",
+		"desc": "Vive sujeta por la bisagra al costado de las rocas y tan cubierta de costra y algas que parece parte de ellas: la delata la abertura oscura, con una fila de escamas como dientes. Por dentro es de nácar. Cura las heridas y quita el hambre. En la reserva real su extracción está regulada.",
+	},
+	{
+		"id": "green_urchin",
+		"name": "Erizo Verde",
+		"sci": "Lytechinus semituberculatus",
+		"status": "edible",
+		"badge": "COMESTIBLE",
+		"edible_text": "Sí — Se abre y se comen sus huevas (+16 hambre, +10 salud cada uno).",
+		"depth": "2 – 24 m (Rocas y lava)",
+		"desc": "Uno de los erizos más abundantes de las islas: pequeño, de púas verde lima y con cinco bandas violetas en la cáscara. Vive en grupos y raspa las algas hasta dejar la roca limpia. Dentro guarda cinco lenguas de huevas anaranjadas.",
+	},
+	{
+		"id": "slipper_lobster",
+		"name": "Langostino de Galápagos",
+		"sci": "Scyllarides astori",
+		"status": "edible",
+		"badge": "COMESTIBLE",
+		"edible_text": "Sí — Mucha carne en la cola (+60 hambre, +45 salud).",
+		"depth": "4 – 100 m (Cornisas, grietas y cuevas)",
+		"desc": "Una langosta sin pinzas, ancha y acorazada, con las antenas convertidas en palas. De día se esconde bajo las cornisas y en las cuevas, muchas veces cabeza abajo; cuando oscurece sale a comer por la roca. En las islas se pesca para el consumo local.",
 	},
 	{
 		"id": "salema",
@@ -229,7 +249,7 @@ static func preview_mesh(kind: String) -> Mesh:
 		"sea_lettuce":
 			return AssetFactory.get_mesh("ore_sea_lettuce_0", func(): return AssetFactory.ore_mesh("sea_lettuce", 810))
 		"edible_clam":
-			return AssetFactory.get_mesh("ore_edible_clam_0", func(): return AssetFactory.ore_mesh("edible_clam", 820))
+			return Fauna.mesh("pearl_oyster")
 		"wraith", "vent_wraith":
 			return Fauna.mesh("wraith")
 		_:
