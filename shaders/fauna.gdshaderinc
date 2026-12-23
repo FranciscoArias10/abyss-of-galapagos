@@ -1,7 +1,8 @@
 // The skin and the swimming of the painted animals (assets/fauna, tools/blender/make_fauna.py):
 // fauna.gdshader for most of the real ones, eel.gdshader (#define JAW, SPINE) for the morays,
-// which have a jaw to open and a body that lies along a line, wraith.gdshader (#define JAW,
-// WRAITH) for the Vent Wraith, with a jaw and lights of its own.
+// which have a jaw to open and a body that lies along a line, shell.gdshader (#define LEGS)
+// for lobsters and crabs, whose feet stand where they are set down, wraith.gdshader (#define
+// JAW, WRAITH) for the Vent Wraith, with a jaw and lights of its own.
 // Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
 // (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
 // The head points down -Z (z_head) and the body bends in a wave that grows toward the tail;
@@ -13,6 +14,8 @@
 //         2 beyond the elbow, where its limbs fold)
 //   3, 4  a head with a jaw: it turns about the joint of the jaw, UV2.x: how much (1 the
 //         lower jaw, below 0 the skull, thrown back); 4 the stalk of the Wraith's lure
+//   5..6  leg (part - 5) * 16 of a lobster or a crab, UV2.x 1 beyond the knee; 6 a claw, 7 an
+//         antenna (UV2.x -1 its stem, 0..1 along its whip), 8 the tail of a lobster (0..1)
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -83,6 +86,22 @@ uniform vec3 spine_at[24];
 uniform vec3 spine_up[24];
 varying float day;
 #endif
+#ifdef LEGS
+// Every leg bends at its knee so that its foot stands where scripts/crawler.gd has set it down.
+// All of it in the space of the model: <id>_rig.json, by tools/blender/fauna_crab.py
+uniform vec3 hip_at[10];
+uniform vec3 knee_at[10];
+uniform vec3 foot_rest[10];            // as it was modelled...
+uniform vec3 foot_at[10];              // ...and now
+uniform vec3 horn_root = vec3(0.0);    // the right antenna, and where its whip begins
+uniform vec3 whip_root = vec3(0.0);
+uniform vec3 claw_root = vec3(0.0);    // the right claw
+uniform vec3 tail_root = vec3(0.0);
+uniform float tail_long = 1.0;
+instance uniform vec4 horns = vec4(0.0);   // the right antenna up and outwards, then the left one (radians)
+instance uniform vec4 claws = vec4(0.0);   // the same of its claws
+instance uniform float flex = 0.0;         // the tail curled under the body (radians)
+#endif
 #ifdef WRAITH
 instance uniform float glow = 1.0;
 instance uniform vec4 glow_color : source_color = vec4(0.25, 0.9, 1.0, 1.0);
@@ -121,6 +140,22 @@ mat3 turned(vec3 v, float side) {
 	return about(a > 0.0001 ? v / a * vec3(1.0, side, side) : vec3(1.0, 0.0, 0.0), a);
 }
 
+#ifdef LEGS
+// The shortest turn that takes a to b.
+mat3 swing(vec3 a, vec3 b) {
+	a = normalize(a);
+	b = normalize(b);
+	vec3 c = cross(a, b);
+	float s = length(c);
+	return s < 0.0001 ? mat3(1.0) : about(c / s, atan(s, dot(a, b)));
+}
+
+// Turns a point of a pair of limbs about its root: way.x up, way.y outwards.
+mat3 raised(vec2 way, float side) {
+	return about(vec3(0.0, 1.0, 0.0), -side * way.y) * about(vec3(1.0, 0.0, 0.0), way.x);
+}
+#endif
+
 void vertex() {
 	float L = max(body_length, 0.01);
 	float t = clamp((VERTEX.z - z_head) / L, 0.0, 1.0);
@@ -140,6 +175,57 @@ void vertex() {
 		T = r * T;
 		if (stalk) {
 			VERTEX += UV2.x * vec3(0.20 * sin(TIME * 0.9 + own), 0.07 * sin(TIME * 1.3), 0.10 * cos(TIME * 0.7));
+		}
+	} else
+#endif
+#ifdef LEGS
+	if (part > 4.5) {
+		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
+		vec3 mirror = vec3(side, 1.0, 1.0);
+		if (part < 5.95) {
+			int i = int((part - 5.0) * 16.0 + 0.5);
+			vec3 h = hip_at[i], k = knee_at[i], f = foot_rest[i];
+			float a = distance(h, k), b = distance(k, f);
+			vec3 to = foot_at[i] - h;
+			vec3 u = normalize(to);
+			float d = clamp(length(to), abs(a - b) + 0.05 * a, (a + b) * 0.998);
+			float x = (a * a - b * b + d * d) / (2.0 * d);
+			vec3 out_ = k - h;                       // its knee stays on the side it is on
+			out_ = normalize(out_ - u * dot(out_, u));
+			vec3 bent = h + u * x + out_ * sqrt(max(a * a - x * x, 0.0));
+			bool lower = UV2.x > 0.5;
+			mat3 r = lower ? swing(f - k, h + u * d - bent) : swing(k - h, bent - h);
+			VERTEX = lower ? bent + r * (VERTEX - k) : h + r * (VERTEX - h);
+			NORMAL = r * NORMAL;
+			T = r * T;
+		} else if (part < 6.5) {
+			mat3 r = raised((side > 0.0 ? claws.xy : claws.zw) * UV2.x, side);
+			VERTEX = claw_root * mirror + r * (VERTEX - claw_root * mirror);
+			NORMAL = r * NORMAL;
+			T = r * T;
+		} else if (part < 7.5) {
+			// the stem takes some of the turn, the whip the rest, and it never holds still
+			vec2 way = side > 0.0 ? horns.xy : horns.zw;
+			mat3 r = raised(way * 0.45, side);
+			if (UV2.x > -0.5) {
+				vec2 idle = vec2(sin(TIME * 0.9 + own + side), sin(TIME * 0.7 + own * 1.7 + side * 2.0)) * 0.10 * UV2.x;
+				mat3 q = raised(way * 0.55 + idle, side);
+				VERTEX = whip_root * mirror + q * (VERTEX - whip_root * mirror);
+				NORMAL = q * NORMAL;
+				T = q * T;
+			}
+			VERTEX = horn_root * mirror + r * (VERTEX - horn_root * mirror);
+			NORMAL = r * NORMAL;
+			T = r * T;
+		} else if (abs(flex) > 0.001) {
+			// an arc: the back of the tail on its outside
+			float bow = tail_long / flex;
+			float a = clamp((VERTEX.z - tail_root.z) / tail_long, 0.0, 1.0) * flex;
+			float far = bow + VERTEX.y - tail_root.y;
+			VERTEX.yz = vec2(tail_root.y - bow + far * cos(a), tail_root.z + far * sin(a));
+			mat3 r = about(vec3(1.0, 0.0, 0.0), a);
+			NORMAL = r * NORMAL;
+			T = r * T;
 		}
 	} else
 #endif

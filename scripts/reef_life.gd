@@ -12,6 +12,8 @@ const TRUMPET := [0.36, 3.0, 28.0]
 const SERGEANT := [0.30, 2.0, 13.0]
 const GOLDEN := 0.14         # how many of the puffers are in their golden phase
 const YELLOW := 0.25         # and of the trumpetfish in their yellow one
+const GREEN := 0.25          # how many of the ledges have green spiny lobsters instead of red ones
+const CRABS := 0.9           # zayapas to each large rock out of the water
 ## Who lives in the tunnels of Seabed.DENS, and how many of each ten
 const MORAYS := {"lava_den_0": {"moray_green": 5, "moray_dovii": 3, "moray_zebra": 2}, "lava_den_3": {"moray_green": 4, "moray_dovii": 4, "moray_zebra": 2}, "lava_den_4": {"moray_jewel": 10}}
 
@@ -60,6 +62,7 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 	var life := ReefLife.new()
 	life.name = "ReefLife"
 	life._fill_dens(rocks, key)
+	life._people_shore(rocks, key)
 	# a damselfish to each good rock, up to five
 	for c in tops:
 		if life.fish.size() < 5 and _deep(c, DAMSEL) and rng.randf() < float(DAMSEL[0]):
@@ -134,7 +137,6 @@ func _fill_dens(rocks: Array, key: Vector2i) -> void:
 			continue
 		var xf: Transform3D = e["xf"]
 		var d := Seabed.den(e["id"])
-		var w: Dweller = null
 		if MORAYS.has(e["id"]):
 			var roll := rng.randi() % 10
 			var who := ""
@@ -144,11 +146,42 @@ func _fill_dens(rocks: Array, key: Vector2i) -> void:
 				roll -= int(MORAYS[e["id"]][k])
 			var m := Moray.new()
 			m.setup(who, xf * (d["line"] as PackedVector3Array), d["doors"], e["open"], rng.randi())
-			w = m
-		if w != null:
-			w.life = self
-			w.name = "%s_%d" % [w.kind.capitalize().replace(" ", ""), dwellers.size()]
-			dwellers.append(w)
+			_house(m)
+		elif e["id"] == "lava_den_1":
+			# spiny lobsters side by side under the ledge, nearly always the red ones
+			var kind := "spiny_lobster_green" if rng.randf() < GREEN else "spiny_lobster_red"
+			var beds: Array = d["beds"]
+			var none := rng.randi() % beds.size()
+			for i in beds.size():
+				var roll := [rng.randi(), rng.randf()]
+				if i != none and e["open"][i] and roll[1] < 0.85:
+					var l := SpinyLobster.new()
+					l.setup(kind, xf * (beds[i][0] as Vector3), xf.basis.z.normalized(), roll[0])
+					_house(l)
+
+
+## Zayapas on the rocks that stand out of the water.
+func _people_shore(rocks: Array, key: Vector2i) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 6521 + 23, key.y * 30011 + 41))
+	var dry := rocks.filter(func(e: Dictionary) -> bool:
+		var y := (e["xf"] as Transform3D).origin.y
+		return e["kind"] == "boulder" and float(e["top"]) > 0.25 and y > -1.6 and y < 1.2)
+	for i in mini(ceili(dry.size() * CRABS), 10):
+		var e: Dictionary = dry[rng.randi() % dry.size()]
+		var a := rng.randf() * TAU
+		var at := (e["xf"] as Transform3D).origin + Vector3(cos(a), 0.0, sin(a)) * float(e["foot"]) * rng.randf_range(0.0, 1.1)
+		at.y = maxf(float(e["top"]), 0.0)
+		var z := Zayapa.new()
+		z.setup(at, rng.randi())
+		_house(z)
+
+
+func _house(w: Dweller) -> void:
+	w.life = self
+	w.position = w.home
+	w.name = "%s_%d" % [w.kind.capitalize().replace(" ", ""), dwellers.size()]
+	dwellers.append(w)
 
 
 func _add(species: String, model: String, at: Vector3, r: float, rng: RandomNumberGenerator) -> ReefFish:

@@ -51,6 +51,10 @@ const SWIM := {
 	"moray_jewel": {"brightness": 0.80, "amp": 0.0, "flutter": 0.002, "flutter_speed": 1.6, "wet": 0.6, "jaw_hinge": Vector3(0.0, -0.0059, 0.0404), "jaw_max": 0.62, "skull": -0.22},
 	"moray_dovii": {"brightness": 0.95, "amp": 0.0, "flutter": 0.004, "flutter_speed": 1.6, "wet": 0.6, "jaw_hinge": Vector3(0.0, -0.0113, 0.0689), "jaw_max": 0.62, "skull": -0.22},
 	"moray_zebra": {"brightness": 0.95, "amp": 0.0, "flutter": 0.002, "flutter_speed": 1.6, "wet": 0.6, "jaw_hinge": Vector3(0.0, -0.0112, 0.0354), "jaw_max": 0.40, "skull": -0.22},
+	# whoever walks on hard legs (crawler.gd)
+	"spiny_lobster_red": {"brightness": 1.30, "amp": 0.0, "flutter": 0.0, "wet": 0.45},
+	"spiny_lobster_green": {"brightness": 1.25, "amp": 0.0, "flutter": 0.0, "wet": 0.45},
+	"zayapa": {"brightness": 0.68, "amp": 0.0, "flutter": 0.0, "wet": 0.35},
 	# the invented one, driven by vent_wraith.gd
 	"wraith": {"brightness": 1.0, "wave_len": 7.0, "amp": 0.55, "flutter": 0.055, "flutter_speed": 2.6, "wet": 0.75, "caustic_strength": 0.8,
 			"jaw_hinge": Vector3(0.0, -0.37, -0.82), "jaw_max": 0.62, "skull": -0.30},
@@ -58,10 +62,11 @@ const SWIM := {
 
 static var _meshes := {}
 static var _roaming := {}
+static var _rigs := {}
 
 
 static func shader_of(id: String) -> String:
-	return "wraith" if id == "wraith" else ("eel" if id.begins_with("moray") else "fauna")
+	return "wraith" if id == "wraith" else ("eel" if id.begins_with("moray") else ("shell" if id.begins_with("spiny") or id == "zayapa" else "fauna"))
 
 
 static func has(id: String) -> bool:
@@ -92,7 +97,41 @@ static func _skin(id: String, box: AABB) -> ShaderMaterial:
 	m.set_shader_parameter("brightness", BRIGHTNESS)
 	for k: String in SWIM[id]:
 		m.set_shader_parameter(k, SWIM[id][k])
+	if shader_of(id) == "shell":
+		rig_up(m, id)
 	return m
+
+
+## Where the joints of a lobster or a crab are, as tools/blender/fauna_crab.py wrote it: "hip",
+## "knee" and "foot" of each leg, and the roots of its antennae, its claws and its tail.
+static func rig(id: String) -> Dictionary:
+	if not _rigs.has(id):
+		var got: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/fauna/%s_rig.json" % id))
+		var out := {}
+		for i in 3:
+			var points := PackedVector3Array()
+			for leg: Array in got["legs"]:
+				points.append(Vector3(leg[i][0], leg[i][1], leg[i][2]))
+			out[["hip", "knee", "foot"][i]] = points
+		for k: String in got:
+			if k != "legs":
+				out[k] = Vector3(got[k][0], got[k][1], got[k][2]) if got[k] is Array else float(got[k])
+		_rigs[id] = out
+	return _rigs[id]
+
+
+## Tells a skin of shell.gdshader about them, and stands it on its feet.
+static func rig_up(m: ShaderMaterial, id: String) -> void:
+	var r := rig(id)
+	m.set_shader_parameter("hip_at", r["hip"])
+	m.set_shader_parameter("knee_at", r["knee"])
+	m.set_shader_parameter("foot_rest", r["foot"])
+	m.set_shader_parameter("foot_at", r["foot"])
+	for k: String in ["horn", "whip", "claw", "tail"]:
+		if r.has(k):
+			m.set_shader_parameter(k + "_root", r[k])
+	if r.has("tail_long"):
+		m.set_shader_parameter("tail_long", r["tail_long"])
 
 
 ## The skin of the fish that live round a rock (WorldDecor._emit_residents): the shader takes

@@ -16,6 +16,11 @@ const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 s
 	"walk0": [40.0, 14.0, 1.1, 0.5, false], "walk1": [40.0, 14.0, 1.1, 0.5, false], "walk2": [40.0, 14.0, 1.1, 0.5, false], "walk3": [40.0, 14.0, 1.1, 0.5, false],
 	"gape": [66.0, 4.0, 0.22, 0.075, false], "gapefront": [28.0, 2.0, 0.22, 0.070, true], "eelhead": [80.0, 3.0, 0.24, 0.085, false], "eelsea": [52.0, 8.0, 0.30, 0.10, true],
 	"puffside": [90.0, 0.0, 1.12, 0.5, false], "puffface": [24.0, 4.0, 1.12, 0.45, true],
+	# these look at a place of the animal: metres across, where it is
+	"lobside": [90.0, 6.0, 0.36, Vector3(0, 0.05, -0.03), false], "lobface": [22.0, 14.0, 0.24, Vector3(0, 0.05, -0.12), false], "lobtop": [90.0, 84.0, 0.36, Vector3(0, 0.05, -0.03), false],
+	"lobsea": [48.0, 16.0, 0.46, Vector3(0, 0.05, -0.05), true], "lobback": [140.0, 28.0, 0.34, Vector3(0, 0.04, 0.03), false], "lobflip": [90.0, 6.0, 0.36, Vector3(0, 0.03, -0.03), true], "loblegs": [60.0, 10.0, 0.16, Vector3(0.07, 0.03, -0.07), false],
+	"crabface": [14.0, 8.0, 0.15, Vector3(0, 0.030, -0.03), false], "crabside": [62.0, 16.0, 0.20, Vector3(0, 0.028, 0.0), false], "crabtop": [90.0, 80.0, 0.20, Vector3(0, 0.03, 0.0), false],
+	"crabback": [150.0, 38.0, 0.17, Vector3(0, 0.03, 0.0), false], "crabclose": [24.0, 12.0, 0.085, Vector3(0.0, 0.034, -0.035), false], "crabstep": [35.0, 14.0, 0.22, Vector3(0, 0.028, 0.0), false],
 	"face": [66.0, 5.0, 0.17, 0.115, false], "jaw": [58.0, 2.0, 0.30, 0.10, false], "mouth": [14.0, 2.0, 0.24, 0.08, false], "abyss": [38.0, 6.0, 0.62, 0.22, true],
 	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
 
@@ -75,6 +80,8 @@ func _picture(id: String, path: String) -> void:
 	m.set_shader_parameter("albedo_tex", texture(dir + "_albedo.png"))
 	m.set_shader_parameter("normal_tex", texture(dir + "_normal.png"))
 	m.set_shader_parameter("look_tex", texture(dir + "_look.png"))
+	if Fauna.shader_of(id) == "shell":
+		Fauna.rig_up(m, id)
 	var box := mesh.get_aabb()
 	var tall := box.size.y > box.size.z                     # a seahorse: its head is at the top
 	var size := maxf(maxf(box.size.z, box.size.x), box.size.y * 1.35)
@@ -133,6 +140,14 @@ func _picture(id: String, path: String) -> void:
 		if id == "wraith":
 			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i] in ["jaw", "mouth", "abyss"] else 0.0)
 			fish.set_instance_shader_parameter("glow", 3.0 if views[i] == "abyss" else 1.0)
+		if views[i] in ["lobflip", "crabstep", "lobback"]:
+			var feet := (Fauna.rig(id)["foot"] as PackedVector3Array).duplicate()
+			for k in feet.size():
+				feet[k] += Vector3(0.0, 0.014 * (k % 3), 0.022 * sin(k * 2.4))
+			m.set_shader_parameter("foot_at", feet)
+			fish.set_instance_shader_parameter("flex", {"lobflip": 2.3, "lobback": 0.5}.get(views[i], 0.0))
+			fish.set_instance_shader_parameter("horns", Vector4(0.25, 0.35, 0.1, -0.1))
+			fish.set_instance_shader_parameter("claws", Vector4(0.45, 0.0, -0.2, 0.1))
 		if id.begins_with("moray"):
 			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i].begins_with("gape") else 0.0)
 		var water := Color(0.06, 0.38, 0.46) if views[i] != "abyss" else Color(0.004, 0.02, 0.035)
@@ -149,13 +164,16 @@ func _picture(id: String, path: String) -> void:
 		fill.visible = not sea
 		fill.light_energy = 0.22
 		fill.rotation_degrees = Vector3(20, 120, 0)
-		var target := Vector3(0, box.get_center().y, box.position.z + box.size.z * float(v[3]))
-		if views[i] in ["side", "top", "below", "sea", "seafar"]:
+		var place: bool = v[3] is Vector3
+		var target: Vector3 = v[3] if place else Vector3(0, box.get_center().y, box.position.z + box.size.z * float(v[3]))
+		if place:
+			pass
+		elif views[i] in ["side", "top", "below", "sea", "seafar"]:
 			target = box.get_center()
 		elif tall:
 			target = Vector3(box.get_center().x, box.end.y - box.size.y * float(v[3]), box.get_center().z)
 		var aspect := cell.x / float(cell.y)
-		var d := size * float(v[2]) * 0.5 / tan(deg_to_rad(14.0)) / aspect
+		var d := (1.0 if place else size) * float(v[2]) * 0.5 / tan(deg_to_rad(14.0)) / aspect
 		var b := Basis.from_euler(Vector3(deg_to_rad(-float(v[1])), deg_to_rad(180.0 - float(v[0])), 0))
 		cam.transform = Transform3D(b, target + b.z * d)
 		RenderingServer.global_shader_parameter_set("player_pos", cam.position if sea else Vector3(0, 500, 0))

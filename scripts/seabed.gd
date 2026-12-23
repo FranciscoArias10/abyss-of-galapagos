@@ -197,6 +197,38 @@ static func hollows(id: String) -> Array[Vector4]:
 	return out
 
 
+## Points of lava on the coast: boulders half out of the water with stones round them, between one
+## beach and the next. The zayapas live there (ReefLife).
+static func _add_shore(out: Array, key: Vector2i) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 15013 + 31, key.y * 48611 + 7))
+	var o := Vector2(key.x, key.y) * Terrain.CHUNK
+	var left := 2 if (o + Vector2.ONE * Terrain.CHUNK * 0.5).length() < 120.0 else rng.randi_range(0, 2)
+	var points := PackedVector2Array()
+	for _t in 90:
+		if points.size() >= left:
+			break
+		var p := o + Vector2(rng.randf(), rng.randf()) * Terrain.CHUNK
+		var h := Terrain.height_at(p.x, p.y)
+		if h < -0.45 or h > 0.20 or Array(points).any(func(q: Vector2) -> bool: return q.distance_to(p) < 17.0):
+			continue
+		var n := Terrain.normal_at(p.x, p.y)
+		var down := Vector2(n.x, n.z).normalized()
+		if down == Vector2.ZERO:
+			continue
+		points.append(p)
+		for i in rng.randi_range(24, 34):
+			var big := i < 13
+			var q := p + down.orthogonal() * rng.randfn(0.0, 2.5 if big else 3.3) + down * rng.randf_range(-1.8, 3.0)
+			var y := Terrain.height_at(q.x, q.y)
+			var id: String = BOULDERS[rng.randi() % 3] if big else RUBBLE[rng.randi() % RUBBLE.size()]       # (the last boulder is tall)
+			var s := rng.randf_range(0.65, 1.05) if i < 4 else (rng.randf_range(0.32, 0.72) if big else rng.randf_range(0.8, 2.2))
+			var yaw := rng.randf() * TAU
+			if y > 0.75 or y < -1.7 or big and _crowded(out, q, float(info(id).get("foot", 1.0)) * s * 0.55):
+				continue
+			_place(out, id, q, s, yaw, 0.6, "boulder" if big else "rubble")
+
+
 ## One of each kind of den beside the rocks of a chunk, with room before its door.
 static func _add_dens(out: Array, key: Vector2i) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -450,6 +482,8 @@ static func layout(key: Vector2i) -> Array:
 		_place(out, RUBBLE[rng.randi() % RUBBLE.size()], p, rng.randf_range(0.6, 1.5), rng.randf() * TAU, 0.9, "rubble")
 	# 5. dens
 	_add_dens(out, key)
+	# 6. points of lava along the coast
+	_add_shore(out, key)
 	# none of them lies in the garden of Camaño
 	out = out.filter(func(e: Dictionary) -> bool:
 		var at: Vector3 = (e["xf"] as Transform3D).origin

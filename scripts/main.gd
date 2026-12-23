@@ -52,6 +52,7 @@ var _script_t0 := 0
 var _phys_ms := 0.0
 var _ray_fade := 0.0
 var _cave_eyes := 0.0    # ...and how used to it the eyes are
+var _air := 0.0                 # how much the eyes see of the daylight out of the water
 var _cave_in := 0.0      # how deep in the dark of a cave the camera is, 0 .. 1
 var _cave_t := 0.0
 var _sealed := false             # see _seal
@@ -566,15 +567,19 @@ func _process(delta: float) -> void:
 		_press_test()
 	if args.has("track") and player and _frame > 30:
 		var c: Node3D = null
-		var all: Array = wraiths if args["track"] == "wraith" else (get_tree().get_nodes_in_group("sea_creatures") + get_tree().get_nodes_in_group("reef_fish") + get_tree().get_nodes_in_group("dwellers")).filter(func(s: Node3D) -> bool: return s.get("kind") == args["track"] and (s is SeaCreature or s.visible))
+		var all: Array = wraiths if args["track"] == "wraith" else (get_tree().get_nodes_in_group("sea_creatures") + get_tree().get_nodes_in_group("reef_fish") + get_tree().get_nodes_in_group("dwellers")).filter(func(s: Node3D) -> bool: return s.get("kind") == args["track"])
+		var awake := all.filter(func(s: Node3D) -> bool: return s is SeaCreature or s.visible)
+		all = awake if not awake.is_empty() else all           # (none within reach yet: go to the nearest)
 		if args["track"] == "iguana":
 			all = get_tree().get_nodes_in_group("iguanas").filter(func(i: MarineIguana) -> bool: return i.state != MarineIguana.BASK)
 		for n: Node3D in all:
 			if c == null or n.global_position.distance_to(player.global_position) < c.global_position.distance_to(player.global_position):
 				c = n
-		if args.has("which"):              # always the same one, by its number
+		if args.has("which") and not all.is_empty():              # always the same one, by its number
 			all = MarineIguana.all if args["track"] == "iguana" else all
-			c = all[int(args["which"]) % all.size()]
+			if not awake.is_empty() and not is_instance_valid(_tracked):
+				_tracked = all[int(args["which"]) % all.size()]
+			c = _tracked if is_instance_valid(_tracked) else c
 		if c and args.has("beside"):
 			# test: --beside=x,y,z --hover: the camera goes along with it, that far to its right, over and behind it
 			var o := String(args["beside"]).split_floats(",")
@@ -717,15 +722,25 @@ func _update_atmosphere(delta: float) -> void:
 	env.ambient_light_color = c.lightened(0.35)
 	env.ambient_light_energy = lerpf(0.6, 0.04, clampf(d / 140.0, 0.0, 1.0)) * lerpf(0.35, 1.0, daylight)
 	if cam_y > 0.0:   # open air: neutral daylight instead of the sea's blue
-		env.ambient_light_color = Color(0.82, 0.83, 0.82).lerp(Color(0.3, 0.4, 0.6), 1.0 - daylight)
-		env.ambient_light_energy = lerpf(0.12, 0.75, daylight)
+		env.ambient_light_color = Color(0.74, 0.82, 0.92).lerp(Color(0.3, 0.4, 0.6), 1.0 - daylight)
+		env.ambient_light_energy = lerpf(0.12, 0.46, daylight)
 	# what the light grid does not reach darkens in a cave too: the diver above all
 	env.ambient_light_energy *= lerpf(1.0, 0.25, _cave_in)
 	# and the eyes get used to it little by little
 	_cave_eyes = lerpf(_cave_eyes, _cave_in, 1.0 - exp(-0.9 * delta))
-	env.tonemap_exposure = 1.15 * lerpf(1.0, 1.9, _cave_eyes)
-	sun.light_energy = _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0)) * lerpf(1.0, Camano.SUN, green)
-	player.sunlit = clampf(sun.light_energy / 1.3, 0.0, 1.0) * daylight * (1.0 - _cave_in)
+	# out in the open air by day there is light enough: no veil of it over everything, but the
+	# hard white sun of the equator, with the shadows it makes
+	_air = move_toward(_air, daylight if cam_y > 0.0 else 0.0, delta * 3.0)
+	sun.light_color = sun.light_color.lerp(sun.light_color * Color(1.16, 0.99, 0.86), _air)
+	sun.light_angular_distance = lerpf(2.0, 0.6, _air)
+	sun.shadow_blur = lerpf(2.6, 1.3, _air)
+	sun.light_specular = lerpf(1.0, 0.3, _air)
+	env.glow_bloom = lerpf(0.14, 0.0, _air)
+	env.glow_intensity = lerpf(1.05, 0.45, _air)
+	env.tonemap_exposure = 1.15 * lerpf(1.0, 1.9, _cave_eyes) * lerpf(1.0, 0.80, _air)
+	var sunny := _light_energy * lerpf(1.0, 0.0, clampf(d / 110.0, 0.0, 1.0)) * lerpf(1.0, Camano.SUN, green)
+	sun.light_energy = sunny * lerpf(1.0, 1.75, _air)
+	player.sunlit = clampf(sunny / 1.3, 0.0, 1.0) * daylight * (1.0 - _cave_in)
 	if god_rays:
 		# sunbeams: by day, under water, fading in the habitat and with the sun low
 		var want := daylight * smoothstep(0.04, 0.45, sun_dir.y) * (1.0 - smoothstep(-0.3, 0.25, cam_y))
@@ -1441,6 +1456,7 @@ func _hide_rocks_in(box: AABB) -> void:
 var _pressed := {}         # --press: entries already down (true) or done (false)
 var _foraged: SeaFood          # --forage: the one he keeps his eyes on
 var _visited: Dweller          # --visit: whose hole he is in front of
+var _tracked: Node3D              # --which
 var _mask_was := -1
 
 
