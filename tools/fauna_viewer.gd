@@ -4,7 +4,8 @@ extends SceneTree
 ##   godot --path . -s tools/fauna_viewer.gd -- surgeonfish [--out=picture.png] [--view=side,head]
 ## --view=NAMES: only those, larger (side, front, top, below, tail, head, sea, seahead, seafar;
 ## beat0..beat3: four moments of its swimming, beat4 from above; walk0..walk3 and graze: the
-## iguana on the ground; puffside, puffface: a puffer full of water; eelhead, eelsea, gape,
+## iguana on the ground; puffside, puffface: a puffer full of water; foldside, foldface, foldtop:
+## a scorpionfish that shows its fins; eelhead, eelsea, gape,
 ## gapefront: a moray, with its mouth shut and open; face, jaw, mouth, abyss:
 ## the Wraith with its mouth open and in the dark).
 
@@ -15,6 +16,7 @@ const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 s
 	"beat4": [90.0, 88.0, 1.12, 0.5, true], "graze": [58.0, 8.0, 0.75, 0.25, false],
 	"walk0": [40.0, 14.0, 1.1, 0.5, false], "walk1": [40.0, 14.0, 1.1, 0.5, false], "walk2": [40.0, 14.0, 1.1, 0.5, false], "walk3": [40.0, 14.0, 1.1, 0.5, false],
 	"gape": [66.0, 4.0, 0.22, 0.075, false], "gapefront": [28.0, 2.0, 0.22, 0.070, true], "eelhead": [80.0, 3.0, 0.24, 0.085, false], "eelsea": [52.0, 8.0, 0.30, 0.10, true],
+	"foldside": [90.0, 0.0, 1.12, 0.5, false], "foldface": [34.0, 24.0, 0.95, 0.35, false], "foldtop": [90.0, 88.0, 1.12, 0.5, false],
 	"puffside": [90.0, 0.0, 1.12, 0.5, false], "puffface": [24.0, 4.0, 1.12, 0.45, true],
 	# these look at a place of the animal: metres across, where it is
 	"lobside": [90.0, 6.0, 0.36, Vector3(0, 0.05, -0.03), false], "lobface": [22.0, 14.0, 0.24, Vector3(0, 0.05, -0.12), false], "lobtop": [90.0, 84.0, 0.36, Vector3(0, 0.05, -0.03), false],
@@ -151,7 +153,7 @@ func _picture(id: String, path: String) -> void:
 		fish.set_instance_shader_parameter("swim_phase", PI * 0.5 * float(views[i].right(1)) if beat else 0.0)
 		fish.set_instance_shader_parameter("swim_amount", 0.30 if walk else (1.0 if beat else 0.0))
 		fish.set_instance_shader_parameter("stride", 3.3 if walk else 1.0)
-		fish.set_instance_shader_parameter("fold", 1.0 if beat and not walk and id == "iguana" else 0.0)
+		fish.set_instance_shader_parameter("fold", 1.0 if (beat and not walk and id == "iguana") or views[i].begins_with("fold") else 0.0)
 		fish.set_instance_shader_parameter("puffed", 1.0 if views[i].begins_with("puff") else 0.0)
 		fish.set_instance_shader_parameter("nod", Vector2(-0.5, 0.25) if views[i] == "graze" else Vector2.ZERO)
 		if id == "wraith":

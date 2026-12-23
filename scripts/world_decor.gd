@@ -1909,6 +1909,8 @@ const SCHOOLS := {
 	"sergeant": [14, 34, Vector3(2.8, 1.3, 2.8), 0, 11.0],       # (these are placed after all the others, see _fish)
 	"rainbow_wrasse": [24, 46, Vector3(1.7, 0.45, 1.7), 0, 14.0],
 	"barberfish": [7, 20, Vector3(1.7, 0.7, 1.7), 0, 32.0],
+	"yellow_snapper": [10, 26, Vector3(2.3, 0.7, 2.3), 0, 30.0],
+	"grunt": [35, 70, Vector3(2.6, 0.7, 2.6), 0, 12.0],
 }
 
 
@@ -1997,6 +1999,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 			elif si % 6 == 2 and isl.get("kind", "") == "island":
 				_creature(root, rng, "manta", sea_point(rng, c, 45.0, 17.0), 60.0)
 	_wrasses_and_barbers(root)
+	_snappers_and_grunts(root)
 	Rookery.people(root)
 
 
@@ -2023,6 +2026,23 @@ static func _wrasses_and_barbers(root: Node3D) -> void:
 				_school(root, rng, "rainbow_wrasse", reef_point(rng, c, 24.0, SCHOOLS["rainbow_wrasse"][4]))
 			elif si % 4 == 1:
 				_school(root, rng, "barberfish", reef_point(rng, c, 26.0, SCHOOLS["barberfish"][4]))
+
+
+## Yellow snappers about the rocky reefs, and dense schools of Galápagos grunts low over the
+## boulders of the shallows: the first of each not far from where the diver starts.
+static func _snappers_and_grunts(root: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1899
+	for i in 4:
+		_school(root, rng, "grunt", reef_point(rng, Vector2.ZERO, 140.0 if i > 0 else 46.0, SCHOOLS["grunt"][4]))
+		_school(root, rng, "yellow_snapper", reef_point(rng, Vector2.ZERO, 150.0 if i > 0 else 58.0, SCHOOLS["yellow_snapper"][4]))
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() > 220.0 and si % 2 == 1:
+				var kind := "grunt" if si % 4 == 1 else "yellow_snapper"
+				_school(root, rng, kind, reef_point(rng, c, 26.0, SCHOOLS[kind][4]))
 
 
 ## n of a kind that share a place, each on its own way.

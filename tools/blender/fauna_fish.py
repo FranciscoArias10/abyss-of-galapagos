@@ -196,15 +196,15 @@ class Fish:
         Q, R = np.meshgrid(q, r, indexing="ij")
         self.model.sheet(Patch(name, P, px, N=N, sway=R * flutter, phase=R * 0.4, q=Q, r=R, s=S, h=H), painter)
 
-    def back_fin(self, name, a, b, rays, painter, px, below=False, sink=0.012, **kw):
+    def back_fin(self, name, a, b, rays, painter, px, below=False, sink=0.012, columns=15, **kw):
         """Along the back from a to b (or under the belly): rays [q, how far back it leans, how
         tall it stands]."""
-        q = np.linspace(0.0, 1.0, 15)
+        q = np.linspace(0.0, 1.0, columns)
         s = a + (b - a) * q
         lean, tall = curve(rays, q).T
         foot = self.bottom(s) + sink if below else self.top(s) - sink
         tip = foot - sink - tall if below else foot + sink + tall
-        self.fin(name, np.column_stack([q, s, foot]), np.column_stack([q, s + lean, tip]), painter, px, columns=15, **kw)
+        self.fin(name, np.column_stack([q, s, foot]), np.column_stack([q, s + lean, tip]), painter, px, columns=columns, **kw)
 
     def paired_fin(self, name, s, h, foot, rays, painter, px, open_=0.6, tilt=0.0, nr=4, cup=0.15, flutter=1.0, phase=0.0, turn=0.0, row=False):
         """A pair of fins on the flanks. Its foot is a line of the skin through (s, h) by foot =

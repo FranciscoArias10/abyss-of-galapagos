@@ -36,6 +36,13 @@ const SWIM := {
 	"boxfish": {"wave_len": 0.60, "amp": 0.004, "still": 0.02, "flutter": 0.012, "flutter_speed": 15.0, "limb_fore": Vector3(0.0226, -0.0166, -0.0262), "beat_fore": Vector4(0.45, 0.55, 0.45, 26.0)},
 	"boxfish_male": {"wave_len": 0.60, "amp": 0.004, "still": 0.02, "flutter": 0.012, "flutter_speed": 15.0, "limb_fore": Vector3(0.0226, -0.0166, -0.0262), "beat_fore": Vector4(0.45, 0.55, 0.45, 26.0)},
 	"porcupinefish": {"brightness": 0.62, "wave_len": 0.80, "amp": 0.022, "flutter": 0.022, "flutter_speed": 8.0, "limb_fore": Vector3(0.0563, 0.0054, -0.0600), "beat_fore": Vector4(0.42, 0.55, 0.45, 16.0)},
+	# the fish of fauna_reef3.py: snappers and grunts in schools; the others sit on the bottom
+	"yellow_snapper": {"wave_len": 0.52, "amp": 0.026, "time_freq": 8.5, "flutter": 0.006},
+	"grunt": {"brightness": 0.62, "wave_len": 0.40, "amp": 0.022, "time_freq": 10.0, "flutter": 0.005},
+	"blenny": {"brightness": 0.90, "wave_len": 0.13, "amp": 0.013, "flutter": 0.0025, "flutter_speed": 4.0, "limb_fore": Vector3(0.0086, -0.0033, -0.0350), "beat_fore": Vector4(0.50, 0.30, 0.30, 24.0)},
+	"scorpionfish": {"brightness": 0.80, "wave_len": 0.36, "amp": 0.024, "flutter": 0.004, "flutter_speed": 2.0, "limb_fore": Vector3(0.0294, -0.0112, -0.0524), "beat_fore": Vector4(0.50, 0.30, 0.30, 8.0),
+			"tuck_fore_a": Vector3(-1.05, 0.0, 0.10), "crest": Vector4(0.0219, 1.02, -0.10, 0.72)},
+	"lizardfish": {"brightness": 0.85, "wave_len": 0.17, "amp": 0.016, "flutter": 0.002, "flutter_speed": 4.0},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
 	"galapagos_shark": {"brightness": 0.62, "wave_len": 2.2, "amp": 0.13, "still": 0.08, "flutter": 0.0, "neck": Vector2(-0.42, 0.50),

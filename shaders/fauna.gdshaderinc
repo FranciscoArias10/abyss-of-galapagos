@@ -21,7 +21,8 @@
 //         antenna (UV2.x -1 its stem, 0..1 along its whip), 8 the tail of a lobster (0..1)
 //   9..10 a lobe at the mouth of the manta: across it from its upper edge, UV2.x along it
 //   (of a penguin, 8 is its tail, UV2.x: how much it bends; of a porcupinefish, 3 is a spine,
-//   UV2.x: metres from its root, NORMAL that of the skin it stands on)
+//   UV2.x: metres from its root, NORMAL that of the skin it stands on; of a scorpionfish, 0.55 to
+//   0.93 is its fin of spines, from the first to the last, see crest)
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -59,6 +60,9 @@ uniform vec3 tuck_hind_a = vec3(0.0);
 uniform vec3 tuck_hind_b = vec3(0.0);
 uniform vec2 neck = vec2(0.0);         // a head that turns (see nod): z where its neck begins, how long it is
 uniform float hip = 0.0;               // >0: z where a tail begins that trails on the ground (see tail)
+// a scorpionfish's fin of spines, which stands up with fold: how long the longest is (m), how far
+// back the first lies, how much farther the last, and by how much they rise (radians)
+uniform vec4 crest = vec4(0.0);
 
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 global uniform vec3 fish_clock;        // seconds of the fish of the day, of those of the night, how dark it is
@@ -71,7 +75,7 @@ instance uniform vec3 dye = vec3(1.0);     // no two seahorses have the same col
 // the whole body bent like a bow, head and tail alike: to its right and up, radians from snout to tail
 instance uniform vec2 curl = vec2(0.0);
 instance uniform float stride = 1.0;   // how much its limbs beat, next to the rest of it
-instance uniform float fold = 0.0;     // 1: its limbs lie along the body, to swim
+instance uniform float fold = 0.0;     // 1: its limbs lie along the body, to swim (or a scorpionfish bristles)
 instance uniform float dry = 0.0;         // out of the water: dull and darker
 instance uniform vec2 nod = vec2(0.0); // the head turned up and to its left, radians
 instance uniform vec2 tail = vec2(0.0);   // the end of the tail swung to its right and up (m)
@@ -481,6 +485,11 @@ void vertex() {
 		T = r * T;
 	} else {
 		VERTEX += NORMAL * UV2.x * flutter * sin(TIME * flutter_speed + own - part * 6.2831853);
+		if (crest.x > 0.0 && part > 0.5) {
+			float back = crest.y + crest.z * (part - 0.55) / 0.38;
+			float up = back - crest.w * fold;
+			VERTEX.yz += crest.x * UV2.x * (vec2(cos(up), sin(up)) - vec2(cos(back), sin(back)));
+		}
 		if (hip > 0.0) {
 			float l = z_head + L - hip;
 			float k = clamp((VERTEX.z - hip) / l, 0.0, 1.0);

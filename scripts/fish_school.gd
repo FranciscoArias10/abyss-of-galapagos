@@ -1,8 +1,8 @@
 class_name FishSchool
 extends MultiMeshInstance3D
 ## A school of fish of the reef, with the day its kind has in Galápagos (HABITS):
-## - salemas and snappers rest by day, close together over the rocks and facing the current,
-##   and at night spread over the sand to feed, each on its own;
+## - salemas, snappers and grunts rest by day, close together over the rocks and facing the
+##   current, and at night spread over the sand to feed, each on its own;
 ## - creolefish hang higher up and dart at the plankton the current brings them, and so do the
 ##   sergeant majors, loosely, over the shallows; they pick at the rocks too;
 ## - surgeonfish and parrotfish rove from rock to rock and go down to crop the algae, nose to
@@ -32,6 +32,8 @@ const HABITS := {
 	"sergeant": [0.3, 8.0, Vector2(20.0, 60.0), Vector2(1.3, 3.0), 1.15, 0.15, SLEEP],
 	"rainbow_wrasse": [0.55, 13.0, Vector2(5.0, 15.0), Vector2(0.6, 1.4), 1.0, 0.35, SLEEP],
 	"barberfish": [0.35, 6.0, Vector2(25.0, 70.0), Vector2(1.0, 2.2), 1.0, 0.25, SLEEP],
+	"yellow_snapper": [0.25, 9.0, Vector2(40.0, 110.0), Vector2(1.0, 2.4), 0.95, 0.0, SCATTER],
+	"grunt": [0.22, 8.0, Vector2(50.0, 130.0), Vector2(0.8, 1.7), 0.70, 0.0, SCATTER],
 }
 ## Who darts about, and how: how often each of them does (1/s), and for how much of that time
 const DARTS := {"creolefish": Vector2(0.15, 0.055), "sergeant": Vector2(0.15, 0.055), "rainbow_wrasse": Vector2(0.34, 0.12)}

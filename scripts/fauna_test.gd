@@ -54,7 +54,7 @@ func watch(game: Game, delta: float) -> void:
 		var sunk := 0.0
 		var part := 0
 		for k in sp.size():
-			var under := Seabed.ground_y(sp[k].x, sp[k].z) - sp[k].y
+			var under := Seabed.ground_y(sp[k].x, sp[k].z) - sp[k].y if st != "buried" else 0.0
 			if under > sunk:
 				sunk = under
 				part = k
@@ -62,7 +62,7 @@ func watch(game: Game, delta: float) -> void:
 			c["ground"] += 1
 			c["deep"] = maxf(c["deep"], sunk)
 			_say(game, kind, "ground", "%.2f m at point %d, %s" % [sunk, part, st], n)
-		for k in sp.size() - 1:
+		for k in sp.size() - 1 if st != "buried" else 0:          # (a lizardfish in the sand belongs there)
 			for layer: int in [1, WorldDecor.LIVING]:
 				_ray.collision_mask = layer
 				_ray.from = sp[k]

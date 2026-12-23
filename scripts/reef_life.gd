@@ -13,6 +13,9 @@ const SERGEANT := [0.30, 2.0, 13.0]
 const HAWKFISH := [0.55, 2.0, 30.0]
 const BOXFISH := [0.36, 3.0, 26.0]
 const PORCUPINEFISH := [0.50, 3.0, 40.0]     # (of the chunks whose rocks have a ledge)
+const BLENNY := [0.60, 1.5, 7.0]             # (of the rocks, up to three in a chunk)
+const SCORPIONFISH := [0.45, 2.0, 30.0]
+const LIZARDFISH := [0.50, 2.0, 27.0]        # (of the chunks with sand beside a rock)
 const START := Vector2i(-1, 0)               # the diver starts at the edge of it: these three are
 const LUCK := 1.7                            # so much more often about it, so that he meets them
 const GOLDEN := 0.14         # how many of the puffers are in their golden phase
@@ -104,7 +107,7 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 				groups -= 1
 	if not (shoal[0] as Array).is_empty():
 		WorldDecor._emit_residents(job, "sergeant", shoal)
-	if not await life._later(job, key, tops, homes):
+	if not await life._later(job, key, tops, homes) or not await life._sitters(job, key, tops, homes):
 		life.free()
 		return false
 	var count := life.fish.size() + life.dwellers.size()
@@ -168,6 +171,36 @@ func _later(job: Dictionary, key: Vector2i, tops: Array[Vector3], homes: Array) 
 			return false
 		if not den.is_empty():
 			_add("porcupinefish", "porcupinefish", den[2] + Vector3.UP * 0.8, 8.0, rng).bed = den
+	return true
+
+
+## Those that sit on the bottom, with random numbers of their own as well: blennies on the
+## shallowest rocks, each with a ground of its own, a scorpionfish among the growths, one or two
+## lizardfish on the sand beside the rocks.
+func _sitters(job: Dictionary, key: Vector2i, tops: Array[Vector3], homes: Array) -> bool:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 9341 + 31, key.y * 33413 + 71))
+	var luck := LUCK if (key - START).length_squared() < 3 else 1.0
+	var some := 0
+	for c in tops:
+		if some < 3 and _deep(c, BLENNY) and rng.randf() < float(BLENNY[0]) * luck:
+			some += 1
+			_add("blenny", "blenny", c, 1.5, rng)
+	var at := _one(tops, SCORPIONFISH, rng, luck)
+	if at != Vector3.INF:
+		_add("scorpionfish", "scorpionfish", at, 2.2, rng)
+	some = rng.randi_range(1, 2) if rng.randf() < float(LIZARDFISH[0]) * luck and not homes.is_empty() else 0
+	for i in 40:
+		if some == 0:
+			break
+		if (i & 7) == 0 and not await WorldDecor._slice(job):
+			return false
+		var e: Dictionary = homes[rng.randi() % homes.size()]
+		var q := (e["xf"] as Transform3D).origin + Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * (float(e["foot"]) + rng.randf_range(0.4, 2.4))
+		q.y = Seabed.ground_y(q.x, q.z) + 0.4
+		if _deep(q, LIZARDFISH) and Terrain.lava_field(q.x, q.z) < 0.15 and Terrain.normal_at(q.x, q.z).y > 0.94 and not Seabed.solid(q) and Caves.near(q, 3.0).is_empty():
+			some -= 1
+			_add("lizardfish", "lizardfish", q, 2.4, rng)
 	return true
 
 

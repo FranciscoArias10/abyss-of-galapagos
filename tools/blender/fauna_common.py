@@ -273,7 +273,7 @@ def relief(P, N, h):
     t[..., 2] = np.maximum(t[..., 2], 0.12)
     # where the texture is squeezed to a point (the tip of a snout) there is no relief to tell
     lu, lv = np.linalg.norm(Pu, axis=-1), np.linalg.norm(Pv, axis=-1)
-    whole = np.minimum(smooth(0.05, 0.30, lu / np.median(lu)), smooth(0.05, 0.30, lv / np.median(lv)))[..., None]
+    whole = np.minimum(smooth(0.05, 0.30, lu / max(np.median(lu), 1e-9)), smooth(0.05, 0.30, lv / max(np.median(lv), 1e-9)))[..., None]
     t = unit(t) * whole + np.array([0.0, 0.0, 1.0]) * (1.0 - whole)
     return unit(t) * 0.5 + 0.5
 
