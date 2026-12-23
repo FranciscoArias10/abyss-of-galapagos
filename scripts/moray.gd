@@ -19,6 +19,7 @@ const GAP := 0.03            # metres between the points of its way
 const KNOTS := 24            # points of its body, snout to tail (eel.gdshader)
 const ROOM := 0.075          # metres of water it wants round itself out in the open
 const RANGE := 7.0           # how far from its hole it hunts
+const CLEAR := 0.52          # metres it keeps between its way and the diver's body
 const DAYLIGHT := 0.10       # metres into the rock at which most of the light is left behind
 enum {PEER, HIDE, STRIKE, HUNT, RETURN}
 const MOODS := ["peer", "hide", "strike", "hunt", "return"]
@@ -49,13 +50,20 @@ var _pace := 0.0
 var _hurry := 0.0
 var _phase := 0.0
 var _stuck := 0
+var _back := 0.0             # metres it still has to draw back, tail first
+var _backs := 0              # how often it has had to since it last got on
 var _homing := false         # the end of _path lies in its hole
 var _left := 0.0             # where along _path it came out of the rock, and where it goes into it again
 var _entered := INF
+var _diver := PackedVector3Array([Vector3.UP * 1000.0, Vector3.UP * 1001.0])    # his body, feet and head
+var _company: Array[Dweller] = []            # who else lives about there and may lie in its way
+var _company_t := 0.0
+var _about: Array[Array] = []                # the bodies of those now, and how far it keeps from each
 var _skin: ShaderMaterial
 var _ups := PackedVector3Array()
 var _light := PackedFloat32Array()
 var _ball := PhysicsShapeQueryParameters3D.new()
+var _slim := PhysicsShapeQueryParameters3D.new()
 var _ups_set := false
 
 
@@ -78,6 +86,10 @@ func setup(species: String, hole: PackedVector3Array, doors: Vector2i, open: Arr
 	ball.radius = float(_cfg[5]) * size + ROOM
 	_ball.shape = ball
 	_ball.collision_mask = _ray.collision_mask
+	var slim := SphereShape3D.new()
+	slim.radius = float(_cfg[5]) * size
+	_slim.shape = slim
+	_slim.collision_mask = _ray.collision_mask
 	_skin = mesh.surface_get_material(0).duplicate() as ShaderMaterial
 	_skin.set_shader_parameter("lying", 1.0)
 	_skin.set_shader_parameter("grown", size)
@@ -147,6 +159,7 @@ func _wake(space: PhysicsDirectSpaceState3D) -> bool:
 func _live(delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 	var night := SeaCreature._night()
 	var body := SeaCreature.diver_line(pl)
+	_diver = body
 	if _mood >= HUNT:
 		_hunt(delta, pl, body, space, night)
 	else:
@@ -278,6 +291,8 @@ func _leave() -> void:
 	_turns.append(home + (_doors[_door]["way"] as Vector3) * 0.45)
 	_homing = false
 	_stuck = 0
+	_back = 0.0
+	_backs = 0
 	_go(HUNT, _rng.randf_range(80.0, 200.0))
 
 
@@ -304,15 +319,25 @@ func _hunt(delta: float, pl: Player, body: PackedVector3Array, space: PhysicsDir
 	_hurry = move_toward(_hurry, 1.0 if near < 1.3 else 0.0, delta * (4.0 if near < 1.3 else 0.5))
 	if _mood == HUNT and (night < 0.45 or _mood_t <= 0.0):
 		_go(RETURN, 0.0)
+	_look_round(delta)
+	if near < 3.0 or not _about.is_empty():
+		_give_way()
+		end = (_path.size() - 1) * GAP
 	# the way on is laid while there is still some left
-	if end - _s < 0.35 and not _homing:
+	if end - _s < 0.35 and not _homing and _back <= 0.0:
 		if _go_on(pl, space):
 			_stuck = 0
+			_backs = 0
 		else:
 			_stuck += 1
-			if _stuck > 40:
+			if _stuck > 10 and _pace < 0.05:
+				# no room to turn here: any eel swims backwards as well
 				_stuck = 0
-				_go(RETURN, 0.0)
+				_backs += 1
+				_back = minf(0.25 + 0.15 * _backs, _s - _long - 0.05)
+				if _backs > 3:
+					_backs = 0
+					_go(RETURN, 0.0)
 		end = (_path.size() - 1) * GAP
 	_pause -= delta
 	var pace: float = float(_cfg[2]) * (1.0 + 2.2 * _hurry)
@@ -321,9 +346,19 @@ func _hunt(delta: float, pl: Player, body: PackedVector3Array, space: PhysicsDir
 	elif _pause < -5.0 and _rng.randf() < 0.25 * delta:
 		_pause = _rng.randf_range(1.0, 3.5)          # it has smelt something under a stone
 	pace = minf(pace, maxf(end - _s, 0.0) * 2.5)
+	if _back > 0.0:
+		pace = -0.24
 	_pace = move_toward(_pace, pace, delta * 0.8)
-	_s = minf(_s + _pace * delta, end)
-	_phase += delta * (2.2 + 9.0 * _pace)
+	var was := _s
+	_s = clampf(_s + _pace * delta, minf(_long, _s), end)
+	_phase += delta * (9.0 * _pace + (2.2 if _pace >= 0.0 else -2.2))
+	if _back > 0.0:
+		_back -= maxf(was - _s, 0.05 * delta)
+		if _back <= 0.0:
+			var n := int(_s / GAP) + 2
+			_path.resize(n)
+			_loose.resize(n)
+			end = (n - 1) * GAP
 	if _homing and end - _s < 0.02:
 		# home: its head is in the doorway at the other end of its hole
 		_face(1 - _door if _doors.size() > 1 else _door)
@@ -341,7 +376,60 @@ func _hunt(delta: float, pl: Player, body: PackedVector3Array, space: PhysicsDir
 		_s -= spare * GAP
 		_left -= spare * GAP
 		_entered -= spare * GAP
-	_lie_on_way(body)
+	_lie_on_way(space)
+
+
+func _look_round(delta: float) -> void:
+	_company_t -= delta
+	if _company_t <= 0.0:
+		_company_t = 0.4
+		_company.clear()
+		for w: Dweller in get_tree().get_nodes_in_group("dwellers"):
+			if w != self and w.visible and w.global_position.distance_to(line[0]) < _long + 3.0:
+				_company.append(w)
+	_about.clear()
+	for w in _company:
+		if is_instance_valid(w) and w.visible:
+			var keep := float(w.call("girth")) + girth() + 0.06
+			_about.append([w.call("spine"), keep])
+			if w is Moray and w._mood >= HUNT:
+				_about.append([(w as Moray).ahead(), keep])
+
+
+## Where it is about to go: some points of the way it has laid before it.
+func ahead() -> PackedVector3Array:
+	var at := PackedVector3Array([line[0]])
+	for i in range(int(_s / GAP) + 4, _path.size() + 3, 4):
+		at.append(_path[mini(i, _path.size() - 1)])
+		if at.size() == 12:
+			break
+	return at
+
+
+## Its way does not lead through the diver, nor through another animal: what was laid of it past
+## where they are now is forgotten, and from there it finds another.
+func _give_way() -> void:
+	var head := int(_s / GAP)
+	for i in range(head + 2, mini(_path.size(), int(_entered / GAP)) if _homing else _path.size(), 2):
+		if _room_at(_path[i]) < -0.04:
+			var n := maxi(i - 5, head + 3)
+			if n < _path.size():
+				_path.resize(n)
+				_loose.resize(n)
+				_homing = false
+				_entered = INF
+			return
+
+
+## How much more water than it wants there is between it at p and whoever is nearest (m).
+func _room_at(p: Vector3) -> float:
+	var room := Geometry3D.get_closest_point_to_segment(p, _diver[0], _diver[1]).distance_to(p) - CLEAR
+	for other in _about:
+		var body: PackedVector3Array = other[0]
+		var step := 3 if body.size() > 12 else 1
+		for k in range(0, body.size() - 1, step):
+			room = minf(room, Geometry3D.get_closest_point_to_segment(p, body[k], body[mini(k + step, body.size() - 1)]).distance_to(p) - float(other[1]))
+	return room
 
 
 ## How much of the daylight gets that far into the rock (m; below 0: it is out of it).
@@ -350,9 +438,9 @@ func _day_in(deep: float) -> float:
 
 
 ## Its body: along the way of its head, swung from side to side.
-func _lie_on_way(diver: PackedVector3Array) -> void:
+func _lie_on_way(space: PhysicsDirectSpaceState3D) -> void:
 	var step := _long / (KNOTS - 1)
-	var effort := clampf(_pace / 0.34, 0.12, 1.7)
+	var effort := clampf(absf(_pace) / 0.34, 0.12, 1.7)
 	var last := _path.size() - 1
 	for k in KNOTS:
 		var at := (_s - k * step) / GAP
@@ -370,12 +458,17 @@ func _lie_on_way(diver: PackedVector3Array) -> void:
 			var way := _path[mini(i + 2, last)] - _path[maxi(i - 2, 0)]
 			var side := way.cross(Vector3.UP).normalized()
 			p += side * sin(_phase - q * 9.5) * loose * effort * _long * (0.008 + 0.034 * q)
-			# round the diver, not through him
-			var c := Geometry3D.get_closest_point_to_segment(p, diver[0], diver[1])
+			# round the diver, not through him, as far as the rock leaves it room
+			var c := Geometry3D.get_closest_point_to_segment(p, _diver[0], _diver[1])
 			var off := p - c
 			var d := off.length()
 			if d < 0.44:
-				p += off / maxf(d, 0.01) * (0.44 - d) * loose
+				var by := (0.44 - d) * loose
+				off /= maxf(d, 0.01)
+				var h := _hit(p, p + off * (by + girth()), space)
+				if not h.is_empty():
+					by = clampf((h["position"] as Vector3).distance_to(p) - girth(), 0.0, by)
+				p += off * by
 		line[k] = p
 
 
@@ -405,8 +498,9 @@ func _go_on(pl: Player, space: PhysicsDirectSpaceState3D) -> bool:
 	else:
 		flat = flat.rotated(Vector3.UP, _rng.randfn(0.0, 0.45))
 	var eye := pl.global_position
-	for t in 5:
-		var turn: float = [0.0, 0.5, -0.5, 1.15, -1.15][t] * (1.0 if _rng.randf() < 0.5 else -1.0)
+	# (with something in the way for a while it turns right round)
+	for t in (9 if _stuck > 4 else 5):
+		var turn: float = [0.0, 0.5, -0.5, 1.15, -1.15, 1.8, -1.8, 2.5, -2.5][t] * (1.0 if _rng.randf() < 0.5 else -1.0)
 		var to := flat.rotated(Vector3.UP, turn)
 		var hop := _rng.randf_range(0.55, 0.95)
 		if goal != Vector3.INF:
@@ -416,7 +510,7 @@ func _go_on(pl: Player, space: PhysicsDirectSpaceState3D) -> bool:
 		if h.is_empty():
 			continue
 		b.y = (h["position"] as Vector3).y + _rng.randf_range(0.03, 0.14) + float(_cfg[5]) * size + ROOM
-		if b.y > Water.lowest_surface() - 1.0 or b.distance_to(eye) < 1.4 or (b.y > a.y + 0.75):
+		if b.y > Water.lowest_surface() - 1.0 or b.distance_to(eye) < minf(1.4, a.distance_to(eye) + 0.05) or (b.y > a.y + 0.75):
 			continue
 		if _stretch(a, a + way * hop * 0.42, b, b, 1.0, space):
 			if _mood == HUNT:
@@ -458,14 +552,17 @@ func _enter(a: Vector3, way: Vector3, space: PhysicsDirectSpaceState3D) -> bool:
 func _stretch(a: Vector3, c1: Vector3, c2: Vector3, b: Vector3, loose: float, space: PhysicsDirectSpaceState3D, door := 0.0) -> bool:
 	var was := a
 	var l := 0.0
+	var far := _room_at(a)
 	for i in 4:
 		var p := a.bezier_interpolate(c1, c2, b, (i + 1) / 4.0)
+		var d := minf(_room_at(p), _room_at((was + p) * 0.5))
+		if d < 0.0 and d < far + 0.02:
+			return false
+		far = d
 		var to := p
 		if door > 0.0 and i == 3:
 			to = p + (was - p).limit_length(door)
-		_ball.transform = Transform3D(Basis.IDENTITY, was)
-		_ball.motion = to - was
-		if space.cast_motion(_ball)[0] < 0.999:
+		if not _free(was, to, space):
 			return false
 		l += was.distance_to(p)
 		was = p
@@ -482,14 +579,23 @@ func _stretch(a: Vector3, c1: Vector3, c2: Vector3, b: Vector3, loose: float, sp
 	return true
 
 
+## Whether there is room for it from a to b. (A ball does not feel the rock it touches where it
+## sets out, as before the door: so there go a thinner one and a ray as well.)
+func _free(a: Vector3, b: Vector3, space: PhysicsDirectSpaceState3D) -> bool:
+	for q: PhysicsShapeQueryParameters3D in [_ball, _slim]:
+		q.transform = Transform3D(Basis.IDENTITY, a)
+		q.motion = b - a
+		if space.cast_motion(q)[0] < 0.999:
+			return false
+	return _hit(a, b, space).is_empty()
+
+
 ## Keeps the places it has gone by, without the rounds: when it comes near one it has been to
 ## and the way there is free, what lies between is forgotten.
 func _remember(b: Vector3, space: PhysicsDirectSpaceState3D) -> void:
 	for i in _turns.size() - 2:
 		if _turns[i].distance_to(b) < 1.1:
-			_ball.transform = Transform3D(Basis.IDENTITY, b)
-			_ball.motion = _turns[i] - b
-			if space.cast_motion(_ball)[0] > 0.999:
+			if _free(b, _turns[i], space):
 				_turns.resize(i + 1)
 				break
 	_turns.append(b)
