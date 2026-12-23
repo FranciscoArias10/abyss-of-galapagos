@@ -634,7 +634,13 @@ func _pose() -> Transform3D:
 	elif kind == "grouper":
 		lift = 0.22
 	var yaw := _place.z + (0.22 * sin(_clock * 0.5 + _own * 9.0) if _mood == FEED else 0.0)
-	return Transform3D(Seabed.basis_up(up, yaw, 1.0) * Basis(Vector3.RIGHT, tilt), Vector3(_place.x, Seabed.ground_y(_place.x, _place.y), _place.y) + up * lift * size)
+	var lies := Transform3D(Seabed.basis_up(up, yaw, 1.0) * Basis(Vector3.RIGHT, tilt), Vector3(_place.x, Seabed.ground_y(_place.x, _place.y), _place.y) + up * lift * size)
+	if kind == "turtle":
+		# where the ground rises before it, it holds its head clear of it
+		var neck := -float(TRUNK[kind][0]) * size
+		var nose := lies * Vector3(0.0, 0.0, -neck)
+		lies.basis *= Basis(Vector3.RIGHT, clampf((Seabed.ground_y(nose.x, nose.z) + 0.05 * size - nose.y) / neck, 0.0, 0.4))
+	return lies
 
 
 ## Comes down onto its place and stays there; false while it still has to swim there.

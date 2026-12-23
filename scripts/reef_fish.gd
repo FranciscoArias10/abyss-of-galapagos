@@ -67,6 +67,8 @@ var _foe_at := Vector3.INF   # (one of a shoal)
 var _darts := 0              # how often it has gone at this diver
 var _calm := 0.0             # seconds until it does so again
 var _feel := 0
+var _held := 0.0             # how long there has been no room to turn
+var _round := 0.0            # it turns the long way round, to this side
 var _low := -INF             # the rock or the ground under it
 var _curl := Vector2.ZERO
 var _puffed := 0.0
@@ -636,7 +638,7 @@ func _swim(want: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceSta
 		if not h.is_empty():
 			_p = was
 			vel = vel.slide(h["normal"]) * 0.5
-	_turn(delta)
+	_turn(delta, space)
 	_place()
 
 
@@ -671,7 +673,7 @@ func _feel_round(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 		vel.y = maxf(vel.y, 0.0)
 
 
-func _turn(delta: float) -> void:
+func _turn(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 	var look := _face if _face != Vector3.ZERO else (vel if vel.length() > 0.05 else Vector3.ZERO)
 	var rate: float = _cfg[2]
 	if _mood == CHASE or _mood == FLEE:
@@ -681,7 +683,23 @@ func _turn(delta: float) -> void:
 	if look != Vector3.ZERO:
 		look = look.normalized()
 		if Vector2(look.x, look.z).length() > 0.05:
-			_yaw = lerp_angle(_yaw, atan2(-look.x, -look.z), 1.0 - exp(-rate * delta))
+			var by := angle_difference(_yaw, atan2(-look.x, -look.z))
+			if _round != 0.0 and signf(by) != _round and absf(by) > 0.15:
+				by += _round * TAU
+			else:
+				_round = 0.0
+			_yaw = wrapf(_yaw + clampf(by, -PI, PI) * (1.0 - exp(-rate * delta)), -PI, PI)
+			if absf(angle_difference(was, _yaw)) > 0.25 * delta:
+				# not where its tail would sweep through something: it draws away from that, or turns
+				# the other way round (hemmed in on all sides, it turns all the same after a while)
+				var back := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)).z * (_tail + 0.03)
+				var h := _hit(_p, _p + back, space)
+				_held = _held + delta if not h.is_empty() else maxf(_held - 2.0 * delta, 0.0)
+				if _held > 0.35 and _round == 0.0:
+					_round = -signf(by)
+				if not h.is_empty() and fmod(_held, 4.0) < 2.5:
+					_yaw = was
+					_p += (h["normal"] as Vector3) * minf(back.length() - (h["position"] as Vector3).distance_to(_p), 0.5 * delta)
 		level = asin(clampf(look.y, -1.0, 1.0))
 		if _face == Vector3.ZERO:
 			level = clampf(level, -0.7, 0.7)
