@@ -1885,7 +1885,9 @@ const SCHOOLS := {
 	"snapper": [22, 45, Vector3(2.4, 0.9, 2.4), 9, 28.0],
 	"salema": [80, 130, Vector3(2.6, 1.0, 2.6), 6, 20.0],
 	"creolefish": [25, 45, Vector3(3.8, 1.3, 3.8), 6, 40.0],
-	"sergeant": [14, 34, Vector3(2.8, 1.3, 2.8), 0, 11.0],       # (placed after all the others, see _fish)
+	"sergeant": [14, 34, Vector3(2.8, 1.3, 2.8), 0, 11.0],       # (these are placed after all the others, see _fish)
+	"rainbow_wrasse": [24, 46, Vector3(1.7, 0.45, 1.7), 0, 14.0],
+	"barberfish": [7, 20, Vector3(1.7, 0.7, 1.7), 0, 32.0],
 }
 
 
@@ -1973,7 +1975,33 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 				_scattered(root, rng, "galapagos_shark", sea_point(rng, c, 35.0, 14.0), rng.randi_range(2, 4), 50.0)
 			elif si % 6 == 2 and isl.get("kind", "") == "island":
 				_creature(root, rng, "manta", sea_point(rng, c, 45.0, 17.0), 60.0)
+	_wrasses_and_barbers(root)
 	Rookery.people(root)
+
+
+## Rainbow wrasses over the shallow rocks of every coast, and groups of barberfish at theirs: one
+## near each school of hammerheads, so that these have somebody to clean them.
+static func _wrasses_and_barbers(root: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1845
+	for i in 9:
+		# the first two not far from where the diver starts
+		_school(root, rng, "rainbow_wrasse", reef_point(rng, Vector2.ZERO, 150.0 if i > 1 else 42.0, SCHOOLS["rainbow_wrasse"][4]))
+	for i in 4:
+		_school(root, rng, "barberfish", reef_point(rng, Vector2.ZERO, 130.0, SCHOOLS["barberfish"][4]))
+	for c in SeaCreature.all.duplicate():
+		if c.kind == "shark" and not c.pack.is_empty() and c.pack[0] == c and not FishSchool.all.any(func(s: FishSchool) -> bool: return s.multimesh.mesh.resource_name == "barberfish" and Vector2(s.anchor.x - c.home.x, s.anchor.z - c.home.z).length() < 40.0):
+			_school(root, rng, "barberfish", reef_point(rng, Vector2(c.home.x, c.home.z), 48.0, 30.0))
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() < 220.0:
+				continue
+			if si % 2 == 0:
+				_school(root, rng, "rainbow_wrasse", reef_point(rng, c, 24.0, SCHOOLS["rainbow_wrasse"][4]))
+			elif si % 4 == 1:
+				_school(root, rng, "barberfish", reef_point(rng, c, 26.0, SCHOOLS["barberfish"][4]))
 
 
 ## n of a kind that share a place, each on its own way.

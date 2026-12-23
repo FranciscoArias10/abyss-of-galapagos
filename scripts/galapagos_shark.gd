@@ -120,11 +120,6 @@ func _wish(delta: float, pl: Player, far: bool) -> Vector3:
 	return on
 
 
-func _go(mood: int, t: float) -> void:
-	_mood = mood
-	_mood_t = t
-
-
 func _animate(delta: float, spd: float) -> void:
 	super(delta, spd)
 	_hunch = lerpf(_hunch, 1.0 if _mood == WARN else 0.0, 1.0 - exp(-3.2 * delta))

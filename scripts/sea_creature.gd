@@ -2,7 +2,8 @@ class_name SeaCreature
 extends Node3D
 ## The large animals of the open water, each with the day it has in Galápagos:
 ## - scalloped hammerheads keep together by day, a slow school along the slope, all one way,
-##   that bends away from a diver; at night they scatter, each to hunt on its own;
+##   that bends away from a diver; now and then one of them leaves the others and circles over
+##   the rock of the barberfish, which clean it; at night they scatter, each to hunt on its own;
 ## - eagle rays glide about in small groups and go down to the sand to dig for clams, nose
 ##   first, in a cloud of silt;
 ## - green turtles crop the algae of the lava, go up for a few breaths, sleep on the bottom;
@@ -42,6 +43,11 @@ const SHOAL := {"manta": -6.4, "galapagos_shark": -4.4, "penguin": -1.2}     # w
 const SUPPLE := {"grouper": 0.7, "sea_lion": 1.25}   # radians their body bends at most into a turn
 const LEAN := {"ray": 0.9, "grouper": 0.08, "manta": 1.7, "penguin": 0.25}     # how much it leans into a turn; the others 0.4
 const OVER := 3.4             # metres over its place on the ground at which it comes (_find_place)
+## Who comes to be cleaned: the room it needs round its place, how far that is over the rocks,
+## the circle it swims there (m) and its pace (m/s)
+const CLEANED := {"manta": [3.4, 1.9, 2.7, 0.46], "shark": [3.0, 1.6, 2.3, 0.60]}
+## A hammerhead from its gills to behind its first fin: where, half its width, half its height, its middle (m at size 1)
+const SLICES := [[-0.71, 0.162, 0.158, 0.016], [-0.30, 0.195, 0.201, 0.022], [0.19, 0.136, 0.155, 0.019]]
 const FLESH := 32            # the physics layer of the bodies of the animals: the diver bumps into them
 enum {ROAM, VISIT, BREATHE, FEED, REST, STRIKE, ASHORE, WARN, BOLT, SKIM, CLEAN, LEAP}
 const MOODS := ["roam", "visit", "breathe", "feed", "rest", "strike", "ashore", "warn", "bolt", "skim", "clean", "leap"]
@@ -96,6 +102,7 @@ var _bubbles: GPUParticles3D
 var _bubble_t := 0.0
 var _curl := Vector2.ZERO    # how the body is bent (to its right and up)
 var _was_fwd := Vector3.ZERO
+var _station := Vector3.INF   # the middle of its circle over the fish that clean it
 
 
 # ----------------------------------------------------------------- bodies
@@ -335,7 +342,7 @@ func slept(seconds: float) -> void:
 func _mind(delta: float, pl: Player, far: bool) -> Vector3:
 	match kind:
 		"shark", "ray":
-			return _keep_company(far)
+			return _keep_company(delta, far)
 		"turtle":
 			return _browse(delta, pl, far)
 		"grouper":
@@ -376,7 +383,7 @@ func _swim(desired: Vector3, delta: float, pl: Player, space: PhysicsDirectSpace
 	var speed: float = _cfg[0]
 	var landing := _mood == FEED or _mood == REST
 	# out of the diver's way, and out of each other's
-	var shy: float = _cfg[4]
+	var shy: float = _cfg[4] * (0.45 if _mood == CLEAN and kind == "shark" else 1.0)
 	if pl and _wary():
 		var away := here - pl.global_position
 		var d := away.length()
@@ -453,7 +460,7 @@ func _swim(desired: Vector3, delta: float, pl: Player, space: PhysicsDirectSpace
 	var fwd_h := Vector3(vel.x, 0.0, vel.z)
 	fwd_h = fwd_h.normalized() if fwd_h.length_squared() > 0.001 else Vector3.FORWARD
 	var g_nose := Terrain.height_fast(p.x + fwd_h.x * 2.0, p.z + fwd_h.z * 2.0)
-	_low = move_toward(_low, 0.45 if landing and _place_near(p, 5.0) else alt.x, 0.5 * delta)
+	_low = move_toward(_low, 0.45 if landing and _place_near(p, 5.0) else (1.5 if _mood == CLEAN and kind == "shark" else alt.x), 0.5 * delta)
 	if wide > 0.0:
 		# neither do the tips of its wings touch the slope
 		var tip := global_transform.basis.x * wide * 1.3
@@ -518,7 +525,10 @@ func _turn_to(delta: float) -> void:
 	fwd.y = clampf(fwd.y, min_fy, steep)
 	var yaw_rate := old_fwd.signed_angle_to(fwd, Vector3.UP) / maxf(delta, 0.001)
 	var most := 0.95 if kind == "manta" else 0.6
-	_bank = lerpf(_bank, clampf(-yaw_rate * float(LEAN.get(kind, 0.4)), -most, most), 1.0 - exp(-2.0 * delta))
+	var lean := clampf(-yaw_rate * float(LEAN.get(kind, 0.4)), -most, most)
+	if _mood == CLEAN and kind == "shark":
+		lean += 0.42 * sin(_clock * 0.38)       # it shows them one side and then the other
+	_bank = lerpf(_bank, lean, 1.0 - exp(-2.0 * delta))
 	_turn = lerpf(_turn, clampf(yaw_rate * 0.6, -0.5, 0.5), 1.0 - exp(-3.0 * delta))
 	var b := Basis.looking_at(fwd.normalized(), Vector3.UP)
 	b = b.rotated(fwd.normalized(), _bank)
@@ -686,7 +696,7 @@ func _settle(delta: float) -> bool:
 
 ## Sharks and rays: one leads, the others keep their places beside and behind it. At night
 ## each hammerhead goes its own way; the rays go down to dig together.
-func _keep_company(far: bool) -> Vector3:
+func _keep_company(delta: float, far: bool) -> Vector3:
 	var speed: float = _cfg[0]
 	var on := (target - global_position).normalized() * speed
 	var lead: SeaCreature = pack[0] if not pack.is_empty() else self
@@ -702,14 +712,98 @@ func _keep_company(far: bool) -> Vector3:
 			for c in (pack if not pack.is_empty() else [self] as Array[SeaCreature]):
 				if c._find_place(global_position, 11.0, FEED):
 					c._mood_t = _rng.randf_range(16.0, 34.0)
+	elif _mood == CLEAN:
+		if not far and _night() < 0.4:
+			return _hang(delta, speed)
+		_go(ROAM, 60.0)
 	elif _night() > 0.35 + 0.5 * _own:
 		return on * 1.25
+	elif _mood_t <= 0.0 and lead != self and not far and _night() < 0.3:
+		_mood_t = _rng.randf_range(8.0, 16.0)
+		if not pack.any(func(c: SeaCreature) -> bool: return c._mood == CLEAN) and _find_station():
+			_go(CLEAN, _rng.randf_range(45.0, 80.0))       # one at a time
 	if lead == self or lead._mood == FEED:
 		return on
 	var f := Vector3(lead.vel.x, 0.0, lead.vel.z).normalized()
 	var at := lead.global_position + f.cross(Vector3.UP) * _slot.x + Vector3.UP * _slot.y - f * _slot.z
 	at += 0.5 * Vector3(sin(_clock * 0.23 + _own * 9.0), 0.7 * sin(_clock * 0.31 + _own * 17.0), sin(_clock * 0.19 + _own * 31.0))
 	return (lead.vel + (at - global_position).limit_length(6.0) * 0.4).limit_length(speed * 1.7)
+
+
+func _go(mood: int, t: float) -> void:
+	_mood = mood
+	_mood_t = t
+
+
+## A place over the nearest fish that clean, with water enough all round it.
+func _find_station() -> bool:
+	var fish: FishSchool = null
+	var best := minf(radius * 1.2, 72.0)
+	for s in FishSchool.all:
+		if s.multimesh.mesh.resource_name in FishSchool.CLEANERS and s.middle().y < -7.0:
+			var d := s.middle().distance_to(global_position)
+			if d < best and not all.any(func(c: SeaCreature) -> bool: return c != self and c._mood == CLEAN and c._station.distance_to(s.middle()) < 9.0):
+				best = d
+				fish = s
+	if fish == null:
+		return false
+	var cfg: Array = CLEANED[kind]
+	var space := get_world_3d().direct_space_state
+	for i in 8:
+		var q := fish.middle() + Vector3(_rng.randf_range(-3.0, 3.0), 0.0, _rng.randf_range(-3.0, 3.0))
+		var top := Terrain.height_fast(q.x, q.z)
+		for k in 9:
+			_ray.from = q + (Vector3.RIGHT.rotated(Vector3.UP, k * TAU / 8.0) * float(cfg[0]) if k < 8 else Vector3.ZERO)
+			_ray.from.y = Water.lowest_surface() - 1.0
+			_ray.to = _ray.from + Vector3.DOWN * 50.0
+			var h := space.intersect_ray(_ray)
+			if not h.is_empty():
+				top = maxf(top, (h["position"] as Vector3).y)
+		q.y = maxf(top, fish.middle().y) + float(cfg[1])
+		if q.y < Water.lowest_surface() - 2.6 and q.y - top < 7.0:
+			_station = q
+			return true
+	return false
+
+
+## Round and round over them, as slowly as it can swim.
+func _hang(delta: float, speed: float) -> Vector3:
+	if _mood_t <= 0.0:
+		_go(ROAM, _rng.randf_range(40.0, 90.0))
+		_pick_target()
+	var cfg: Array = CLEANED[kind]
+	var o := global_position - _station
+	var up := clampf(-o.y * 0.5, -0.35, 0.35) * speed
+	o.y = 0.0
+	var r := maxf(o.length(), 0.01)
+	if r > 6.0:
+		_mood_t += delta            # it is not there yet
+		_late += delta
+		if _late > 60.0:
+			_late = 0.0
+			_mood_t = 0.0
+		return -o / r * speed + Vector3.UP * (up + 0.1)
+	_late = 0.0
+	var round_ := o.cross(Vector3.UP) / r
+	if round_.dot(-global_transform.basis.z) < 0.0:
+		round_ = -round_
+	return (round_ - o / r * clampf((r - float(cfg[2])) * 0.6, -0.8, 0.8)).normalized() * float(cfg[3]) + Vector3.UP * up
+
+
+## Where the fish of number `own` (0..TAU) finds something to do on its skin just now; y: out of the skin.
+func spot(own: float, t: float) -> Transform3D:
+	var k := floorf(t / 5.0 + own)
+	var u := fposmod(sin(k * 12.9898 + own * 3.7) * 43758.5, 1.0) * 1.98
+	var a := lerpf(-0.25, 1.05, fposmod(k * 0.618 + own, 1.0))
+	var p: Array = SLICES[int(u)]
+	var q: Array = SLICES[int(u) + 1]
+	u -= int(u)
+	var wide := lerpf(p[1], q[1], u)
+	var tall := lerpf(p[2], q[2], u)
+	var side := 1.0 if own < PI else -1.0
+	var b := global_transform.basis.orthonormalized()
+	var out := (b.x * side * cos(a) / wide + b.y * sin(a) / tall).normalized()
+	return Transform3D(Basis(b.z.cross(out), out, b.z), global_transform * (Vector3(side * cos(a) * wide, lerpf(p[3], q[3], u) + sin(a) * tall, lerpf(p[0], q[0], u)) * size))
 
 
 ## A green turtle's day: crop the algae, swim a little, go up for air, sleep on the bottom;

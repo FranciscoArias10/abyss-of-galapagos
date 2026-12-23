@@ -68,6 +68,10 @@ func watch(game: Game, delta: float) -> void:
 				_ray.from = sp[k]
 				_ray.to = sp[k + 1]
 				var hit := space.intersect_ray(_ray)
+				if hit.is_empty():             # (a convex shape is not seen from within)
+					_ray.from = sp[k + 1]
+					_ray.to = sp[k]
+					hit = space.intersect_ray(_ray)
 				if not hit.is_empty() and not (hit["collider"] as Node).get_parent() is Terrain:
 					var what := "rock" if layer == 1 else "coral"
 					c[what] += 1

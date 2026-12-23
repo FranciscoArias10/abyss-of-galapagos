@@ -10,8 +10,14 @@ extends MeshInstance3D
 ## - the guineafowl puffer rows about slowly, nips at the corals and, when there is no getting
 ##   away, fills itself with water;
 ## - the trumpetfish hangs head down beside a sea fan or drifts along like a stick, rides over
-##   the back of a larger fish to get near its prey, and darts.
-## At night all of them lie low by the rocks. No part of them goes through rock, coral, the
+##   the back of a larger fish to get near its prey, and darts;
+## - the coral hawkfish has nothing in it to hold it up: it sits on a coral or a rock, propped
+##   on its breast fins, darts at what drifts by and hops from perch to perch;
+## - the spotted boxfish, a male and his females, row along like little boxes and pick at the
+##   rock; when the light goes he takes one of them up, side by side, to spawn;
+## - the porcupinefish hangs under a ledge by day; at night it goes about alone, cracks shells
+##   and urchins, and stands its spines up when it fills itself with water.
+## At night the others lie low by the rocks. No part of them goes through rock, coral, the
 ## ground or the diver.
 
 const KINDS := {
@@ -22,11 +28,18 @@ const KINDS := {
 	"hogfish_male": [0.48, 2.2, 2.2, Vector2(0.55, 1.6), 1.05, 0.038, 6.5],
 	"puffer": [0.17, 0.75, 2.0, Vector2(0.25, 0.8), 0.95, 0.048, 10.0],
 	"trumpetfish": [0.15, 1.3, 1.5, Vector2(0.5, 1.4), 1.15, 0.017, 5.0],
+	"hawkfish": [0.35, 2.0, 6.0, Vector2(0.10, 0.30), 0.50, 0.012, 9.0],
+	"boxfish": [0.15, 0.80, 1.9, Vector2(0.20, 0.80), 0.95, 0.030, 13.0],
+	"boxfish_male": [0.17, 0.85, 1.9, Vector2(0.25, 0.90), 1.00, 0.030, 13.0],
+	"porcupinefish": [0.24, 0.95, 1.5, Vector2(0.40, 1.20), 1.00, 0.070, 6.5],
 }
-const SIZES := {"damselfish": Vector2(0.72, 1.10), "hogfish": Vector2(0.75, 1.10), "hogfish_male": Vector2(0.88, 1.12), "puffer": Vector2(0.80, 1.15), "trumpetfish": Vector2(0.80, 1.15)}
-const SEEN := 44.0           # metres from which they are there at all
-enum {ROAM, STAY, FEED, CHASE, VISIT, HANG, SHADOW, PUFF, FLEE, SLEEP}
-const MOODS := ["roam", "stay", "feed", "chase", "visit", "hang", "shadow", "puff", "flee", "sleep"]
+const SIZES := {"damselfish": Vector2(0.72, 1.10), "hogfish": Vector2(0.75, 1.10), "hogfish_male": Vector2(0.88, 1.12), "puffer": Vector2(0.80, 1.15), "trumpetfish": Vector2(0.80, 1.15),
+	"hawkfish": Vector2(0.78, 1.12), "boxfish": Vector2(0.82, 1.08), "boxfish_male": Vector2(0.95, 1.15), "porcupinefish": Vector2(0.85, 1.25)}
+const SEEN := 44.0           # metres from which they are there at all; the small ones, from less
+const SEEN_FROM := {"hawkfish": 17.0, "boxfish": 28.0, "boxfish_male": 28.0}
+const STIFF := ["puffer", "boxfish", "boxfish_male", "porcupinefish"]       # their bodies do not bend
+enum {ROAM, STAY, FEED, CHASE, VISIT, HANG, SHADOW, PUFF, FLEE, SLEEP, SIT, HOP, COURT}
+const MOODS := ["roam", "stay", "feed", "chase", "visit", "hang", "shadow", "puff", "flee", "sleep", "sit", "hop", "court"]
 
 static var driving: Array[ReefFish] = []     # the damselfish that are clearing their lawns just now (FishSchool)
 
@@ -34,8 +47,9 @@ var kind := "damselfish"
 var home := Vector3.ZERO     # in open water over its rock
 var room := 2.0              # how far from there it goes (m)
 var size := 1.0
-var pack: Array[ReefFish] = []               # the family of a hogfish, the male first
-var perches: Array[Vector4] = []             # what a trumpetfish hangs beside: its foot, and how tall it is
+var pack: Array[ReefFish] = []               # the family of a hogfish or a boxfish, the male first
+var perches: Array[Vector4] = []             # what a trumpetfish hangs beside: its foot, and how tall it is; the corals of a hawkfish
+var bed: Array[Vector3] = []                 # under the ledge of a porcupinefish: its place, the way out, the open water before it
 var life: ReefLife
 var vel := Vector3.ZERO
 
@@ -74,6 +88,12 @@ var _curl := Vector2.ZERO
 var _puffed := 0.0
 var _side := 1.0
 var _bite := 0.0
+var _lean := 0.0             # how far over it sits, on a slope
+var _from := Vector3.ZERO    # a hop: where it began, over what, and how long it takes (s)
+var _via := Vector3.ZERO
+var _span := 1.0
+var _wed := 0                # how often he has spawned this evening
+var _seen := SEEN
 var _gone := 0               # when it was last seen (ms)
 var _ray := PhysicsRayQueryParameters3D.new()
 
@@ -93,7 +113,8 @@ func setup(species: String, model: String, at: Vector3, reach: float, seed_v: in
 	_belly = -box.position.y * size
 	top_level = true
 	visible = false
-	visibility_range_end = SEEN + 2.0
+	_seen = SEEN_FROM.get(kind, SEEN)
+	visibility_range_end = _seen + 2.0
 	_clock = _own * 100.0
 	_yaw = _rng.randf() * TAU
 	_side = 1.0 if _rng.randf() < 0.5 else -1.0
@@ -185,8 +206,18 @@ func _find_spot(space: PhysicsDirectSpaceState3D, what: int) -> bool:
 	return false
 
 
-## Where it sleeps: on the ground or a ledge, with as much rock round it as it can find.
+## Where it sleeps: on the ground or a ledge, with as much rock round it as it can find; who
+## has a ledge of its own goes there, round the corner if need be.
 func _find_bed(space: PhysicsDirectSpaceState3D) -> bool:
+	if not bed.is_empty():
+		if _hit(_p, bed[0], space).is_empty():
+			_spot = bed[0]
+			_pose = bed[1]
+			return true
+		if _p.distance_to(bed[2]) > 0.3 and _open(_p, bed[2], space):
+			_go(ROAM, 14.0)
+			_aim = bed[2]
+		return false
 	var most := 0
 	for i in 7:
 		var q := home + Vector3.RIGHT.rotated(Vector3.UP, _rng.randf() * TAU) * sqrt(_rng.randf()) * minf(room, 4.0)
@@ -232,7 +263,16 @@ func _wake(space: PhysicsDirectSpaceState3D) -> bool:
 	vel = Vector3.ZERO
 	_puffed = 0.0
 	_calm = 0.0
-	if SeaCreature._night() > 0.7 and _find_bed(space):
+	if kind == "hawkfish" and _find_seat(home, room, Vector3.INF, 1.1, space):
+		_p = _spot
+		_go(SIT, _rng.randf_range(1.0, 20.0))
+		_yaw = atan2(-_pose.x, -_pose.z)
+		_pitch = asin(_pose.y)
+		_roll = _lean
+	elif _tired() > 0.7 and (not bed.is_empty() or _find_bed(space)):
+		if not bed.is_empty():
+			_spot = bed[0]
+			_pose = bed[1]
 		_p = _spot
 		_go(SLEEP, 1.0e6)
 		_yaw = atan2(-_pose.x, -_pose.z)
@@ -251,6 +291,11 @@ func _go(mood: int, seconds: float) -> void:
 		driving.append(self)
 
 
+## How late it is for it, 0..1: a porcupinefish is out at night and rests by day.
+func _tired() -> float:
+	return 1.0 - SeaCreature._night() if kind == "porcupinefish" else SeaCreature._night()
+
+
 ## Somebody bigger, or in a worse temper, wants it gone.
 func scare(from: Vector3) -> void:
 	if _mood == PUFF or _mood == CHASE:
@@ -263,7 +308,7 @@ func scare(from: Vector3) -> void:
 func live(delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 	var eye := pl.camera.global_position
 	var d := (_p if visible else home).distance_to(eye)
-	if d > (SEEN + 3.0 if visible else SEEN):
+	if d > (_seen + 3.0 if visible else _seen):
 		if visible:
 			visible = false
 			_go(ROAM, 0.0)
@@ -288,21 +333,28 @@ func live(delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 	if _look_t <= 0.0:
 		_look_t = 0.35 + 0.1 * _own
 		_look_round()
+	if kind == "hawkfish" and _perched(delta, pl, space):
+		_animate(delta)
+		return
 	_face = Vector3.ZERO
 	_quick = 2.4
 	var want := Vector3.ZERO
-	var night := SeaCreature._night()
+	var night := _tired()
 	if _mood == SLEEP:
-		if night < 0.25 + 0.2 * _own or d < 0.55:
-			_go(ROAM, 2.0)
-			_aim = _p + Vector3.UP * 0.4
+		if not bed.is_empty() and d < 0.8:
+			_go(PUFF, _rng.randf_range(9.0, 16.0))         # there is no other way out for it
+		elif night < 0.25 + 0.2 * _own or (d < 0.55 and bed.is_empty()):
+			_go(ROAM, 2.0 if bed.is_empty() else 14.0)
+			_aim = _p + Vector3.UP * 0.4 if bed.is_empty() else bed[2]
 		else:
 			want = _rest_at(delta)
-	elif night > 0.55 + 0.2 * _own and _mood in [ROAM, STAY, HANG] and _calm <= 0.0:
+	elif night > 0.55 + 0.2 * _own and _mood in [ROAM, STAY, HANG] and _calm <= 0.0 and kind != "hawkfish":
 		_calm = 6.0
 		if _find_bed(space):
 			_go(SLEEP, 1.0e6)
-	if _mood == FLEE:
+	if _mood == COURT:
+		want = _court(delta, eye)
+	elif _mood == FLEE:
 		_quick = 7.0
 		want = (_aim - _p).normalized() * float(_cfg[1]) * 0.55
 		if _mood_t <= 0.0:
@@ -320,6 +372,12 @@ func live(delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 				want = _row_about(delta, eye, space)
 			"trumpetfish":
 				want = _stalk(eye, space)
+			"hawkfish":
+				want = _look_for_seat(space)
+			"boxfish", "boxfish_male":
+				want = _pick(space)
+			"porcupinefish":
+				want = _prowl(delta, eye, space)
 			_:
 				want = _forage(eye, space)
 	_swim(want, delta, pl, space)
@@ -347,7 +405,7 @@ func _rest_at(_delta: float) -> Vector3:
 		_face = _pose
 	if d < 0.06:
 		if _mood == SLEEP:
-			return off
+			return off if kind != "porcupinefish" else off + Vector3.UP * 0.012 * sin(_clock * 0.9)
 		_bite = sin(_clock * 7.0 + _own * 9.0)
 		return off * 3.0 - _pose * 0.10 * maxf(_bite, 0.0)
 	_quick = 4.0
@@ -382,13 +440,15 @@ func _guard(pl: Player, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vecto
 		var d := to.length()
 		var diver := _foe == null and _foe_at == Vector3.INF
 		_quick = 7.0
-		if _mood_t <= 0.0 or d < (0.58 if diver else _nose + 0.13) or _p.distance_to(home) > room + 1.2:
+		if _mood_t <= 0.0 or d < (0.58 if diver else _nose + 0.13 + 0.08 * vel.length()) or _p.distance_to(home) > room + 1.2:
 			if _foe:
 				_foe.scare(_p)
 			_aim = home + (_p - home) * 0.35
 			_go(ROAM, 2.0)
 			_calm = _rng.randf_range(1.4, 3.6) if diver else _rng.randf_range(2.5, 6.0)
 		return to / maxf(d, 0.01) * float(_cfg[1]) * 0.85
+	if vel.length() > 0.8:
+		_quick = 8.0                             # it pulls up short
 	if _calm <= 0.0:
 		_calm = 0.25
 		var foe := false
@@ -401,7 +461,7 @@ func _guard(pl: Player, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vecto
 			foe = true
 			_darts += 1
 		for f in _near:
-			if not foe and f.kind != "damselfish" and f._mood != PUFF and f._p.distance_to(home) < room:
+			if not foe and f.kind != "damselfish" and not f._mood in [PUFF, SLEEP] and f._p.distance_to(home) < room:
 				_foe = f
 				foe = true
 		if not foe:
@@ -448,16 +508,10 @@ func _forage(eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
 	var r := room if lead == self else 3.6
 	var to := eye - _p
 	var d := to.length()
-	if ReefLife.fresh(_p, 18.0) and _mood != VISIT:
-		# somebody has opened something: all of them come for what is left
-		var off := ReefLife.crumbs + Vector3(cos(_own * TAU), 0.55, sin(_own * TAU)) * 0.42 - _p
-		if off.length() < 0.9:
-			if _mood != FEED and _find_spot(space, 0):
-				_go(FEED, _rng.randf_range(1.5, 4.0))
-			_face = ReefLife.crumbs - _p
-			return off * 0.8
-		if _open(_p, _p + off * 0.8, space):
-			return off.normalized() * pace * 2.4
+	if _mood != VISIT:
+		var left := _crumbs(space)
+		if left != Vector3.INF:
+			return left
 	if _mood == VISIT:
 		if _mood_t <= 0.0 or d > 8.0:
 			_go(ROAM, 0.0)
@@ -477,25 +531,127 @@ func _forage(eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
 	return _ramble(about, r, Vector2(0.6, 2.6), space)
 
 
+## Somebody has opened something: it comes for what is left. INF when there is nothing, or no way.
+func _crumbs(space: PhysicsDirectSpaceState3D) -> Vector3:
+	if not ReefLife.fresh(_p, 18.0):
+		return Vector3.INF
+	var off := ReefLife.crumbs + Vector3(cos(_own * TAU), 0.55, sin(_own * TAU)) * 0.42 - _p
+	if off.length() < 0.9:
+		if _mood != FEED and _find_spot(space, 0):
+			_go(FEED, _rng.randf_range(1.5, 4.0))
+		_face = ReefLife.crumbs - _p
+		return off * 0.8
+	return off.normalized() * float(_cfg[0]) * 2.4 if _open(_p, _p + off * 0.8, space) else Vector3.INF
+
+
 ## A puffer: slow, sure of itself, and round as a ball when it comes to it.
 func _row_about(delta: float, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
-	var off := _p - eye
-	var d := off.length()
-	if _mood == PUFF:
-		if d < 1.5:
-			_mood_t = maxf(_mood_t, 6.0)
-		_puffed = move_toward(_puffed, 1.0 if _mood_t > 0.0 else 0.0, delta * (1.6 if _mood_t > 0.0 else 0.35))
-		if _mood_t <= 0.0 and _puffed <= 0.0:
-			_go(ROAM, 0.0)
-			_calm = 8.0
-		# hardly able to swim, it bobs and drifts away, and up a little
-		return Vector3(off.x, 0.0, off.z).normalized() * 0.07 + Vector3.UP * (0.05 + 0.04 * sin(_clock * 1.3))
-	if d < 0.72 and _calm < 6.0 and SeaCreature._night() < 0.9:
-		_go(PUFF, _rng.randf_range(9.0, 16.0))
-		return Vector3.ZERO
+	if _swollen(delta, eye):
+		return _bob(eye)
 	if _mood == ROAM and _mood_t < 13.0 and _rng.randf() < 0.006 and _find_spot(space, 2):
 		_go(FEED, _rng.randf_range(3.0, 8.0))
 	return _ramble(home, room, Vector2(1.5, 6.0), space)
+
+
+## Whether it is full of water; it fills itself when he is upon it, and lets it out again when
+## he has gone.
+func _swollen(delta: float, eye: Vector3) -> bool:
+	var d := _p.distance_to(eye)
+	if _mood != PUFF:
+		if d > 0.72 or _calm >= 6.0 or (kind == "puffer" and SeaCreature._night() > 0.9):
+			return false
+		_go(PUFF, _rng.randf_range(9.0, 16.0))
+	if d < 1.5:
+		_mood_t = maxf(_mood_t, 6.0)
+	_puffed = move_toward(_puffed, 1.0 if _mood_t > 0.0 else 0.0, delta * (1.6 if _mood_t > 0.0 else 0.35))
+	if _mood_t <= 0.0 and _puffed <= 0.0:
+		_go(ROAM, 0.0)
+		_calm = 8.0
+	return true
+
+
+## Hardly able to swim, it bobs and drifts away, and up a little; under its ledge it is stuck.
+func _bob(eye: Vector3) -> Vector3:
+	if not bed.is_empty() and _p.distance_to(bed[0]) < 0.6:
+		return (bed[0] - _p).limit_length(0.1)
+	return Vector3(_p.x - eye.x, 0.0, _p.z - eye.z).normalized() * 0.07 + Vector3.UP * (0.05 + 0.04 * sin(_clock * 1.3))
+
+
+## A porcupinefish at night: slowly along, by itself, from one shell to the next.
+func _prowl(delta: float, eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
+	if _swollen(delta, eye):
+		return _bob(eye)
+	if _tired() < 0.6:
+		var left := _crumbs(space)
+		if left != Vector3.INF:
+			return left
+		if _mood == STAY and _mood_t < 0.4 and _rng.randf() < 0.05 and _find_spot(space, 0):
+			_go(FEED, _rng.randf_range(4.0, 9.0))
+			if Terrain.lava_field(_spot.x, _spot.z) < 0.35 and _spot.y < Terrain.height_fast(_spot.x, _spot.z) + 0.4:
+				life.stir(_spot + _pose * _nose)
+	return _ramble(home, room, Vector2(0.8, 3.5), space)
+
+
+## A boxfish: a mouthful here and one there. He goes from one of his females to the next; when
+## the sun is about to set he takes one of them up.
+func _pick(space: PhysicsDirectSpaceState3D) -> Vector3:
+	var about := home
+	var r := room
+	if pack.size() > 1 and pack[0] == self:
+		var h := SeaCreature._hour()
+		if h < 16.0:
+			_wed = 0
+		elif h > 16.9 and h < 18.2 and _wed < 2 and _calm <= 0.0 and _mood in [ROAM, STAY]:
+			_calm = 5.0
+			var she := pack[1 + _rng.randi() % (pack.size() - 1)]
+			if she.visible and she._mood in [ROAM, STAY, FEED] and _open(_p, she._p, space):
+				_wed += 1
+				_foe = she
+				she._foe = self
+				_aim = Vector3.INF
+				_go(COURT, 40.0)
+				she._go(COURT, 40.0)
+				return Vector3.ZERO
+		var with_ := pack[1 + int(_clock / 24.0) % (pack.size() - 1)]
+		if with_.visible:
+			about = with_._p
+			r = 1.6
+	if _mood == ROAM and _mood_t < 13.0 and _rng.randf() < 0.012 and _find_spot(space, 1):
+		_go(FEED, _rng.randf_range(2.0, 6.0))
+	return _ramble(about, r, Vector2(0.8, 3.0), space)
+
+
+## The pair: he comes to her side, up they go together, tremble there for a moment, and each
+## goes its way again.
+func _court(delta: float, eye: Vector3) -> Vector3:
+	if _foe == null or not _foe.visible or _foe._mood != COURT or _mood_t <= 0.0 or _p.distance_to(eye) < 1.3:
+		_go(ROAM, 0.0)
+		_aim = _p
+		_calm = 4.0
+		return Vector3.ZERO
+	_quick = 4.0
+	var he := pack[0] == self
+	var lead := self if he else _foe
+	var f := Vector3(-sin(lead._yaw), 0.0, -cos(lead._yaw))
+	var by := f.cross(Vector3.UP) * (0.075 + girth() + _foe.girth()) * lead._side
+	if lead._aim == Vector3.INF:
+		if not he:
+			return Vector3.UP * 0.02                 # she waits for him
+		var to := _foe._p - by + Vector3.UP * 0.05 - _p
+		if to.length() < 0.12:
+			_aim = _p + Vector3.UP * minf(2.2, Water.lowest_surface() - 1.0 - _p.y)
+			_mood_t = 15.0
+			_foe._mood_t = 16.0
+		return to.limit_length(1.0) * 0.5
+	if not he:
+		_face = f
+		return _foe.vel + (_foe._p + by - _p).limit_length(0.5) * 2.5
+	var up := _aim - _p
+	_face = f + Vector3.UP * 0.35
+	if up.y < 0.12:
+		_mood_t = minf(_mood_t, 2.2)               # there
+		return Vector3.UP * up.y + by.normalized() * 0.05 * sin(_clock * 42.0)
+	return Vector3.UP * minf(0.26, 0.06 + up.y) + f * 0.05
 
 
 ## A trumpetfish: a stick among the others, until it darts.
@@ -566,6 +722,176 @@ func _find_perch(space: PhysicsDirectSpaceState3D) -> bool:
 	return false
 
 
+# ----------------------------------------------------------------- a hawkfish and its perches
+
+## On its perch, or in the air to the next one, so to say. False while it swims like the others.
+func _perched(delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> bool:
+	if _mood != SIT and _mood != HOP:
+		return false
+	var look := _pose
+	var lean := _lean
+	var rate := 9.0
+	if _mood == HOP:
+		var u := clampf(1.0 - _mood_t / _span, 0.0, 1.0)
+		var was := _p
+		_p = _hop(_from, _via, _spot, u)
+		vel = (_p - was) / maxf(delta, 0.001)
+		if u <= 0.1:
+			rate = 0.0                      # (it turns once it is off the stone)
+		elif u < 0.62 and vel.length() > 0.05:
+			look = vel.normalized()
+			lean = 0.0
+			rate = 14.0
+		if u >= 1.0:
+			_go(SIT, _rng.randf_range(4.0, 16.0) * (1.0 + 4.0 * SeaCreature._night()))
+	else:
+		vel = Vector3.ZERO
+		_p = _p.move_toward(_spot, 0.1 * delta)
+		var near := _p.distance_to(_diver_point(pl, _p)) < float(_cfg[4]) + 0.28 * minf(pl.velocity.length(), 4.0)
+		if (near and _look_t > 0.3) or _mood_t <= 0.0:
+			var calm := not near and (_rng.randf() < 0.5 or SeaCreature._night() > 0.6)
+			var up := (_pose * _rng.randf_range(0.3, 0.8) + Vector3.UP * _rng.randf_range(0.2, 0.7)).rotated(Vector3.UP, _rng.randf_range(-0.9, 0.9)) * 0.8
+			var mate: ReefFish = pack[_rng.randi() % pack.size()] if pack.size() > 1 and _rng.randf() < 0.3 else null
+			if calm and SeaCreature._night() < 0.5 and _hit(_p, _p + up * 0.7, space).is_empty() and _hop_clear(_p + up, _p, _pose, 0.62, space):
+				# something small drifts by: up at it, and back
+				_from = _p
+				_spot = _p
+				_via = _p + up
+				_span = 0.62
+				_go(HOP, _span)
+			elif calm:
+				_mood_t = _rng.randf_range(5.0, 15.0)
+			elif _find_seat(mate._p if mate and mate != self and mate._p.distance_to(_p) < 2.5 else _p, 0.7 if mate and not near else 2.2, pl.camera.global_position, 1.5 if near else 1.1, space):
+				_go(HOP, _span)
+			elif near:
+				scare(_diver_point(pl, _p))
+			else:
+				_mood_t = 3.0
+	var k := 1.0 - exp(-rate * delta)
+	_yaw = lerp_angle(_yaw, atan2(-look.x, -look.z), k)
+	_pitch = lerpf(_pitch, asin(clampf(look.y, -1.0, 1.0)), k)
+	_roll = lerpf(_roll, lean, k)
+	_curl = _curl.lerp(Vector2(0.22 * _side if _mood == SIT else 0.0, 0.0), k)
+	_place()
+	return true
+
+
+## Driven off its perch it makes for another; without one it goes down.
+func _look_for_seat(space: PhysicsDirectSpaceState3D) -> Vector3:
+	if _look_t > 0.3 and _find_seat(_p, 2.0, Game.instance.player.camera.global_position, 1.1, space):
+		_go(HOP, _span)
+		return Vector3.ZERO
+	var back := home - _p
+	return Vector3(back.x, 0.0, back.z).limit_length(1.0) * 0.4 + Vector3.DOWN * 0.08
+
+
+## Where a hop from a over `via` to b has come to at u (0..1): off with a flick, and gently down.
+static func _hop(a: Vector3, via: Vector3, b: Vector3, u: float) -> Vector3:
+	var e := u if a == b else 1.0 - (1.0 - u) * (1.0 - u)
+	return a.lerp(via, e).lerp(via.lerp(b, e), e)
+
+
+## Whether it can hop over `via` to `to`, to sit there as `pose`, without its snout or its tail
+## touching anything as it turns (the turns are those of _perched).
+func _hop_clear(via: Vector3, to: Vector3, pose: Vector3, span: float, space: PhysicsDirectSpaceState3D) -> bool:
+	const STEPS := 18
+	var yaw := _yaw
+	var pitch := _pitch
+	var was := _p
+	var nose := _p
+	var tail := _p
+	var clear := true
+	_ray.hit_back_faces = true          # (it may dip into what it sat on)
+	for i in STEPS:
+		var u := (i + 1.0) / STEPS
+		var p := _hop(_p, via, to, u)
+		var on := (p - was) * STEPS / span
+		was = p
+		var look := on.normalized() if u < 0.62 and on.length() > 0.05 else pose
+		var k := 0.0 if u <= 0.1 else 1.0 - exp(-(14.0 if u < 0.62 else 9.0) * span / STEPS)
+		yaw = lerp_angle(yaw, atan2(-look.x, -look.z), k)
+		pitch = lerpf(pitch, asin(clampf(look.y, -1.0, 1.0)), k)
+		var f := Basis.from_euler(Vector3(pitch, yaw, 0.0)) * Vector3.FORWARD
+		p.y -= 0.04 * sin(u * PI)           # (under way there is a hand's breadth below it)
+		var tip := p + f * (_nose + 0.03)
+		var end := p - f * (_tail + 0.01)
+		# the length of it, and the way its snout and its tail have come since the last look
+		if not _hit(end, tip, space).is_empty() or not _hit(tip, end, space).is_empty() or (i > 0 and (not _hit(nose, tip, space).is_empty() or not _hit(tail, end, space).is_empty())):
+			clear = false
+			break
+		nose = tip
+		tail = end
+	_ray.hit_back_faces = false
+	return clear
+
+
+## Somewhere to sit within r of `about`: the top of a coral or of a rock that stands out, by
+## night rather a low one; with a way there from where it is, and not beside the diver. The hop
+## there (_via, _span) goes at `pace` m/s.
+func _find_seat(about: Vector3, r: float, eye: Vector3, pace: float, space: PhysicsDirectSpaceState3D) -> bool:
+	var most := -INF
+	var here := _p
+	var high := -1.0 if SeaCreature._night() > 0.6 else 1.0
+	for i in 7:
+		var q := about + Vector3.RIGHT.rotated(Vector3.UP, _rng.randf() * TAU) * sqrt(_rng.randf()) * r
+		if i < 3 and not perches.is_empty():
+			var c: Vector4 = perches[_rng.randi() % perches.size()]
+			if Vector2(c.x - about.x, c.z - about.z).length() < r:
+				q = Vector3(c.x + _rng.randf_range(-0.12, 0.12), about.y, c.z + _rng.randf_range(-0.12, 0.12))
+		if Vector2(q.x - home.x, q.z - home.z).length() > room + 0.8:
+			continue
+		var h := _hit(Vector3(q.x, about.y + 1.5, q.z), Vector3(q.x, about.y - 3.0, q.z), space)
+		if h.is_empty() or (h["normal"] as Vector3).y < 0.5:
+			continue
+		var at: Vector3 = h["position"]
+		var n: Vector3 = h["normal"]
+		if at.y > Water.lowest_surface() - 1.3 or (eye != Vector3.INF and at.distance_to(eye) < 1.2) or (eye != Vector3.INF and at.distance_to(here) < 0.3):
+			continue
+		if life.fish.any(func(f: ReefFish) -> bool: return f != self and f.kind == "hawkfish" and f._spot.distance_to(at) < 0.22):
+			continue
+		# how far it stands out over what is round it
+		var out := 0.0
+		for k in 3:
+			var s := at + Vector3.RIGHT.rotated(Vector3.UP, (k + _own) * TAU / 3.0) * 0.22
+			var g := _hit(s + Vector3.UP * 0.16, s + Vector3.DOWN * 0.45, space)
+			out += minf(at.y - (g["position"] as Vector3).y, 0.45) if not g.is_empty() else 0.45
+		var coral := ((h["collider"] as CollisionObject3D).collision_layer & WorldDecor.LIVING) != 0
+		var worth := out / 3.0 * high + (0.20 if coral else 0.0) + 0.14 * _rng.randf() - 0.35 * (1.0 - n.y)
+		if worth <= most:
+			continue
+		# along the stone, its tail on it and its head raised
+		var along := Vector3.RIGHT.rotated(Vector3.UP, _rng.randf() * TAU).slide(n).normalized()
+		if along.y < -0.25:
+			along = -along
+		var t := at - along * _tail * 0.8 + n * 0.06
+		var foot := _hit(t, t - n * 0.12, space)
+		if foot.is_empty():
+			continue
+		var line := (at - (foot["position"] as Vector3)).normalized()
+		line = line.rotated(line.cross(n).normalized(), 0.22)
+		var spot := at + n * 0.017 * size
+		if not _hit(spot, spot + line * (_nose + 0.03), space).is_empty() or not _hit(spot, spot - line * _tail, space).is_empty():
+			continue
+		if eye != Vector3.INF:
+			var via := (here + spot) * 0.5 + Vector3.UP * (0.10 + 0.22 * spot.distance_to(here))
+			via.y = maxf(via.y, maxf(here.y, spot.y) + 0.12)      # (up and out first, also to a lower one)
+			var span := 0.30 + spot.distance_to(here) / pace
+			if not _hop_clear(via, spot, line, span, space):
+				continue
+			var body := SeaCreature.diver_line(Game.instance.player)
+			var pass_ := Geometry3D.get_closest_points_between_segments(here, spot, body[0], body[1])
+			if pass_[0].distance_to(pass_[1]) < 0.6 and pass_[0].distance_to(here) > 0.15:
+				continue
+			_from = here
+			_via = via
+			_span = span
+		most = worth
+		_spot = spot
+		_pose = line
+		_lean = Basis.looking_at(line, n).get_euler().z
+	return most > -INF
+
+
 # ----------------------------------------------------------------- swimming
 
 ## Swims the way it wants to, round everything that stands or swims there.
@@ -578,7 +904,7 @@ func _swim(want: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceSta
 			var off := _p - f._p
 			var d := off.length()
 			var gap := 0.30 + f.girth() + girth()
-			if d < gap and not (_mood == SHADOW and f == _foe):
+			if d < gap and not (_mood in [SHADOW, COURT] and f == _foe):
 				want += off / maxf(d, 0.02) * 0.5 * (1.0 - d / gap)
 		if _big and is_instance_valid(_big):
 			var line := _big._lines(_big.global_position)
@@ -589,7 +915,7 @@ func _swim(want: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceSta
 				_quick = 6.0
 	var diver := _p - _diver_point(pl, _p)
 	var far := diver.length()
-	if _mood != CHASE and _mood != PUFF:
+	if _mood != CHASE and _mood != PUFF and (_mood != SLEEP or bed.is_empty()):
 		var shy := float(_cfg[4]) + 0.28 * minf(pl.velocity.length(), 4.0)
 		if far < shy:
 			var f := 1.0 - far / shy
@@ -615,7 +941,7 @@ func _swim(want: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceSta
 			var gap := ((h["position"] as Vector3) - _p).length() - _nose - 0.015
 			if not settled:
 				vel = vel.slide(n) + n * 0.10
-				if gap < 0.12:
+				if gap < 0.12 and _mood != COURT:
 					_mood_t = minf(_mood_t, 0.2)
 			if gap < l * delta or not settled:
 				var on := vel.dot(dir) * delta
@@ -629,6 +955,13 @@ func _swim(want: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceSta
 		var line := PackedVector3Array([_p - Basis.from_euler(Vector3(_pitch, _yaw, 0.0)).z * _nose, _p + Basis.from_euler(Vector3(_pitch, _yaw, 0.0)).z * _tail])
 		if far < 0.5 + _nose + 0.4:
 			_p = SeaCreature.clear_of(_p, line, SeaCreature.diver_line(pl), 0.40 + girth() * (1.0 + _puffed * 1.2))
+	for f in _near:
+		# neither is another fish
+		if f._p.distance_to(_p) < _tail + f._tail + 0.1:
+			var z := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)).z
+			var other := f.spine()
+			var q := SeaCreature.clear_of(_p, PackedVector3Array([_p - z * _nose, _p + z * _tail]), PackedVector3Array([other[0], other[2]]), (girth() + f.girth()) * 0.95, 0.7)
+			_p += (q - _p).limit_length(1.5 * delta)
 	_p.y = minf(_p.y, Water.wave_height(_p.x, _p.z) - 0.35 if _p.y > Water.lowest_surface() - 0.8 else _p.y)
 	# whatever has pushed it: never through a face of rock
 	var step := _p - was
@@ -642,14 +975,14 @@ func _swim(want: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceSta
 	_place()
 
 
-## Its flanks, its belly and its tail feel for the rock, one after the other.
+## Its belly, its flanks, its tail and its snout feel for the rock, one after the other.
 func _feel_round(delta: float, space: PhysicsDirectSpaceState3D) -> void:
-	_feel = (_feel + 1) % 4
+	_feel = (_feel + 1) % 5
 	var b := Basis.from_euler(Vector3(_pitch, _yaw, 0.0))
 	var wide := girth() + 0.10 + 0.30 * _tail
 	match _feel:
 		0:
-			wide = _belly + 0.12
+			wide = _belly * (1.0 + _puffed) + 0.12
 			var h := _hit(_p, _p + Vector3.DOWN * (wide + 0.6), space)
 			_low = (h["position"] as Vector3).y if not h.is_empty() else -INF
 			var g := Terrain.height_fast(_p.x, _p.z) + 0.02
@@ -663,13 +996,15 @@ func _feel_round(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 				var deep := wide - (h["position"] as Vector3).distance_to(_p)
 				vel += n * minf(deep * 3.0, 0.3)
 				_p += n * minf(deep, 0.4 * delta)
-		3:
-			var h := _hit(_p, _p + b.z * (_tail + 0.06), space)
+		3, 4:
+			var long := _tail + 0.06 if _feel == 3 else _nose + 0.03
+			var h := _hit(_p, _p + b.z * (long if _feel == 3 else -long), space)
 			if not h.is_empty():
-				var deep := _tail + 0.06 - (h["position"] as Vector3).distance_to(_p)
+				var deep := long - (h["position"] as Vector3).distance_to(_p)
 				_p += (h["normal"] as Vector3) * minf(deep, 0.8 * delta)
-	if _low > -INF and _p.y < _low + _belly + 0.05:
-		_p.y = minf(_p.y + 0.6 * delta, _low + _belly + 0.05)
+	var under := _low + _belly * (1.0 + _puffed) + 0.05
+	if _low > -INF and _p.y < under:
+		_p.y = minf(_p.y + 0.6 * delta, under)
 		vel.y = maxf(vel.y, 0.0)
 
 
@@ -679,35 +1014,41 @@ func _turn(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 	if _mood == CHASE or _mood == FLEE:
 		rate = maxf(rate, 7.0)
 	var was := _yaw
+	var tilt := _pitch
+	var by := 0.0
 	var level := 0.0
 	if look != Vector3.ZERO:
 		look = look.normalized()
 		if Vector2(look.x, look.z).length() > 0.05:
-			var by := angle_difference(_yaw, atan2(-look.x, -look.z))
+			by = angle_difference(_yaw, atan2(-look.x, -look.z))
 			if _round != 0.0 and signf(by) != _round and absf(by) > 0.15:
 				by += _round * TAU
 			else:
 				_round = 0.0
 			_yaw = wrapf(_yaw + clampf(by, -PI, PI) * (1.0 - exp(-rate * delta)), -PI, PI)
-			if absf(angle_difference(was, _yaw)) > 0.25 * delta:
-				# not where its tail would sweep through something: it draws away from that, or turns
-				# the other way round (hemmed in on all sides, it turns all the same after a while)
-				var back := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)).z * (_tail + 0.03)
-				var h := _hit(_p, _p + back, space)
-				_held = _held + delta if not h.is_empty() else maxf(_held - 2.0 * delta, 0.0)
-				if _held > 0.35 and _round == 0.0:
-					_round = -signf(by)
-				if not h.is_empty() and fmod(_held, 4.0) < 2.5:
-					_yaw = was
-					_p += (h["normal"] as Vector3) * minf(back.length() - (h["position"] as Vector3).distance_to(_p), 0.5 * delta)
 		level = asin(clampf(look.y, -1.0, 1.0))
 		if _face == Vector3.ZERO:
 			level = clampf(level, -0.7, 0.7)
 	_pitch = lerpf(_pitch, level, 1.0 - exp(-minf(rate, 3.5) * delta))
+	if absf(angle_difference(was, _yaw)) + absf(_pitch - tilt) > 0.25 * delta:
+		# not where its tail or its snout would sweep through something: it draws away from that,
+		# or turns the other way round (hemmed in on all sides, it turns all the same after a while)
+		var back := Basis.from_euler(Vector3(_pitch, _yaw, 0.0)).z * (_tail + 0.03)
+		var h := _hit(_p, _p + back, space)
+		if h.is_empty() and _mood != FEED:
+			back *= -(_nose + 0.02) / (_tail + 0.03)
+			h = _hit(_p, _p + back, space)
+		_held = _held + delta if not h.is_empty() else maxf(_held - 2.0 * delta, 0.0)
+		if _held > 0.35 and _round == 0.0 and absf(by) > 0.15:
+			_round = -signf(by)
+		if not h.is_empty() and fmod(_held, 4.0) < 2.5:
+			_yaw = was
+			_pitch = tilt
+			_p += (h["normal"] as Vector3) * minf(back.length() - (h["position"] as Vector3).distance_to(_p), 0.5 * delta)
 	var swing := angle_difference(was, _yaw) / maxf(delta, 0.001)
-	_roll = lerpf(_roll, clampf(swing * 0.08, -0.3, 0.3) + (0.30 * _side if _mood == SLEEP and _p.distance_to(_spot) < 0.1 else 0.0), 1.0 - exp(-4.0 * delta))
-	# as it turns, so it bends; a puffer cannot
-	var bend := 0.0 if kind == "puffer" else clampf(-swing * 0.16, -0.7, 0.7) * (0.35 if kind == "trumpetfish" else 1.0)
+	_roll = lerpf(_roll, clampf(swing * 0.08, -0.3, 0.3) + (0.30 * _side if _mood == SLEEP and _p.distance_to(_spot) < 0.1 and (kind == "puffer" or not kind in STIFF) else 0.0), 1.0 - exp(-4.0 * delta))
+	# as it turns, so it bends; a puffer cannot, nor can a box
+	var bend := 0.0 if kind in STIFF else clampf(-swing * 0.16, -0.7, 0.7) * (0.35 if kind == "trumpetfish" else 1.0)
 	_curl = _curl.lerp(Vector2(bend, 0.0), 1.0 - exp(-7.0 * delta))
 
 
@@ -727,10 +1068,15 @@ func _animate(delta: float) -> void:
 	if _mood == PUFF:
 		row = 1.3
 		tail = 0.4
+	elif _mood == SIT:
+		row = 0.0
+		tail = 0.04
+	elif still and not bed.is_empty():
+		row = 0.4                    # it hangs there on its fins
 	set_instance_shader_parameter("swim_phase", _phase)
 	set_instance_shader_parameter("swim_amount", tail)
 	set_instance_shader_parameter("stride", row / tail)
 	set_instance_shader_parameter("curl", _curl)
-	if kind == "puffer":
+	if kind == "puffer" or kind == "porcupinefish":
 		var p := _puffed
 		set_instance_shader_parameter("puffed", p * p * (3.0 - 2.0 * p))

@@ -3,8 +3,8 @@ extends SeaCreature
 ## The oceanic manta: it goes along with slow beats and long glides, its lobes rolled up and
 ## its mouth shut. In the morning, in the late afternoon and at night it feeds near the surface:
 ## its lobes come down, its mouth opens and it swims through the plankton in straight passes,
-## turning round at the end of each. By day it visits the king angelfish of a reef, which come
-## up to clean it (FishSchool), and hangs over them in slow circles. It is not afraid of a quiet
+## turning round at the end of each. By day it visits the king angelfish or the barberfish of
+## a reef, which come up to clean it (FishSchool), and hangs over them in slow circles. It is not afraid of a quiet
 ## diver: it passes over him, comes round and passes again. From one who chases it, it is off.
 
 const RUSH := 8.0             # m/s: the diver swims at 5.5
@@ -14,7 +14,6 @@ var _way := Vector3.FORWARD   # the way it goes on this pass
 var _done := 0.0              # metres of it behind it
 var _long := 26.0             # how long it is
 var _passes := 0              # still to do
-var _station := Vector3.INF   # the middle of its circle over the angelfish
 var _walls := Vector3.ZERO    # away from what its wings would touch
 var _feel_t := 0.0
 var _press := 0.0
@@ -78,11 +77,6 @@ func _mind(delta: float, pl: Player, far: bool) -> Vector3:
 	return _arc(go, 1.9 if _mood == BOLT else 1.1) + _walls * speed
 
 
-func _go(mood: int, t: float) -> void:
-	_mood = mood
-	_mood_t = t
-
-
 func _choose(pl: Player, eye: Vector3, d: float) -> void:
 	var h := _hour()
 	_mood_t = 8.0
@@ -132,61 +126,6 @@ func _feed(delta: float, speed: float) -> Vector3:
 		else:
 			_next_pass()
 	return _way * speed * 1.12 + Vector3.UP * clampf(deep * 0.35, -0.4, 0.4) * speed
-
-
-# ----------------------------------------------------------------- being cleaned
-
-## A place over the nearest king angelfish, with water enough all round it.
-func _find_station() -> bool:
-	var fish: FishSchool = null
-	var best := radius * 1.2
-	for s in FishSchool.all:
-		if s.multimesh.mesh.resource_name == "angelfish" and s.middle().y < -7.0:
-			var d := s.middle().distance_to(global_position)
-			if d < best and not all.any(func(c: SeaCreature) -> bool: return c is Manta and c != self and c._mood == CLEAN and (c as Manta)._station.distance_to(s.middle()) < 9.0):
-				best = d
-				fish = s
-	if fish == null:
-		return false
-	var space := get_world_3d().direct_space_state
-	for i in 8:
-		var q := fish.middle() + Vector3(_rng.randf_range(-3.0, 3.0), 0.0, _rng.randf_range(-3.0, 3.0))
-		var top := Terrain.height_fast(q.x, q.z)
-		for k in 9:
-			_ray.from = q + (Vector3.RIGHT.rotated(Vector3.UP, k * TAU / 8.0) * 3.4 if k < 8 else Vector3.ZERO)
-			_ray.from.y = Water.lowest_surface() - 1.0
-			_ray.to = _ray.from + Vector3.DOWN * 50.0
-			var h := space.intersect_ray(_ray)
-			if not h.is_empty():
-				top = maxf(top, (h["position"] as Vector3).y)
-		q.y = maxf(top, fish.middle().y) + 1.9
-		if q.y < Water.lowest_surface() - 2.6 and q.y - top < 7.0:
-			_station = q
-			return true
-	return false
-
-
-## Round and round over them, as slowly as it can swim.
-func _hang(delta: float, speed: float) -> Vector3:
-	if _mood_t <= 0.0:
-		_go(ROAM, _rng.randf_range(40.0, 90.0))
-		_pick_target()
-	var o := global_position - _station
-	var up := clampf(-o.y * 0.5, -0.35, 0.35) * speed
-	o.y = 0.0
-	var r := maxf(o.length(), 0.01)
-	if r > 6.0:
-		_mood_t += delta            # it is not there yet
-		_late += delta
-		if _late > 60.0:
-			_late = 0.0
-			_mood_t = 0.0
-		return -o / r * speed + Vector3.UP * (up + 0.1)
-	_late = 0.0
-	var round_ := o.cross(Vector3.UP) / r
-	if round_.dot(-global_transform.basis.z) < 0.0:
-		round_ = -round_
-	return (round_ - o / r * clampf((r - 2.7) * 0.6, -0.8, 0.8)).normalized() * 0.46 + Vector3.UP * up
 
 
 # ----------------------------------------------------------------- the diver
@@ -266,13 +205,13 @@ func _animate(delta: float, spd: float) -> void:
 	_body.set_instance_shader_parameter("jaw_open", _jaw)
 
 
-## Where a fish that cleans it finds something to do, for the number `own` of the fish, and how
-## fast that place moves: under its belly and along its gills.
-func spot(own: float, t: float) -> Vector3:
+## Where a fish that cleans it finds something to do: under its belly and along its gills.
+func spot(own: float, t: float) -> Transform3D:
 	var k := floorf(t / 6.0 + own)
 	var x := 0.62 * sin(k * 2.4 + own * 5.0)
 	var z := -0.10 + 0.55 * sin(k * 1.7 + own * 3.0)
-	return global_transform * (Vector3(x, -0.235 + 0.16 * x * x, z) * size)
+	var b := global_transform.basis.orthonormalized()
+	return Transform3D(Basis(b.x, -b.y, -b.z), global_transform * (Vector3(x, -0.235 + 0.16 * x * x, z) * size))
 
 
 func spine() -> PackedVector3Array:

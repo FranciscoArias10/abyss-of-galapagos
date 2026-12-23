@@ -10,6 +10,11 @@ const HOGFISH := [0.50, 5.0, 40.0]
 const PUFFER := [0.34, 3.0, 26.0]
 const TRUMPET := [0.36, 3.0, 28.0]
 const SERGEANT := [0.30, 2.0, 13.0]
+const HAWKFISH := [0.55, 2.0, 30.0]
+const BOXFISH := [0.36, 3.0, 26.0]
+const PORCUPINEFISH := [0.50, 3.0, 40.0]     # (of the chunks whose rocks have a ledge)
+const START := Vector2i(-1, 0)               # the diver starts at the edge of it: these three are
+const LUCK := 1.7                            # so much more often about it, so that he meets them
 const GOLDEN := 0.14         # how many of the puffers are in their golden phase
 const YELLOW := 0.25         # and of the trumpetfish in their yellow one
 const GREEN := 0.25          # how many of the ledges have green spiny lobsters instead of red ones
@@ -70,9 +75,7 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 	for c in tops:
 		if life.fish.size() < 5 and _deep(c, DAMSEL) and rng.randf() < float(DAMSEL[0]):
 			life._add("damselfish", "damselfish", c, rng.randf_range(1.5, 2.2), rng)
-	var one := func(k: Array) -> Vector3:
-		var fit := tops.filter(func(c: Vector3) -> bool: return _deep(c, k))
-		return fit[rng.randi() % fit.size()] if not fit.is_empty() and rng.randf() < float(k[0]) else Vector3.INF
+	var one := func(k: Array) -> Vector3: return _one(tops, k, rng)
 	var at: Vector3 = one.call(HOGFISH)
 	if at != Vector3.INF:
 		var family: Array[ReefFish] = [life._add("hogfish_male", "hogfish_male", at, 13.0, rng)]
@@ -101,6 +104,9 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 				groups -= 1
 	if not (shoal[0] as Array).is_empty():
 		WorldDecor._emit_residents(job, "sergeant", shoal)
+	if not await life._later(job, key, tops, homes):
+		life.free()
+		return false
 	var count := life.fish.size() + life.dwellers.size()
 	if count == 0:
 		life.free()
@@ -117,6 +123,106 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 		life.add_child(w)
 	(job["chunk"] as Node3D).add_child(life)
 	return true
+
+
+## The kinds that came later, with random numbers of their own: nobody has moved for them.
+func _later(job: Dictionary, key: Vector2i, tops: Array[Vector3], homes: Array) -> bool:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 8087 + 17, key.y * 27901 + 53))
+	var luck := LUCK if (key - START).length_squared() < 3 else 1.0
+	# hawkfish, a few together, where there is most coral to sit on
+	var corals := (job.get("corals", []) as Array).map(func(q: Array) -> Vector3: return (q[0] as Transform3D).affine_inverse().origin)
+	if rng.randf() < float(HAWKFISH[0]) * luck:
+		var at := Vector3.INF
+		var most := -1.0
+		for c in tops:
+			var here := rng.randf() * 2.0
+			for q: Vector3 in corals:
+				here += 1.0 if q.distance_squared_to(c) < 5.0 else 0.0
+			if _deep(c, HAWKFISH) and here > most:
+				most = here
+				at = c
+		if at != Vector3.INF:
+			var some: Array[ReefFish] = []
+			for i in rng.randi_range(2, 4):
+				some.append(_add("hawkfish", "hawkfish", at, 2.4, rng))
+			for f in some:
+				f.pack = some
+				for q: Vector3 in corals:
+					if Vector2(q.x - at.x, q.z - at.z).length() < 3.2:
+						f.perches.append(Vector4(q.x, q.y, q.z, 0.0))
+	if not await WorldDecor._slice(job):
+		return false
+	# a boxfish and his females, each of them with a ground of her own
+	var by := _one(tops, BOXFISH, rng, luck)
+	if by != Vector3.INF:
+		var near := tops.filter(func(c: Vector3) -> bool: return c.distance_to(by) < 13.0 and _deep(c, BOXFISH))
+		var family: Array[ReefFish] = [_add("boxfish_male", "boxfish_male", by, 5.0, rng)]
+		for i in rng.randi_range(1, 3):
+			family.append(_add("boxfish", "boxfish", near[rng.randi() % near.size()], 2.6, rng))
+		for f in family:
+			f.pack = family
+	if rng.randf() < float(PORCUPINEFISH[0]) * luck:
+		var den: Array[Vector3] = await _ledge(job, homes, rng)
+		if not is_instance_valid(job["chunk"]):
+			return false
+		if not den.is_empty():
+			_add("porcupinefish", "porcupinefish", den[2] + Vector3.UP * 0.8, 8.0, rng).bed = den
+	return true
+
+
+## A place under a roof of rock where a porcupinefish can spend the day: its bed, the way out
+## of there and the open water before it. Empty when these rocks have none.
+static func _ledge(job: Dictionary, homes: Array, rng: RandomNumberGenerator) -> Array[Vector3]:
+	var best: Array[Vector3] = []
+	var most := 0.0
+	var found := 0
+	for i in 420 if not homes.is_empty() else 0:
+		if (i & 15) == 0 and not await WorldDecor._slice(job):
+			return []
+		if found > 2:
+			break
+		var e: Dictionary = homes[rng.randi() % homes.size()]
+		var o: Vector3 = (e["xf"] as Transform3D).origin
+		var out := Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU)
+		var p := o + out * (float(e["foot"]) + 1.0) + out.cross(Vector3.UP) * float(e["foot"]) * rng.randf_range(-0.6, 0.6)
+		p.y = Seabed.ground_y(p.x, p.z) + 0.30
+		if not _deep(p, PORCUPINEFISH) or Seabed.solid(p):
+			continue
+		# in from the open sand to the foot of the rock, and a little back
+		var in_ := -out * (float(e["foot"]) + 1.0)
+		var t := Seabed.first_hit(p, p + in_)
+		if t < 0.0:
+			continue
+		var at := p + in_ * t + out * 0.44
+		at.y = Seabed.ground_y(at.x, at.z) + 0.24
+		var roof := Seabed.first_hit(at, at + Vector3.UP * 1.5) * 1.5
+		if roof < 0.22 or Seabed.solid(at):
+			continue
+		var gate := Vector3.INF
+		for k in 8:
+			var q := at + out * (0.5 + 0.35 * k)
+			q.y = maxf(Seabed.ground_y(q.x, q.z) + 0.35, at.y)
+			if Seabed.solid(q):
+				break
+			if Seabed.first_hit(q, q + Vector3.UP * 3.0) < 0.0:
+				gate = q
+				break
+		if gate == Vector3.INF or Seabed.first_hit(at, gate + out * 0.35) >= 0.0:
+			continue
+		var worth := at.distance_to(gate) + 1.5 - roof
+		var side := out.cross(Vector3.UP)
+		if worth > most and Seabed.first_hit(at, at + side * 0.26) < 0.0 and Seabed.first_hit(at, at - side * 0.26) < 0.0 and Seabed.first_hit(at, at - out * 0.36) < 0.0:
+			most = worth
+			best = [at, out, gate]
+			found += 1
+	return best
+
+
+## One of the places at the right depth, if the kind lives in this chunk; INF if it does not.
+static func _one(tops: Array[Vector3], k: Array, rng: RandomNumberGenerator, luck := 1.0) -> Vector3:
+	var fit := tops.filter(func(c: Vector3) -> bool: return _deep(c, k))
+	return fit[rng.randi() % fit.size()] if not fit.is_empty() and rng.randf() < float(k[0]) * luck else Vector3.INF
 
 
 static func _deep(c: Vector3, k: Array) -> bool:

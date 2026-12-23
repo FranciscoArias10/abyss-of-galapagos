@@ -22,9 +22,11 @@ extends Node3D
 ##     from the start, that many metres off (or comes from 3 m to 0.6 m between seconds 4 and 9), looking at it;
 ##     --around=DEG: from that side of the door
 ##   --track=sea_lion (any of SeaCreature.KINDS, ReefFish.KINDS or Moray.KINDS, iguana or wraith) keeps the nearest one in view and
-##   prints how far it is every second
+##   prints how far it is every second; a kind of FishSchool: fish --which=N of the nearest school,
+##   from --beside=x,y,z metres off (along the axes of the world)
 ##   --site=cave_gruta[,N] --dive=far (or all) swims through a cave by itself and
 ##   says where it got stuck (tools/cave_pilot.gd)
+##   --scatter=S: at second S the diver has opened something to eat, as far as the fish know
 ##   --hitch=MS prints every frame slower than that; --fauna_check
 ##   [--fauna_at=x,z] counts the swimmers' steps through a rock face
 
@@ -567,7 +569,12 @@ func _process(delta: float) -> void:
 		Input.action_press("move_back")      # test: swim backward
 	if args.has("press") and player:
 		_press_test()
-	if args.has("track") and player and _frame > 30:
+	if args.has("scatter") and player and _t >= float(args["scatter"]) and not ReefLife.fresh(player.global_position, 60.0):
+		var cam := player.camera.global_transform
+		ReefLife.scatter(cam.origin - cam.basis.z * 0.5 + Vector3.DOWN * 0.35)
+	if args.has("track") and player and _frame > 30 and FishSchool.HABITS.has(args["track"]):
+		_follow_school(delta)
+	elif args.has("track") and player and _frame > 30:
 		var c: Node3D = null
 		var all: Array = wraiths if args["track"] == "wraith" else (get_tree().get_nodes_in_group("sea_creatures") + get_tree().get_nodes_in_group("reef_fish") + get_tree().get_nodes_in_group("dwellers")).filter(func(s: Node3D) -> bool: return s.get("kind") == args["track"])
 		var awake := all.filter(func(s: Node3D) -> bool: return s is SeaCreature or s.visible)
@@ -1375,8 +1382,8 @@ func _fauna_check() -> void:
 			WorldDecor._company(self, rng, "shark", c, 4, 70.0)
 			WorldDecor._scattered(self, rng, "galapagos_shark", c, 3, 40.0)
 			WorldDecor._creature(self, rng, "manta", c, 45.0)
-			for i in 3:
-				WorldDecor._school(self, rng, "surgeonfish" if i < 2 else "salema", c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)), 40)
+			for i in 5:
+				WorldDecor._school(self, rng, ["surgeonfish", "surgeonfish", "salema", "rainbow_wrasse", "barberfish"][i], c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)), 40)
 		_fauna_nodes = find_children("*", "Node3D", true, false).filter(func(n): return n is SeaCreature or n is FishSchool)
 		print("[Test] fauna check: %d creatures and schools" % _fauna_nodes.size())
 	var at := _fauna_at if _fauna_at != Vector3.INF else player.global_position
@@ -1412,6 +1419,8 @@ func _fauna_check() -> void:
 						_fauna_bad[0] += 1
 					elif q.y > Water.wave_height(q.x, q.z) - 0.2:
 						_fauna_bad[1] += 1
+						if _fauna_bad[1] in [1, 30, 100]:
+							print("[Test] fauna out of the water, frame %d: %s at %s, its school at %s" % [_frame, (n as FishSchool).multimesh.mesh.resource_name, q, pts[0]])
 				if rock:
 					_fauna_n[slot + 1] += 1
 					var where := "cave" if in_cave else "rock"
@@ -1423,6 +1432,10 @@ func _fauna_check() -> void:
 					if _fauna_n[slot + 1] <= 6:
 						print("[Test] fauna crossing (%s) frame %d: %s %s -> %s at %s normal %s" % [where, _frame, (n as FishSchool).multimesh.mesh.resource_name if n is FishSchool else (n as SeaCreature).kind,
 								last[k], pts[k], hit["position"], hit["normal"]])
+						if n is FishSchool and k > 0:
+							var s := n as FishSchool
+							print("[Test]   fish %d: %.1f s left at %s, wall %s %.3f m off, %.3f m over the ground, going %s" % [k - 1, s._left[k - 1], s._spot[k - 1].snappedf(0.001), s._wall[k - 1].snappedf(0.01),
+									s._wall[k - 1].dot(pts[k]) - s._back[k - 1], pts[k].y - s._ground(pts[k].x, pts[k].z), s._go[k - 1].snappedf(0.01)])
 		_fauna_last[n.get_instance_id()] = pts
 	if _frame == int(args.get("frames", "0")) - 2:
 		print("[Test] fauna: %d creature and school steps, %d crossing rock; %d fish steps, %d crossing rock; %d fish in the sand, %d out of the water" % (_fauna_n + _fauna_bad))
@@ -1504,6 +1517,29 @@ var _pressed := {}         # --press: entries already down (true) or done (false
 var _foraged: SeaFood          # --forage: the one he keeps his eyes on
 var _visited: Dweller          # --visit: whose hole he is in front of
 var _tracked: Node3D              # --which
+
+
+## Test: --track with a kind of FishSchool.
+func _follow_school(delta: float) -> void:
+	var eye := player.camera.global_position
+	if _watched == null:
+		for s in FishSchool.all:
+			if s.multimesh.mesh.resource_name == args["track"] and (_watched == null or s.middle().distance_to(eye) < _watched.middle().distance_to(eye)):
+				_watched = s
+	if _watched == null or not _watched._seen:
+		if _watched:
+			player.global_position = _watched.middle() + Vector3(0.0, 1.0, 4.0)
+		return
+	var p := _watched._at[int(args.get("which", "0")) % _watched.count]
+	if args.has("beside"):
+		var at := p + _vec(args["beside"])
+		at.y = maxf(at.y, Seabed.ground_y(at.x, at.z) + 0.3)
+		var off := at - eye
+		player.global_position += off * (1.0 - exp(-1.6 * delta) if off.length() < 6.0 else 1.0)
+	var to := p - player.camera.global_position
+	player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
+	if _frame % 60 == 0:
+		print("[Test] %d %s at %.1f m: %s" % [_frame, args["track"], to.length(), _watched.doing(eye)])
 var _film := 0                   # test: frames it goes on being filmed (--shots_while)
 var _any_afloat := false
 var _mask_was := -1
