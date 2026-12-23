@@ -167,7 +167,12 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --site=cav
   lejos y a un palmo, donde se coge, parecía papel recortado.
 - El juego no reimporta un PNG o GLB cambiado: tras `make_fauna.py`, importar,
   `texture_imports.py` e importar (`fauna_viewer.gd` sí lee los archivos).
-- Un rayo que empieza dentro de una roca no la ve: prueba los dos sentidos.
+- Un rayo que empieza dentro de una roca no la ve: prueba los dos sentidos. Y
+  `cast_motion` no cuenta la roca que la esfera ya toca al salir: una morena
+  atravesaba el borde de su propia puerta. Lanza además una fina y un rayo
+  (`Moray._free`).
+- En los registros busca también `WARNING` y `ERROR`, no solo `SCRIPT ERROR`: un
+  aviso de `looking_at` delató peces colgados de cabeza toda la noche.
 - Dos ventanas de Godot que arrancan a la vez: una puede morir. La segunda, 4 s después.
 - La espuma de orilla sale de la profundidad y pinta de blanco lo que flota: lo que
   deba librarse va en `Game._mark_afloat`.

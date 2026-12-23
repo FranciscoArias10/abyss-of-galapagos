@@ -194,14 +194,17 @@ nada.
       cardumen y vuelven de un salto que acaba de pie. `Rookery` pone la lava, tantea
       desde arriba dónde se puede estar de pie, por dónde se pasa y por dónde se entra y
       se sale del agua (`chart`, un poco por fotograma), y reparte los sitios para que
-      nadie se ponga donde hay otro (`free_spot`, `taken`, `bird_at`, `aside`).
+      nadie se ponga donde hay otro (`free_spot`, `taken`, `bird_at`, `aside`); al que
+      se tumba lo rodean entero (`lie`).
   - `reef_life.gd` (`ReefLife`, uno por chunk): coloca y mueve a los que viven sueltos,
     solo mientras el buzo está cerca.
     - `reef_fish.gd`: la damisela defiende su césped, las viejas acuden cuando se abre un
       erizo, el pez globo se infla si está acorralado y el pez trompeta caza escondido
       tras otro pez. Los sargentos son un cardumen (`fish_school.gd`).
     - `dweller.gd`: quien tiene un hueco (`Seabed.DENS`) o no se aleja de su sitio.
-      `moray.gd` (el cuerpo sigue la línea por la que ha ido la cabeza), `octopus.gd` +
+      `moray.gd` (el cuerpo sigue la línea por la que ha ido la cabeza; si el buzo, otro
+      animal o el camino que ya ha elegido otra morena se cruzan en el suyo, busca otro, y
+      si no tiene sitio para girar retrocede), `octopus.gd` +
       `octopus_body.gd` (ocho brazos sin huesos, cada uno una cadena de puntos que se
       apoya en lo que hay) y, sobre patas, `walker.gd` + `crawler.gd` (cada pie se queda
       donde se posó hasta que toca levantarlo): `spiny_lobster.gd` y `zayapa.gd`.
