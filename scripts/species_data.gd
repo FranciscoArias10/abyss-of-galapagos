@@ -106,6 +106,26 @@ const ENTRIES := [
 		"desc": "Bajo el agua es puro juego: da vueltas alrededor del buzo, se pone panza arriba y suelta burbujas. Respira aire, así que cada pocos minutos sube a la superficie. Suele haber en el Islote Camaño.",
 	},
 	{
+		"id": "manta",
+		"name": "Mantarraya Gigante",
+		"sci": "Mobula birostris",
+		"status": "endangered",
+		"badge": "EN PELIGRO · NO COMER",
+		"edible_text": "PROHIBIDO — Especie en peligro. En Ecuador está prohibido pescarla.",
+		"depth": "0 – 40 m (Paredes y corrientes)",
+		"desc": "Hasta 7 m de punta a punta, sin aguijón: solo filtra plancton. Por la mañana y al caer la tarde come cerca de la superficie con la boca abierta; en las horas de sol visita a los peces ángel para que la limpien. Quédate quieto y pasará por encima de ti.",
+	},
+	{
+		"id": "penguin",
+		"name": "Pingüino de Galápagos",
+		"sci": "Spheniscus mendiculus",
+		"status": "endangered",
+		"badge": "EN PELIGRO · NO COMER",
+		"edible_text": "PROHIBIDO — Es uno de los pingüinos más escasos del mundo.",
+		"depth": "0 – 30 m (Costas de lava)",
+		"desc": "El único pingüino que vive en el ecuador. Duerme en la lava de la orilla y sale al mar al amanecer. Caza en grupo, subiendo desde debajo del cardumen, y vuelve de un salto que acaba de pie en la roca. Hay colonias en Isabela y Fernandina, y unas pocas parejas en Bartolomé y Floreana.",
+	},
+	{
 		"id": "iguana",
 		"name": "Iguana Marina",
 		"sci": "Amblyrhynchus cristatus",
@@ -154,6 +174,86 @@ const ENTRIES := [
 		"edible_text": "PROHIBIDO — Especie vulnerable. No comestible.",
 		"depth": "3 – 45 m (Arrecifes y canales)",
 		"desc": "Raya elegante de dorso negro moteado de blanco que planea en grupos silenciosos sobre la arena. Muy tímida ante los buzos.",
+	},
+	{
+		"id": "galapagos_shark",
+		"name": "Tiburón de Galápagos",
+		"sci": "Carcharhinus galapagensis",
+		"status": "protected",
+		"badge": "PROTEGIDO · NO COMER",
+		"edible_text": "PROHIBIDO — En la reserva no se pescan tiburones.",
+		"depth": "3 – 180 m (Laderas con corriente)",
+		"desc": "Gris bronce, de hasta 3 m. Es curioso: viene a verte y da vueltas a tu alrededor. Si lo persigues te avisa: arquea el lomo, baja las aletas y nada tieso. Apártate entonces, porque si insistes muerde. De noche va más lejos y más deprisa, a cazar.",
+	},
+	{
+		"id": "octopus",
+		"name": "Pulpo de Galápagos",
+		"sci": "Octopus oculifer",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · PROTEGIDO",
+		"edible_text": "No comestible — Vive casi solo en estas islas.",
+		"depth": "0 – 50 m (Huecos en la lava)",
+		"desc": "Su casa es un hueco en la roca: la delatan las conchas vacías de la puerta. Cambia de color y de piel para parecerse a lo que pisa. Si lo asustas se pone blanco, suelta una nube de tinta y escapa a chorro. Sale a cazar sobre todo al atardecer y al amanecer.",
+	},
+	{
+		"id": "spiny_lobster_red",
+		"name": "Langosta Espinosa Roja",
+		"sci": "Panulirus penicillatus",
+		"status": "protected",
+		"badge": "EN VEDA · NO COMER",
+		"edible_text": "Ahora no — Está en veda. En las islas solo se pesca en temporada, con cupo y talla mínima.",
+		"depth": "1 – 16 m (Cornisas de lava)",
+		"desc": "Pasa el día bajo una cornisa con otras langostas y solo asoma las antenas, largas y duras, con las que apunta a quien se acerca. De noche sale andando a buscar comida. Si la sorprendes fuera, huye de espaldas a coletazos.",
+	},
+	{
+		"id": "spiny_lobster_green",
+		"name": "Langosta Espinosa Verde",
+		"sci": "Panulirus gracilis",
+		"status": "protected",
+		"badge": "EN VEDA · NO COMER",
+		"edible_text": "Ahora no — Está en veda. En las islas solo se pesca en temporada, con cupo y talla mínima.",
+		"depth": "0 – 18 m (Grietas y cornisas)",
+		"desc": "Verde azulada, con una banda blanca en el borde de cada anillo de la cola. Comparte cornisa con la roja y, como ella, no tiene pinzas: se defiende con las espinas y las antenas. Es nocturna.",
+	},
+	{
+		"id": "moray_green",
+		"name": "Morena Verde Panámica",
+		"sci": "Gymnothorax castaneus",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · MUERDE",
+		"edible_text": "No comestible — Déjale su hueco.",
+		"depth": "3 – 35 m (Huecos y grietas)",
+		"desc": "Pasa del metro de largo. De día solo saca la cabeza de su hueco y abre y cierra la boca: no amenaza, está respirando. Si te quedas encima de su puerta, muerde. Cuando oscurece sale a cazar pegada al fondo.",
+	},
+	{
+		"id": "moray_dovii",
+		"name": "Morena de Puntos Finos",
+		"sci": "Gymnothorax dovii",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · MUERDE",
+		"edible_text": "No comestible — Déjale su hueco.",
+		"depth": "3 – 36 m (Huecos y grietas)",
+		"desc": "Parda muy oscura y salpicada de puntos claros, finos como la arena. Es de las grandes: puede llegar a 1,7 m. De día vigila desde su hueco y de noche recorre las rocas en busca de peces dormidos.",
+	},
+	{
+		"id": "moray_zebra",
+		"name": "Morena Cebra",
+		"sci": "Gymnomuraena zebra",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — La más tranquila de las morenas.",
+		"depth": "3 – 40 m (Huecos y grietas)",
+		"desc": "Parda rojiza, con anillos blancos finos de la cabeza a la cola. No tiene colmillos sino muelas planas, con las que tritura cangrejos y erizos. Es tímida: suele esconderse antes que morder.",
+	},
+	{
+		"id": "moray_jewel",
+		"name": "Morena Pinta",
+		"sci": "Muraena lentiginosa",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · MUERDE",
+		"edible_text": "No comestible — Déjale su hueco.",
+		"depth": "1 – 25 m (Grietas de roca somera)",
+		"desc": "La más pequeña, de unos 60 cm: parda, con lunares amarillos de borde oscuro. Pasa el día a cubierto en su grieta, con la cabeza fuera, y sale de noche a comer crustáceos y peces.",
 	},
 	{
 		"id": "batfish",
@@ -216,6 +316,66 @@ const ENTRIES := [
 		"desc": "Pez grande verde-azulado con pico fusionado que raspa algas del coral y produce arena blanca fina. Esencial para el ecosistema.",
 	},
 	{
+		"id": "sergeant",
+		"name": "Sargento Mayor",
+		"sci": "Abudefduf troschelii",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — Pez pequeño de arrecife.",
+		"depth": "0 – 12 m (Sobre rocas someras)",
+		"desc": "Cinco barras negras sobre plata y amarillo, como los galones de un sargento. Vive en grupos sueltos sobre las rocas donde da el sol y se alimenta de plancton y de algas. El macho cuida los huevos, pegados a la piedra.",
+	},
+	{
+		"id": "damselfish",
+		"name": "Damisela Gigante",
+		"sci": "Microspathodon dorsalis",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — Jardinera del arrecife.",
+		"depth": "1 – 25 m (Rocas someras con algas)",
+		"desc": "Tiene su propio césped de algas sobre una roca y echa de él a cualquiera: peces mucho mayores, cardúmenes enteros y buzos. Es azul muy oscura, casi negra, y las aletas le acaban en puntas largas.",
+	},
+	{
+		"id": "hogfish",
+		"name": "Vieja Mexicana",
+		"sci": "Bodianus diplotaenia",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — Mantiene a raya erizos y cangrejos.",
+		"depth": "5 – 75 m (Arrecife rocoso)",
+		"desc": "Todas nacen hembras, rojizas y con dos líneas oscuras; la mayor del grupo puede volverse macho: verde grisáceo, de cabeza rosada, con una barra amarilla y un bulto en la frente. Es curiosa: se acerca a mirar al buzo y acude en cuanto alguien abre un erizo o una ostra.",
+	},
+	{
+		"id": "puffer",
+		"name": "Pez Globo Moteado (Tamborín)",
+		"sci": "Arothron meleagris",
+		"status": "protected",
+		"badge": "VENENOSO · NO COMER",
+		"edible_text": "VENENOSO — La piel y las vísceras llevan tetrodotoxina, un veneno mortal.",
+		"depth": "1 – 24 m (Rocas y corales)",
+		"desc": "Negro con cientos de puntos blancos, o amarillo entero en su fase dorada. Rema despacio con las aletas y muerde el coral con el pico. Si se ve acorralado traga agua hasta quedar redondo como un balón.",
+	},
+	{
+		"id": "trumpetfish",
+		"name": "Pez Trompeta",
+		"sci": "Aulostomus chinensis",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — Cazador al acecho.",
+		"depth": "3 – 30 m (Arrecifes y abanicos de mar)",
+		"desc": "Largo y tieso como un palo. Se cuelga cabeza abajo junto a los abanicos de mar para no ser visto, o se pega al lomo de un pez más grande y, escondido tras él, se acerca a su presa y la aspira de golpe. Los hay pardos y amarillos.",
+	},
+	{
+		"id": "zayapa",
+		"name": "Zayapa (Cangrejo Rojo)",
+		"sci": "Grapsus grapsus",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ORILLA",
+		"edible_text": "No comestible — Y no hay quien la atrape.",
+		"depth": "0 m (Lava de la orilla)",
+		"desc": "Roja y naranja sobre la lava negra; las crías son casi negras, para que no las vean. Raspa las algas de la roca con las pinzas. En cuanto te acercas corre de lado, salta de piedra en piedra y se esconde detrás.",
+	},
+	{
 		"id": "vent_wraith",
 		"name": "Vent Wraith (Espectro Abisal)",
 		"sci": "Abyssus draconis [HOSTIL]",
@@ -242,7 +402,30 @@ static func status_color(status: String) -> Color:
 			return Color(1.0, 0.76, 0.32)
 
 
+## The model as its card shows it, for _ModelSlot3D.setup_parts: [mesh, how it is turned, {"show":
+## instance parameters of its shader, "skin": a material of its own, "box": the room it takes}].
+static func preview(kind: String) -> Array:
+	var mesh := preview_mesh(kind)
+	if kind == "penguin":
+		var up := Basis(Vector3.RIGHT, Penguin.UPRIGHT)
+		return [[mesh, Transform3D(up, Vector3.ZERO), {"show": {"swim_amount": 0.0, "fold": 0.84, "stand": PI - Penguin.UPRIGHT,
+				"crane": Vector2(0.30, 0.25), "nod": Vector2(-Penguin.UPRIGHT - 0.28, 0.35)}, "box": AABB(Vector3(-0.08, -0.07, -0.185), Vector3(0.16, 0.14, 0.375))}]]
+	if kind.begins_with("spiny"):
+		# its antennae up, as it holds them at its door
+		var body := mesh.get_aabb()
+		body.position.z = -0.27
+		body.size.z = body.end.z + 0.27 if body.end.z > 0.0 else body.size.z
+		return [[mesh, Transform3D.IDENTITY, {"show": {"horns": Vector4(0.62, 0.34, 0.46, 0.62)}, "box": body}]]
+	if kind == "octopus":
+		return [[mesh, Transform3D.IDENTITY, {"box": OctopusBody.still(mesh.surface_get_material(0))}]]
+	if kind.begins_with("moray"):
+		return [[mesh, Transform3D.IDENTITY, Moray.still(mesh)]]
+	return [[mesh, Transform3D.IDENTITY]]
+
+
 static func preview_mesh(kind: String) -> Mesh:
+	if kind == "hogfish":
+		return Fauna.mesh("hogfish_male")
 	if Fauna.has(kind):
 		return Fauna.mesh(kind)
 	match kind:

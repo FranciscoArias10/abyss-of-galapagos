@@ -497,6 +497,27 @@ func _remember(b: Vector3, space: PhysicsDirectSpaceState3D) -> void:
 
 # ----------------------------------------------------------------- mouth and skin
 
+## How one lies on its card (SpeciesData.preview): in bends, its head up and its mouth half open.
+static func still(mesh: Mesh) -> Dictionary:
+	var skin := mesh.surface_get_material(0).duplicate() as ShaderMaterial
+	var long := mesh.get_aabb().size.z
+	var at := PackedVector3Array()
+	var ups := PackedVector3Array()
+	var p := Vector3.ZERO
+	var box := AABB()
+	for k in KNOTS:
+		var s := float(k) / (KNOTS - 1)
+		at.append(p)
+		ups.append(Vector3.UP)
+		box = box.expand(p)
+		var turn := 1.30 * sin(TAU * 1.12 * s + 0.5) * smoothstep(0.0, 0.2, s)
+		p += (Vector3(sin(turn), -0.45 * (1.0 - smoothstep(0.05, 0.24, s)), cos(turn))).normalized() * long / (KNOTS - 1)
+	skin.set_shader_parameter("lying", 1.0)
+	skin.set_shader_parameter("spine_at", at)
+	skin.set_shader_parameter("spine_up", ups)
+	return {"show": {"jaw_open": 0.35}, "skin": skin, "box": box.grow(0.05)}
+
+
 func _breathe(delta: float) -> void:
 	var f := float(_cfg[3]) / 60.0
 	var wide: float = _cfg[4]

@@ -465,7 +465,7 @@ func _populate_species_grid() -> void:
 		var status: String = sp["status"]
 		var col := SpeciesData.status_color(status)
 		var tag: String = {"edible": "COMESTIBLE", "endangered": "EN PELIGRO", "vulnerable": "VULNERABLE", "monster": "HOSTIL"}.get(status, "PROTEGIDA")
-		_new_card(sid, tag, col, "", String(sp["name"]), SpeciesData.preview_mesh(sid), 0, col)
+		_new_card(sid, tag, col, "", String(sp["name"]), SpeciesData.preview(sid), 0, col)
 
 
 ## The habitat module as the base builds it: Sculta kit pieces, each turned
@@ -700,7 +700,7 @@ func _inspect_species() -> void:
 	_insp_header("species", String(found["name"]), String(found["sci"]), Color(0.65, 0.85, 0.92))
 	var badge := _chip(String(found["badge"]), col)
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_insp_model(SpeciesData.preview_mesh(String(found["id"])))
+	_insp_model(SpeciesData.preview(String(found["id"])))
 	_inspector_box.add_child(badge)
 	_section("COMESTIBILIDAD")
 	_inspector_box.add_child(_lbl(String(found["edible_text"]), 13, col, true))
@@ -864,12 +864,15 @@ func _insp_header(icon_id: String, title: String, subtitle: String, sub_col := D
 
 
 ## The selected thing up close, turning in the inspector.
-func _insp_model(mesh: Mesh, height := 190.0) -> void:
+func _insp_model(model: Variant, height := 190.0) -> void:
 	var slot := _ModelSlot3D.new()
 	slot.custom_minimum_size = Vector2(0, height)
 	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	slot.setup(mesh)
+	if model is Array:
+		slot.setup_parts(model)
+	else:
+		slot.setup(model)
 	_inspector_box.add_child(slot)
 
 
@@ -1110,7 +1113,8 @@ class _ModelSlot3D extends SubViewportContainer:
 	func setup(mesh: Mesh) -> void:
 		setup_parts([[mesh, Transform3D.IDENTITY]] if mesh else [])
 
-	## parts: [mesh, transform] pairs shown together as one model.
+	## parts: [mesh, transform] pairs shown together as one model; a third entry says how an
+	## animal holds itself (SpeciesData.preview).
 	func setup_parts(parts: Array) -> void:
 		stretch = true
 		var vp := SubViewport.new()
@@ -1154,8 +1158,13 @@ class _ModelSlot3D extends SubViewportContainer:
 			var mi := MeshInstance3D.new()
 			mi.mesh = m
 			mi.transform = xf
+			var how: Dictionary = p[2] if p.size() > 2 else {}
+			if how.has("skin"):
+				mi.set_surface_override_material(0, how["skin"])
+			for k: String in how.get("show", {}):
+				mi.set_instance_shader_parameter(k, how["show"][k])
 			model.add_child(mi)
-			var b: AABB = xf * m.get_aabb()
+			var b: AABB = xf * (how.get("box", m.get_aabb()) as AABB)
 			_aabb = b if _model == null else _aabb.merge(b)
 			_model = model
 		_pivot.add_child(model)

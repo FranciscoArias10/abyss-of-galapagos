@@ -279,7 +279,7 @@ func wear(m: ShaderMaterial, origin: Vector3) -> void:
 
 
 ## An octopus at rest on a flat floor at y = 0, for pictures of it.
-static func still(m: ShaderMaterial, seed_v := 4, stretched := 0.0) -> void:
+static func still(m: ShaderMaterial, seed_v := 4, stretched := 0.0) -> AABB:
 	var b := OctopusBody.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
@@ -294,3 +294,7 @@ static func still(m: ShaderMaterial, seed_v := 4, stretched := 0.0) -> void:
 		b.dip[i] = 0.5
 	b.lay()
 	b.wear(m, Vector3.ZERO)
+	var box := AABB(b.at[0], Vector3.ZERO)
+	for p in b.at:
+		box = box.expand(p)
+	return box.grow(0.02)
