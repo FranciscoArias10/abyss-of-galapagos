@@ -156,17 +156,34 @@ nada.
   taller de Blender `make_fauna.py` (sección 4.1). El usuario los pidió
   **realistas, no de caricatura**: proporciones reales y piel pintada mirando
   fotos de la especie, nunca primitivas con colores lisos.
-- `sea_creature.gd` (fauna grande que deambula; `KINDS`: tiburones, raya,
-  tortuga, mero y lobo marino, que juega alrededor del buzo y sube a respirar),
-  `fish_school.gd` (cardúmenes con MultiMesh), `marine_iguana.gd` (las iguanas
-  de Camaño), `garden_life.gd` (caballitos y peces murciélago),
-  `vent_wraith.gd` (el depredador: IA PATROL → STALK → ATTACK → RETREAT /
-  RAM_BASE; persigue hasta `LEASH` = 90 m fuera de su territorio). Los que
+- **Los animales tienen el día del animal real** (el usuario lo pidió así:
+  comportamiento copiado del vivo, y que ninguno atraviese nada). Antes de
+  tocar uno, lee la cabecera de su script y mira qué hace la especie.
+  - `sea_creature.gd` (`KINDS`: martillo, raya águila, tortuga, bacalao y lobo
+    marino). Cada uno pasa por estados (`MOODS`): deambular, visitar al buzo,
+    respirar, comer, descansar, atacar o estar en tierra. Los martillos van en
+    grupo de día (`company()`) y se dispersan de noche; la raya baja a la arena
+    y excava con el hocico entre una nube de limo; la tortuga pasta, respira y
+    duerme en el fondo; el mero caza al amanecer y al atardecer; los lobos
+    marinos juegan de día y de noche están en tierra (`bed`, `Camano.hauls()`).
+    `TRUNK` es la parte sólida de cada uno; `_find_place` busca un sitio del
+    fondo en el que quepa.
+  - `fish_school.gd` (cardúmenes con MultiMesh). `HABITS`: a qué paso van,
+    cuánto se quedan en un sitio, si bajan a comer a la roca y qué hacen de
+    noche (dispersarse o dormir). Cuántos hay y a qué profundidad:
+    `WorldDecor.SCHOOLS`; `reef_point` les elige una zona con vida.
+  - `cave_shark.gd`: los puntas blancas descansan de día en cuevas y bajo las
+    formaciones (`WorldDecor._resting_sharks`) y salen de ronda de noche.
+  - `marine_iguana.gd` (las iguanas de Camaño), `garden_life.gd` (caballitos y
+    peces murciélago), `vent_wraith.gd` (el depredador inventado: IA PATROL →
+    STALK → ATTACK → RETREAT / RAM_BASE; persigue hasta `LEASH` = 90 m fuera de
+    su territorio).
+- **Cómo no atraviesan nada.** Los que
   nadan aplican contención estricta al volumen de agua
   (nunca se meten bajo la arena ni salen al aire) y el Vent Wraith muerde con
   precisión sin enterrar el hocico. Además de las columnas de las huellas de
   roca (`WorldDecor.push_out_of_rocks`), usan **sensores de rayos** contra la
-  colisión real (capa 1): las criaturas miran hacia delante y giran a lo largo
+  colisión real (capas 1 y 16): las criaturas miran hacia delante y giran a lo largo
   de la pared, y ningún paso cruza una cara (se quedan a un cuerpo de ella);
   así pasan por túneles y arcos sin atravesar techos ni salientes. A las cuevas
   submarinas no entran: todo lo que nada libre se queda por encima de
@@ -182,6 +199,28 @@ nada.
   scripts bajaron de ~41 ms a ~6 ms por fotograma.
 - `resource_node.gd`: menas recolectables (E). `settle()` las asienta en un sitio
   libre cuando su chunk se llena; las de las cuevas vuelven a crecer a los 150 s.
+- `sea_food.gd` (`SeaFood`, hereda del anterior): **lo que se come**, cada cosa
+  donde vive de verdad y en todo el mapa. Lechuga de mar en la roca con sol,
+  ostras perleras sujetas a los costados, grupos de erizos verdes sobre roca o
+  lava, y langostinos en huecos, cuevas y roca honda, que de noche salen al fondo
+  (`roam`). `sow()` lo siembra al llenar cada chunk, siempre en los mismos sitios;
+  `_wealth(depth)` dice cuánto hay según la profundidad y `Bed.pick` reparte los
+  tipos. Lo que se coge se apunta en `_eaten` y `tend()` lo repone a los 5–10 min,
+  nunca a menos de 22 m del buzo. No estorba el paso: solo se le puede apuntar, y
+  `Player._at_hand` perdona unos 8° de puntería. Lo que da cada uno:
+  `Player.FOOD_ITEMS`; `Q` come lo que más llena sin desperdiciar.
+- **Partida nueva.** Volver al menú principal recarga la escena, pero las
+  `static var` de las clases siguen como estaban. Lo que sea de una partida (roca
+  de cuevas ya cargada, minerales puestos una vez, suelo despejado por una base,
+  comida cogida) se borra en `forget()` de `Caves`, `Formations`, `WorldDecor` y
+  `SeaFood`, que `Game._ready` llama antes de construir el terreno. Si añades
+  otra cosa así, dale su `forget()`.
+- **Capas de colisión.** 1: suelo, rocas, cuevas y madera de Camaño. 2: módulos de
+  la base. 4: menas. 8: jugador. 16 (`WorldDecor.LIVING`): corales, esponjas y
+  todo lo rígido que crece (`WorldDecor.HARD`). 32 (`SeaCreature.FLESH`): cuerpos
+  de los animales. 64 (`ResourceNode.GRAB`): comida, solo para apuntar. El buzo
+  choca con 1, 2, 4, 16 y 32; los animales miran 1 y 16. Algas, gorgonias y
+  otras cosas blandas ceden al pasar.
 
 ### Islote Camaño
 Al sur de Santa Cruz: un islote de lava y, a su pie, una terraza a 10–13 m
@@ -193,9 +232,11 @@ cubierta de algas, hecha a partir de la foto que pasó el usuario.
   hasta donde se distinguen del suelo, pintado con la misma alfombra.
 - `garden_life.gd`: caballitos agarrados a los mangles hundidos, que se mecen
   con el oleaje, y peces murciélago sobre el limo, que huyen si uno se acerca.
-- `marine_iguana.gd`: unas pastan en las laderas (`Camano.PASTURES`, roca que se
-  deja libre para ellas), sueltan la roca al minuto, suben a respirar y vuelven;
-  otras toman el sol arriba, entre las piedras de `Camano.stones()`.
+- `marine_iguana.gd`: el día de una iguana marina. Duermen juntas en la lava, por
+  la mañana se tumban de lado al sol, las grandes bajan al agua de media mañana a
+  media tarde a pastar en las laderas (`Camano.PASTURES`) y las pequeñas comen en
+  la orilla. Andan por una rejilla de sitios libres (`_grid`), el cuerpo sigue el
+  suelo del hocico a la cola y nadan rodeando las rocas: no atraviesan nada.
 - Todo lo hace `tools/blender/make_camano.py` por etapas (ver 4.1).
 
 ### Cuevas submarinas
@@ -246,8 +287,8 @@ depósito Mk2 para ver el fondo y volver).
   re-empañado falso + animación de quitar/poner (`G` y automático al salir a
   tierra seca) con drenaje acelerado de O₂/energía sin máscara bajo el agua,
   hambre (`hunger`), durabilidad del traje (`suit_integrity`, reparable con
-  `1 Ti + 1 Cu`), **sin regeneración automática de salud** (se cura comiendo
-  comida marina `sea_lettuce` / `edible_clam` con `Q` o inventario), mejoras
+  `1 Ti + 1 Cu`), **sin regeneración automática de salud** (se cura comiendo con
+  `Q` o desde el inventario: `FOOD_ITEMS`, lo que siembra `SeaFood`), mejoras
   Mk1–Mk3 de linterna y máscara, y **Modo Vuelo** activado con **triple `ñ`**.
   **Morir ahogado es una escena** (constantes `DROWN_*`, segundos en `sink_t()`):
   sin aire el buzo trepa hacia la superficie cada vez con menos fuerza, late el
@@ -463,7 +504,9 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   textura, y cada texel sabe en qué parte del animal cae, así que la piel se
   pinta con funciones del lugar (escamas, líneas, branquias, ojo). Las especies:
   `fauna_fish.py` (peces de arrecife), `fauna_big.py` (tiburones, raya, tortuga,
-  lobo marino), `fauna_garden.py` (caballito, murciélago), `fauna_iguana.py` y
+  lobo marino), `fauna_garden.py` (caballito, murciélago), `fauna_shell.py`
+  (langostino, erizo verde y ostra perlera, y lo que la mano se lleva a la boca de
+  los dos primeros: erizo abierto, huevas, cola y carne), `fauna_iguana.py` y
   `fauna_wraith.py` (el único inventado). UV2 lleva el movimiento: x cuánto sigue
   a su articulación, y cuál es; el glTF la guarda del revés (en el shader,
   `part = 1.0 - UV2.y`). Para verlo sin abrir el juego ni importar:
@@ -517,7 +560,7 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef_rocks.py`: las texturas repetibles de basalto (`rock_*.png`) y
   musgo (`moss_*.png`) → `assets/textures/seafloor/` (laderas del fondo y
   detalle cercano de las rocas).
-- `make_reef.py`: esculpe los modelos orgánicos de arrecife (unos 45) (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos, como ménsulas pegadas a la roca en todo su ancho para que nunca se vea de qué cuelgan (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, anémonas y las algas de Galápagos (nunca praderas de hierba: *Padina* en abanicos `padina` y *Codium* en dedos `codium` ocuparon su sitio, las dos del oeste del archipiélago): palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También los dos recursos de comida: la ostra perlera abierta con su nácar `pearl_oyster_0` y la lechuga de mar `ulva_0` (las carga `AssetFactory.ore_mesh` con `food_material`, sin el techo de superficie de la flora para que no se aplasten en las vistas del inventario), y lo que el buzo se lleva a la boca, a escala real y con más detalle porque se ve a un palmo: `oyster_held`, `oyster_meat` y `ulva_held` (`AssetFactory.held_food_material`, más oscuro que el del fondo para que no se queme al sol). Una piel abierta puede salir del revés (Blender la dibuja igual, Godot no): `finish_and_export(..., facing=)` dice qué lado se ve. `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
+- `make_reef.py`: esculpe los modelos orgánicos de arrecife (unos 45) (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos, como ménsulas pegadas a la roca en todo su ancho para que nunca se vea de qué cuelgan (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, anémonas y las algas de Galápagos (nunca praderas de hierba: *Padina* en abanicos `padina` y *Codium* en dedos `codium` ocuparon su sitio, las dos del oeste del archipiélago): palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También la lechuga de mar que se come, `ulva_0` (`AssetFactory.ulva_mesh`, sin el techo de superficie de la flora para que no se aplaste en las vistas del inventario): nueve láminas rizadas (`_ulva_sheet`) de las ocho pintadas en `ulva_albedo` (`_ulva_blade` da el contorno a la malla y a la textura; el borde roto y los agujeros van en el alfa, así que usa `algae_cutout.gdshader`, con mucha translucidez porque el revés se ve casi tan claro como la cara), y lo que el buzo se lleva a la boca de ella y de la ostra (la que vive en la roca es de `fauna_shell.py`), a escala real y con más detalle porque se ve a un palmo: `oyster_held`, `oyster_meat` y `ulva_held` (`AssetFactory.held_food_material`, más oscuro que el del fondo para que no se queme al sol). Una piel abierta puede salir del revés (Blender la dibuja igual, Godot no): `finish_and_export(..., facing=)` dice qué lado se ve. `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - `make_gear.py`: el equipo del buzo → `assets/gear/*.glb`. `dive_computer`
@@ -627,7 +670,7 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--dev`, `--fly` | abre el menú de desarrollo / empieza en modo vuelo |
 | `--maskt=T [--maskon]` | mantener el gesto de quitarse (o ponerse) la máscara en T s |
 | `--eatt=T`, `--wipet=T` | mantener el gesto de comer o el de limpiar el visor en T s (este, con `--surft=0.6 --wet=0.75`) |
-| `--food=oyster\|ulva` | lo que la mano come con `--eatt` o al pulsar `quick_eat` (con `--give --health=60`: sano y sin hambre no come) |
+| `--food=oyster\|ulva\|urchin\|lobster` | lo que la mano come con `--eatt` o al pulsar `quick_eat` (con `--give --health=60`: sano y sin hambre no come) |
 | `--mask=0\|1\|2`, `--fov=N` | máscara equipada (Mk1–Mk3) / campo de visión, solo para esa ejecución |
 | `--press=acción@T[-T2],...` | pulsa acciones en el segundo T (o las mantiene hasta T2) e imprime cada cambio de la máscara. También teclas por su nombre (`tab@2`) y gestos sueltos (`arms.grab@2`). Ej.: `--press=move_forward@0.5-7,toggle_mask@8.5`. Con `--headless --fixed-fps 30` y `--quit=N`, 14 s de juego tardan 8 |
 | `--surft=T --wet=W` | mantener la animación de salir a la superficie en T s con agua W en la máscara |
@@ -636,7 +679,9 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--tp` | cámara detrás del buzo (solo depuración) |
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
 | `--specimens=id,id [--dist=M]`, `--school=id`, `--sealife=tipo [--dist=M]` | animales de `assets/fauna` en fila, un cardumen delante, o la cámara junto a uno de los que deambulan |
-| `--track=tipo` | la vista sigue al más cercano (`sea_lion`, `grouper`, `iguana`, `wraith`…) e imprime a qué distancia y qué hace |
+| `--track=tipo [--which=N] [--beside=x,y,z]` | la vista sigue al más cercano (`sea_lion`, `grouper`, `iguana`, `wraith`…) e imprime a qué distancia y qué hace; `--which`, siempre al mismo; `--beside`, la cámara va a su lado |
+| `--fish=tipo[,N] [--fishdist=M]` | la cámara junto al N-ésimo cardumen de esa especie más cercano |
+| `--forage=tipo[,N] [--forage_dist=M]` | pone al buzo donde alcanza la N-ésima comida de ese tipo (`sea_lettuce`, `edible_clam`, `green_urchin`, `slipper_lobster`) más cercana a `--pos`, mirándola; con `--press=interact@1`, la coge |
 | `--quality=0..3` | calidad gráfica solo para esa ejecución (3 = Ultra) |
 | `--near=malla [--near_dist=M] [--near_t=S]` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño (o a M metros); con `--near_t` lo busca en el segundo S, para lo que vive en una cueva, que tarda en poblarse |
 | `--site=ID[,N] --at=x,y,z --to=x,y,z` | pone la cámara junto a la formación o la cueva N de ese diseño, en sus propias coordenadas (la primera galería corre hacia +x; y = 0 es el borde de la boca). Con `--exact --hover` |
@@ -648,7 +693,9 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--flora=PÁGINA [--flora_yaw=GRADOS] [--flora_dist=M]` | galería de toda la flora del fondo y de los recursos, 5 modelos por página con su id, material y tamaño natural (girados y a la distancia que pidas); la página 0 imprime `[Flora] id triángulos tamaño` |
 | `--proto=id@x,z,yaw[,pitch[,escala]];...` | coloca formaciones de `assets/reef/rocks/` que aún no están en el mundo, con su colisión, apoyadas en el punto más bajo del suelo y quitando la flora y las rocas que tapan: probar bocetos en su sitio antes de añadirlos a `Seabed.FORMATIONS` |
 | `--hitch=MS` | imprime cada fotograma más lento que MS (tras el arranque) con la posición del buzo y lo que tardó la cueva cercana: con `--drift` localizar tirones al cargar chunks o cuevas |
-| `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 cruces (la costra de las cuevas cuenta aparte, como `cave`). **Con ventana**: sin gráficos los peces no tienen posición de verdad. También cuenta los pasos de pez en la arena (a menos de 0,3 m de ella) o fuera del agua (a menos de 0,2 m de la ola): deben quedar en un puñado (~0,01 % de los pasos) |
+| `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 cruces (la costra de las cuevas cuenta aparte, como `cave`). También cuenta los pasos de pez en la arena (a menos de 0,3 m de ella) o fuera del agua (a menos de 0,2 m de la ola): deben quedar en un puñado (~0,01 % de los pasos). Vale con `--headless --fixed-fps 30` |
+| `--life_check [--log] [--life_trace=RUTA]` | mira cada animal a menos de 60 m fotograma a fotograma, del hocico a la cola, y cuenta los pasos en que estuvo dentro del suelo, de roca, de coral, de otro animal o del buzo, y sus saltos: deben ser 0 (`fauna_test.gd`). También dice cuánto tiempo pasó en cada estado. Con `--headless --fixed-fps 30 --time=H --quit=N` |
+| `--solid_check` | de cada tipo de cosa de más de 35 cm a menos de 45 m, cuántas se pueden atravesar: ninguna rígida debe salir; sí las algas, las gorgonias y las ramitas |
 | `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
 Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
@@ -678,6 +725,11 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   camino a la salida, que ningún tiburón roza la roca, que lo que crece está
   bien sujeto y que el juego sabe quién está dentro y quién encima. Debe dar 0
   fallos. Por diseños en paralelo tarda menos de un minuto.
+- `godot --headless --path . -s tools/check_food.gd -- --zone=start|site|coasts|slopes|deep`
+  (o `--at=x,z`): a qué distancia queda la comida más cercana desde muchos puntos
+  del fondo, cuánta hay por chunk y si alguna está enterrada, en el aire o sin
+  sitio para cogerla. Lo normal: 12–17 m de mediana y 0 mal puestas; falla con más
+  de 25 m en las zonas someras. Las cinco zonas a la vez, 15 s.
 - `godot --headless --path . -s tools/scout_caves.gd -- cave_id | --check`:
   busca dónde cabe una cueva bajo el fondo, o mide los puestos de
   `Caves.SITES` (roca sobre cada galería, borde nivelado, sin tocarse).
