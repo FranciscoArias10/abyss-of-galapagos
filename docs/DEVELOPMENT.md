@@ -204,9 +204,16 @@ nada.
       erizo, el pez globo se infla si está acorralado y el pez trompeta caza escondido
       tras otro pez. El pez erizo duerme de día bajo su cornisa (`ReefLife._ledge`) y sale de
       noche (`_prowl`); el macho del pez cofre va de hembra en hembra y al atardecer sube
-      con una a desovar (`_court`); el pez halcón vive posado (`SIT`) y salta de asiento en
-      asiento (`_find_seat`; ensaya antes el salto entero, `_hop_clear`). Sargentos,
-      doncellas y barberos son cardúmenes (`fish_school.gd`).
+      con una a desovar (`_court`). Los que no flotan viven posados (`SIT`) y van de asiento
+      en asiento a saltos (`_perched`, `_find_seat`; ensayan antes el salto entero,
+      `_hop_clear`), con las medidas de cada uno en `SITS`: el pez halcón en lo alto de un
+      coral (`_watch`); el blenio raspa la roca, embiste a quien pasa y se mete en su
+      grieta (`_graze`, `_nook`); el pez escorpión abre las aletas y levanta las espinas si
+      tiene al buzo encima (`_lurk`, `_show`; `TOUCH` y `STING`: pincha), y el pez lagarto
+      se posa en la arena o se entierra hasta los ojos y sale disparado (`_lie`, `_dig`,
+      `IN_SAND`). Un pez tan pequeño apenas da sombra y parecería flotar: `_lay_shade` le
+      pone debajo un `Decal` oscuro. Sargentos, doncellas, barberos, pargos amarillos y
+      roncadores son cardúmenes (`fish_school.gd`).
     - `dweller.gd`: quien tiene un hueco (`Seabed.DENS`) o no se aleja de su sitio.
       `moray.gd` (el cuerpo sigue la línea por la que ha ido la cabeza; si el buzo, otro
       animal o el camino que ya ha elegido otra morena se cruzan en el suyo, busca otro, y
@@ -565,8 +572,10 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `fauna_common.py`: cada cuerpo o aleta es una rejilla de puntos con su trozo de
   textura, y cada texel sabe en qué parte del animal cae, así que la piel se
   pinta con funciones del lugar (escamas, líneas, branquias, ojo). Las especies:
-  `fauna_fish.py`, `fauna_reef.py` y `fauna_reef2.py` (peces de arrecife; las púas del pez
-  erizo las levanta `porcupine.gdshader`), `fauna_big.py` (tiburones,
+  `fauna_fish.py`, `fauna_reef.py`, `fauna_reef2.py` y `fauna_reef3.py` (peces de arrecife;
+  las púas del pez erizo las levanta `porcupine.gdshader`; las espinas y las aletas del pez
+  escorpión, `crest` y `tuck_fore_a` con `fold`: vistas `foldside`, `foldface` y `foldtop`
+  del visor), `fauna_big.py` (tiburones,
   raya, tortuga, lobo marino), `fauna_eel.py` (las cuatro morenas), `fauna_crab.py`
   (langostas espinosas y zayapa, con un `<id>_rig.json` que dice dónde están sus
   patas), `fauna_octopus.py`, `fauna_manta.py`, `fauna_penguin.py`,
@@ -899,7 +908,7 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 ## 7. Ideas pendientes (ya habladas con el usuario)
 - Trepar a las rocas al salir del agua: los clips `swim_to_edge`, `climb`,
   `climb_up` ya están reconvertidos en `anims.glb` pero no se usan.
-- Más especies del catálogo `docs/galapagos_species.md`: quedan 68 marinas (pez luna,
+- Más especies del catálogo `docs/galapagos_species.md`: quedan 58 marinas (pez luna,
   jureles, mobulas, tiburón ballena, piqueros, cormorán, delfines...).
 - Menú de vestuario (el sistema de ropa ya existe), pelo.
 - Confirmar la licencia del cuerpo base antes de subir a GitHub.

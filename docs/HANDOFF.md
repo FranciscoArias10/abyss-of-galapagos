@@ -40,7 +40,10 @@ documentación**. Estado a 2026-12-23. Si algo no cuadra con el código o con
   gorgonia roja y una *Padina* («algunas de esas plantas se ven mal, el modelo no me
   gusta»). Rehechas mirando fotos esas dos y otras trece: `make_plants.py`. Se miran
   con `tools/flora_viewer.gd`. El gasto: +1 ms de GPU en la salida.
-- **Especies marinas: 57 en el juego, 63 pendientes** en `galapagos_species.md`
+- **Otros cinco peces** (2026-12-23, 09f8fc8; el usuario: «si sigue»): pargo amarillo
+  y roncador de Galápagos en cardúmenes; blenio, pez escorpión (pincha a quien lo
+  toca) y pez lagarto, que viven posados: `SITS` en `reef_fish.gd`.
+- **Especies marinas: 62 en el juego, 58 pendientes** en `galapagos_species.md`
   (al final, por dónde seguir). Añadir más está hablado, no pedido.
 - Desde eb165d1 todo está solo en local. El usuario pidió un push una vez; no
   es permiso para los siguientes.
@@ -67,7 +70,7 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 | `scripts/sea_creature.gd`, `fish_school.gd` | 43, 23 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`) |
 | `scripts/galapagos_shark.gd`, `manta.gd` | 6, 10 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
 | `scripts/penguin.gd`, `rookery.gd` | 38, 21 | el pingüino en el agua y en tierra; sus colonias (`COLONIES`, `chart`) |
-| `scripts/reef_life.gd`, `reef_fish.gd` | 16, 43 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta, pez erizo, pez cofre, pez halcón |
+| `scripts/reef_life.gd`, `reef_fish.gd` | 18, 60 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta, pez erizo, pez cofre; los que viven posados (`SITS`, `_perched`): pez halcón, blenio, pez escorpión, pez lagarto |
 | `scripts/moray.gd`, `octopus.gd` + `octopus_body.gd` | 21, 30 + 12 | los que viven en un hueco de la lava |
 | `scripts/walker.gd`, `crawler.gd`, `spiny_lobster.gd`, `zayapa.gd` | 6, 4, 13, 14 | los que andan: camino, patas, langosta, cangrejo |
 | `scripts/seabed.gd` | 39 | rocas y anclaje: `layout`, `FORMATIONS`, `DENS`, `eco_field` |
