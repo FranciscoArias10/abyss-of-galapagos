@@ -33,7 +33,21 @@ const FORMATIONS := [
 	["lava_reef_0", Vector2(16.0, 30.0), 130.0],
 ]
 
+## Mounds of lava with something hollow in them, that somebody lives in (ReefLife): a tunnel from
+## one side to another, a low ledge, a chamber. Of each: in how many chunks of the canal there is
+## one (half as many further off), and between which depths. Near the dive site there is one of each.
+const DENS := {
+	"lava_den_0": [0.50, 4.0, 40.0],     # a wide tunnel: a large moray
+	"lava_den_1": [0.55, 2.5, 26.0],     # a ledge: spiny lobsters
+	"lava_den_2": [0.55, 2.5, 26.0],     # a chamber: an octopus
+	"lava_den_3": [0.40, 4.0, 40.0],     # the other wide tunnel
+	"lava_den_4": [0.65, 2.5, 26.0],     # a narrow one: a small moray
+}
+const DEN_FILE := "res://assets/reef/rocks/dens.json"     # what is hollow in them, and where
+const DEN_STEP := 0.05       # metres between the points of the line through a tunnel
+
 static var _info := {}
+static var _dens := {}
 static var _layouts := {}
 static var _landmarks: Array = []
 
@@ -107,6 +121,7 @@ static func info(id: String) -> Dictionary:
 	var sn := PackedVector3Array()
 	var ss := PackedFloat32Array()
 	var count := clampi(int(total * 7.0), 60, 2600)
+	var hollow := hollows(id)
 	for k in count:
 		var t := mini(cum.bsearch(rng.randf() * total), tri_n - 1)
 		var u := rng.randf()
@@ -120,6 +135,8 @@ static func info(id: String) -> Dictionary:
 		var p := verts[i0] * (1.0 - u - w) + verts[i1] * u + verts[i2] * w
 		if p.y < 0.04:
 			continue   # the buried skirt
+		if hollow.any(func(h: Vector4) -> bool: return Vector3(h.x, h.y, h.z).distance_squared_to(p) < h.w * h.w):
+			continue   # inside a den nothing grows
 		var n := (nrms[i0] * (1.0 - u - w) + nrms[i1] * u + nrms[i2] * w).normalized()
 		var over := tm.intersect_ray(p + n * 0.05, Vector3.UP)
 		sp.append(p)
@@ -129,6 +146,151 @@ static func info(id: String) -> Dictionary:
 	d["sn"] = sn
 	d["ss"] = ss
 	return d
+
+
+# -------------------------------------------------------------------- dens
+
+## What there is in a den, in its own space: "line": the way through its tunnel (one point every
+## DEN_STEP, from outside its front door to outside the other), "wide": how much room there is
+## round each point, "doors": the points of the line where it enters the rock and leaves it (-1:
+## it has no other door), "beds": places under a ledge or in a chamber [the edge of the roof, or
+## the middle; the slope of the floor; its height; how deep it is], "mouths": [a point in a
+## door, the way out of it].
+static func den(id: String) -> Dictionary:
+	if _dens.is_empty():
+		var all: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(DEN_FILE))
+		for k: String in all:
+			var d := {"line": PackedVector3Array(), "wide": PackedFloat32Array(), "doors": Vector2i(-1, -1), "beds": [], "mouths": []}
+			for t: Dictionary in all[k]["tunnels"]:
+				for p: Array in t["line"]:
+					d["line"].append(Vector3(p[0], p[1], p[2]))
+				d["wide"] = PackedFloat32Array(t["wide"])
+				var a := roundi(float(t["doors"][0]) / DEN_STEP)
+				var b := roundi(float(t["doors"][1]) / DEN_STEP) if float(t["doors"][1]) > 0.0 else -1
+				d["doors"] = Vector2i(a, b)
+				var l: PackedVector3Array = d["line"]
+				d["mouths"].append([l[a], (l[a - 4] - l[a]).normalized()])
+				if b > 0:
+					d["mouths"].append([l[b], (l[b + 4] - l[b]).normalized()])
+			for q: Array in all[k]["beds"]:
+				d["beds"].append([Vector3(q[0], q[1], q[2]), Vector3(q[3], q[4], q[5]), float(q[6]), float(q[7]) if q.size() > 7 else 0.0])
+				if q.size() > 7:
+					d["mouths"].append([Vector3(q[0], q[1] + 0.10, q[2]), Vector3.BACK])
+			_dens[k] = d
+	return _dens.get(id, {})
+
+
+## The hollows of a den as balls (x, y, z, radius).
+static func hollows(id: String) -> Array[Vector4]:
+	var out: Array[Vector4] = []
+	if not DENS.has(id):
+		return out
+	var d := den(id)
+	for i in range(0, (d["line"] as PackedVector3Array).size(), 2):
+		var p: Vector3 = d["line"][i]
+		out.append(Vector4(p.x, p.y, p.z, minf(float(d["wide"][i]), 0.24) + 0.07))
+	for b: Array in d["beds"]:
+		if float(b[3]) > 0.0:
+			for k in 4:
+				var p: Vector3 = b[0] + Vector3(0.0, 0.14, 0.05 - k * 0.22)
+				out.append(Vector4(p.x, p.y, p.z, 0.30))
+	return out
+
+
+## One of each kind of den beside the rocks of a chunk, with room before its door.
+static func _add_dens(out: Array, key: Vector2i) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 33391 + 17, key.y * 71993 + 5))
+	var o := Vector2(key.x, key.y) * Terrain.CHUNK
+	var far := (o + Vector2.ONE * Terrain.CHUNK * 0.5).length()
+	var hosts := out.filter(func(e: Dictionary) -> bool: return e["kind"] in ["outcrop", "boulder", "slab"] and float(e["foot"]) > 0.9)
+	for id: String in DENS:
+		var k: Array = DENS[id]
+		var chance: float = float(k[0]) * (1.0 if far < 230.0 else 0.5)
+		if far < 70.0:
+			chance = 1.0
+		var there := rng.randf() < chance
+		for t in 16:
+			var roll := [rng.randi(), rng.randf(), rng.randf(), rng.randf()]
+			if not there or hosts.is_empty():
+				continue
+			var host: Dictionary = hosts[int(roll[0]) % hosts.size()]
+			var hp: Vector3 = (host["xf"] as Transform3D).origin
+			var a: float = roll[1] * TAU
+			var dir := Vector2(cos(a), sin(a))
+			var foot := float(info(id).get("foot", 1.8))
+			var p := Vector2(hp.x, hp.z) + dir * (float(host["foot"]) * 0.85 + foot * 0.95 + float(roll[2]) * 1.2)
+			if not Rect2(o, Vector2.ONE * Terrain.CHUNK).grow(-2.0).has_point(p) or p.length() < 9.0 or not Camano.clear(p.x, p.y, foot + 1.0):
+				continue
+			var h := Terrain.height_at(p.x, p.y)
+			if -h < float(k[1]) or -h > float(k[2]) or Terrain.normal_at(p.x, p.y).y < 0.94 or _crowded(out, p, foot * 0.8) \
+					or _uneven(p, foot) > 0.10:
+				continue
+			# its front away from the rock it lies against
+			_place(out, id, p, 1.0, atan2(dir.x, dir.y) + (float(roll[3]) - 0.5) * 1.3, 0.9, "den", -0.03)     # the ground is level with its sill
+			var e: Dictionary = out.pop_back()
+			e["open"] = _open_doors(out, e)
+			if e["open"][0]:
+				# no stone lies before a door
+				var gone := out.filter(func(r: Dictionary) -> bool: return r["kind"] == "rubble" and _at_mouth(e, (r["xf"] as Transform3D).origin, 0.35 + float(r["foot"])))
+				for r: Dictionary in gone:
+					out.erase(r)
+				out.append(e)
+				break
+
+
+## How far the ground within r of p goes up and down from a plane (m): where it does much, it
+## would come up through the lower steps of a rock.
+static func _uneven(p: Vector2, r: float) -> float:
+	var n := Terrain.normal_at(p.x, p.y)
+	var low := INF
+	var high := -INF
+	for k in 17:
+		var q := Vector2.ZERO if k == 0 else Vector2.from_angle(k * TAU / 8.0 + (0.4 if k > 8 else 0.0)) * r * (0.5 if k > 8 else 1.0)
+		var h := ground_y(p.x + q.x, p.y + q.y) + (n.x * q.x + n.z * q.y) / n.y
+		low = minf(low, h)
+		high = maxf(high, h)
+	return high - low
+
+
+## For each door of a den, whether there is water before it.
+static func _open_doors(list: Array, e: Dictionary) -> Array[bool]:
+	var out: Array[bool] = []
+	var xf: Transform3D = e["xf"]
+	for m: Array in den(e["id"])["mouths"]:
+		var p := xf * (m[0] as Vector3)
+		var way := (xf.basis * (m[1] as Vector3)).normalized()
+		var free := true
+		for d: float in [0.0, 0.35, 0.8]:
+			var q := p + way * d
+			free = free and ground_y(q.x, q.z) < q.y - (0.12 if e["id"] != "lava_den_1" else 0.04)
+		var q := p + way * 0.9
+		for r: Dictionary in list + Formations.by(Vector2(q.x, q.z)):
+			var c := (r["xf"] as Transform3D).origin
+			if r["kind"] != "rubble" and Vector2(c.x - q.x, c.z - q.z).length() < float(r["foot"]) * 0.95 + 0.3:
+				free = false
+		out.append(free)
+	return out
+
+
+## Whether p lies before a door of the den e.
+static func _at_mouth(e: Dictionary, p: Vector3, r: float) -> bool:
+	var xf: Transform3D = e["xf"]
+	for m: Array in den(e["id"])["mouths"]:
+		var a := xf * (m[0] as Vector3)
+		var way := (xf.basis * (m[1] as Vector3)).normalized()
+		if Geometry3D.get_closest_point_to_segment(p, a, a + way * 0.55).distance_to(p) < r:
+			return true
+	return false
+
+
+## Whether something r wide that stood at p would be before the door of a den of this chunk or of
+## one beside it: nothing grows there.
+static func at_door(p: Vector3, r := 0.0) -> bool:
+	for e in _pr_dens:
+		if (e["xf"] as Transform3D).origin.distance_squared_to(p) < 16.0 and _at_mouth(e, p, 0.28 + r):
+			return true
+	return false
 
 
 ## Basis whose +Y is `up`, turned by `yaw` about it, scaled by s (sy along up).
@@ -286,6 +448,8 @@ static func layout(key: Vector2i) -> Array:
 		if p.length() < 6.0 or rng.randf() >= 0.15 + 0.85 * eco_field(p.x, p.y) or Terrain.height_at(p.x, p.y) > -1.2:
 			continue
 		_place(out, RUBBLE[rng.randi() % RUBBLE.size()], p, rng.randf_range(0.6, 1.5), rng.randf() * TAU, 0.9, "rubble")
+	# 5. dens
+	_add_dens(out, key)
 	# none of them lies in the garden of Camaño
 	out = out.filter(func(e: Dictionary) -> bool:
 		var at: Vector3 = (e["xf"] as Transform3D).origin
@@ -337,7 +501,7 @@ static func _crowded(list: Array, p: Vector2, r: float) -> bool:
 
 ## Seats a rock: its base plane (tilted part-way to the slope) goes under the
 ## lowest ground below the footprint, so no edge of the base hangs in the water.
-static func _place(list: Array, id: String, p: Vector2, s: float, yaw: float, align: float, kind: String) -> Dictionary:
+static func _place(list: Array, id: String, p: Vector2, s: float, yaw: float, align: float, kind: String, sink := 0.12) -> Dictionary:
 	var inf := info(id)
 	var foot: float = float(inf.get("foot", 1.0)) * s
 	var up := Vector3.UP.lerp(Terrain.normal_at(p.x, p.y), align).normalized()
@@ -349,7 +513,7 @@ static func _place(list: Array, id: String, p: Vector2, s: float, yaw: float, al
 			q = p + Vector2(cos(a), sin(a)) * foot * 0.85
 		var off := (up.x * (q.x - p.x) + up.z * (q.y - p.y)) / up.y
 		base = minf(base, ground_y(q.x, q.y) + off)
-	var y := base - 0.12 * s - 0.06
+	var y := base - sink * s - 0.06
 	var xf := Transform3D(basis_up(up, yaw, s), Vector3(p.x, y, p.y))
 	var e := {"id": id, "xf": xf, "s": s, "foot": foot, "top": y + float(inf.get("height", 1.0)) * s, "kind": kind}
 	list.append(e)
@@ -525,6 +689,7 @@ static var _pr_tm: Array[TriangleMesh] = []
 static var _pr_fn: Array[PackedVector3Array] = []
 static var _pr_box: Array[AABB] = []
 static var _pr_cells := {}
+static var _pr_dens: Array[Dictionary] = []
 
 
 ## Prepares the probes for populating one chunk: the chunk's terrain samples
@@ -551,6 +716,8 @@ static func begin_chunk(key: Vector2i, hs: PackedFloat32Array, n: int) -> Array:
 	_pr_fn = fns
 	_pr_box = boxes
 	_pr_cells = {}
+	var dens: Array[Dictionary] = []
+	_pr_dens = dens
 	if _layouts.size() > 300:
 		_layouts.clear()
 	var lists := {}
@@ -564,6 +731,8 @@ static func begin_chunk(key: Vector2i, hs: PackedFloat32Array, n: int) -> Array:
 		for e: Dictionary in lists[off]:
 			if own:
 				e["probe"] = -1
+			if e["kind"] == "den":
+				_pr_dens.append(e)
 			var inf := info(e["id"])
 			if not inf.has("tm"):
 				continue
@@ -592,7 +761,7 @@ static func begin_chunk(key: Vector2i, hs: PackedFloat32Array, n: int) -> Array:
 ## The probes and terrain samples begin_chunk set up, to bring back with use()
 ## when the decor of a chunk resumes on a later frame.
 static func state() -> Array:
-	return [_hs, _hs_n, _hs_i0, _hs_j0, _pr_xf, _pr_inv, _pr_nrm, _pr_tm, _pr_fn, _pr_box, _pr_cells]
+	return [_hs, _hs_n, _hs_i0, _hs_j0, _pr_xf, _pr_inv, _pr_nrm, _pr_tm, _pr_fn, _pr_box, _pr_cells, _pr_dens]
 
 
 static func use(st: Array) -> void:
@@ -607,6 +776,7 @@ static func use(st: Array) -> void:
 	_pr_fn = st[8]
 	_pr_box = st[9]
 	_pr_cells = st[10]
+	_pr_dens = st[11]
 
 
 static func _near(x: float, z: float) -> PackedInt32Array:

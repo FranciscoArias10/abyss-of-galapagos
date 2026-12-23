@@ -90,6 +90,10 @@ void fragment() {
 	vec3 alb = texture(albedo_tex, UV).rgb;
 	vec3 orm = texture(orm_tex, UV).rgb;
 	vec2 nxy = (texture(normal_tex, UV).xy * 2.0 - 1.0) * normal_strength;
+	// how much the stone itself looks up here, by its baked relief: what lies on it (turf, sand)
+	// follows that, and not the triangles of the model
+	vec3 relief_n = TANGENT * nxy.x + BINORMAL * nxy.y + NORMAL * sqrt(max(1.0 - dot(nxy, nxy), 0.05));
+	float top = (INV_VIEW_MATRIX * vec4(normalize(relief_n), 0.0)).y;
 	float dist = length(wp - CAMERA_POSITION_WORLD);
 	float underwater = 1.0 - smoothstep(-1.2, -0.15, wp.y);
 	// the palest tops would burn under the sun: living rock is dark
@@ -151,7 +155,7 @@ void fragment() {
 	// algal turf carpets the sunlit tops in patches: thinning out with depth,
 	// never deep in a crevice (baked AO), ragged at its edges
 	float rough = orm.g;
-	float tt = turf * underwater * smoothstep(0.48, 0.8, wn.y) * smoothstep(0.3, 0.62, face.y) * (1.0 - smoothstep(17.0, 32.0, -wp.y))
+	float tt = turf * underwater * smoothstep(0.48, 0.8, wn.y) * smoothstep(0.42, 0.72, top) * (1.0 - smoothstep(17.0, 32.0, -wp.y))
 			* smoothstep(0.3, 0.72, orm.r) * (1.0 - smoothstep(0.1, 0.4, dark));
 	if (tt > 0.01) {
 		float pn = vnoise(wp.xz * 0.3) * 0.62 + vnoise(wp.xz * 1.3 + 7.1) * 0.38;
@@ -178,9 +182,9 @@ void fragment() {
 	// low edges in ragged tongues and settled in the hollows of the lowest tops;
 	// steep faces stay bare rock, sand cannot lie on them
 	float ragged = vnoise(wp.xz * 1.9) * 0.6 + vnoise(wp.xz * 6.5 + 3.7) * 0.4;
-	float lies = smoothstep(0.35, 0.75, wn.y);
+	float lies = smoothstep(0.52, 0.86, mix(wn.y, top, 0.65));     // no steeper than sand can lie
 	float skirt = (1.0 - smoothstep(0.0, skirt_height, ground + (ragged - 0.62) * 0.42)) * mix(0.12, 1.0, lies);
-	skirt = max(skirt, smoothstep(0.80, 0.95, wn.y) * (1.0 - smoothstep(0.35, 1.1, ground)) * smoothstep(0.55, 0.72, ragged + (0.75 - orm.r) * 0.5) * 0.85 * dust);
+	skirt = max(skirt, smoothstep(0.76, 0.94, mix(wn.y, top, 0.5)) * (1.0 - smoothstep(0.35, 1.1, ground)) * smoothstep(0.55, 0.72, ragged + (0.75 - orm.r) * 0.5) * 0.85 * dust);
 	skirt *= underwater;
 	alb *= mix(1.0, mix(0.55, 1.0, smoothstep(-0.05, 0.5, ground)), underwater);
 	if (skirt > 0.01) {

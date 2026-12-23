@@ -167,7 +167,7 @@ const FOOT := {
 }
 ## Metres round the opening of a submarine cave left to what grows on its own rock (CaveLife).
 const CAVE_RIM := 7.6
-const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0}
+const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0, "den": 100.0}
 ## Mesh families whose bodies bend and interleave (algae, grass, sea palms): they
 ## may crowd each other, never a rigid coral, sponge or shell.
 const SOFT := ["rock_algae_turf", "caulerpa", "sargassum", "eisenia", "padina", "codium", "garden_eel", "ulva"]
@@ -262,11 +262,12 @@ static func _populate(job: Dictionary, key: Vector2i, size: float, hs: PackedFlo
 	await _populate_reef_flora(job, _chunk_meshes(), rng, rp, rocks)
 	if not await _slice(job):
 		return
-	await SeaFood.sow(job, key, rocks)
+	var open := rocks.filter(func(e: Dictionary) -> bool: return e["kind"] != "den")
+	await SeaFood.sow(job, key, open)
 	if not await _slice(job):
 		return
 	rng.seed = hash(Vector2i(key.x * 6151 + 5, key.y * 98317 + 3))
-	if not await _resident_fish(job, rng, rocks) or not await _shelter_fauna(job, rng, rocks) or not await ReefLife.settle(job, key, rocks) or not chunk_in_tree(job):
+	if not await _resident_fish(job, rng, open) or not await _shelter_fauna(job, rng, open) or not await ReefLife.settle(job, key, rocks) or not chunk_in_tree(job):
 		return
 	# what there is to harvest here takes its place between the rocks
 	for n in (job["chunk"] as Node).get_tree().get_nodes_in_group("harvestable"):
@@ -751,6 +752,12 @@ static func _crowded(spots: Dictionary, mid: String, xf: Transform3D) -> bool:
 	return false
 
 
+## Whether a plant of mesh `mid` at xf would stand in the way of whoever lives in a den.
+static func _before_door(mid: String, xf: Transform3D) -> bool:
+	var g: Array = _geo.get(mid, [])
+	return Seabed.at_door(xf.origin, 0.14 if g.is_empty() else body_radius(g[0], xf))
+
+
 ## A plant of mesh `mid` can stand at xf: clear of the plants already placed in
 ## this chunk and with its body out of the rocks. It is registered when it fits.
 static func _fits(spots: Dictionary, mid: String, xf: Transform3D) -> bool:
@@ -1229,7 +1236,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		if probe:
 			return not _crowded(spots, bkey.get_slice("|", 0), xf)
 		if xf.origin.y > -0.8 or _is_cleared(xf.origin) or Caves.rim_distance(xf.origin.x, xf.origin.z) < CAVE_RIM or not Camano.clear(xf.origin.x, xf.origin.z, 0.0) \
-				or not _fits(spots, bkey.get_slice("|", 0), xf):
+				or _before_door(bkey.get_slice("|", 0), xf) or not _fits(spots, bkey.get_slice("|", 0), xf):
 			return false
 		if not buckets.has(bkey):
 			buckets[bkey] = []
@@ -1238,15 +1245,19 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		return true
 
 	# --- 1. life on the rocks and at their feet
-	for e: Dictionary in rocks:
-		if e["kind"] == "rubble":
-			continue
-		if int(e.get("probe", -1)) >= 0 and not await _colonize_rock(job, e, rng, add):
-			return
-		if not await _rock_skirt(job, e, rng, add):
-			return
-		if not await _slice(job):
-			return
+	var of_dens := RandomNumberGenerator.new()
+	of_dens.seed = rng.seed + 1
+	for dens: bool in [false, true]:
+		for e: Dictionary in rocks:
+			if e["kind"] == "rubble" or (e["kind"] == "den") != dens:
+				continue
+			var own := of_dens if dens else rng
+			if int(e.get("probe", -1)) >= 0 and not await _colonize_rock(job, e, own, add):
+				return
+			if not await _rock_skirt(job, e, own, add):
+				return
+			if not await _slice(job):
+				return
 
 	# --- 2. sunlit algae meadows on sand and rubble (Caulerpa, turf, Sargassum beds,
 	#     Codium and Padina): clumps that gather where Seabed.eco_field is high,

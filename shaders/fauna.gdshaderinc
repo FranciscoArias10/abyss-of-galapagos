@@ -1,6 +1,7 @@
 // The skin and the swimming of the painted animals (assets/fauna, tools/blender/make_fauna.py):
-// fauna.gdshader for the real ones, wraith.gdshader (#define WRAITH) for the Vent Wraith,
-// which has a jaw to open and lights of its own.
+// fauna.gdshader for most of the real ones, eel.gdshader (#define JAW, SPINE) for the morays,
+// which have a jaw to open and a body that lies along a line, wraith.gdshader (#define JAW,
+// WRAITH) for the Vent Wraith, with a jaw and lights of its own.
 // Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
 // (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
 // The head points down -Z (z_head) and the body bends in a wave that grows toward the tail;
@@ -10,8 +11,8 @@
 //   1, 2  a fore or a hind limb that turns about limb_fore / limb_hind; UV2.x: how much of
 //         the turn the vertex takes (0 at the body, 1 out in the limb; an iguana's goes on to
 //         2 beyond the elbow, where its limbs fold)
-//   3, 4  the head of the Wraith: it turns about the joint of its jaw, UV2.x: how much (1 the
-//         lower jaw, below 0 the skull, thrown back); 4 the stalk of its lure
+//   3, 4  a head with a jaw: it turns about the joint of the jaw, UV2.x: how much (1 the
+//         lower jaw, below 0 the skull, thrown back); 4 the stalk of the Wraith's lure
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -65,11 +66,24 @@ instance uniform float dry = 0.0;         // out of the water: dull and darker
 instance uniform vec2 nod = vec2(0.0); // the head turned up and to its left, radians
 instance uniform vec2 tail = vec2(0.0);   // the end of the tail swung to its right and up (m)
 instance uniform float puffed = 0.0;      // 1: a puffer that has filled itself with water
-#ifdef WRAITH
+#ifdef JAW
 uniform vec3 jaw_hinge = vec3(0.0, -0.34, -0.60);
 uniform float jaw_max = 0.62;          // radians
 uniform float skull = -0.30;           // the share of the skull in the turn
 instance uniform float jaw_open = 0.0;
+#endif
+#ifdef SPINE
+// The body lies along a line of points at even distances from the snout to the tip of the tail,
+// in the space of the node, with the way its back points at each, as long as there is daylight
+// where it lies: 1 out in the open, next to nothing down in its hole (scripts/moray.gd)
+const int KNOTS = 24;
+uniform float lying = 0.0;             // 0: straight, as it was modelled
+uniform float grown = 1.0;             // its size, next to the model
+uniform vec3 spine_at[24];
+uniform vec3 spine_up[24];
+varying float day;
+#endif
+#ifdef WRAITH
 instance uniform float glow = 1.0;
 instance uniform vec4 glow_color : source_color = vec4(0.25, 0.9, 1.0, 1.0);
 #endif
@@ -117,7 +131,7 @@ void vertex() {
 	float effort = swim_amount * (1.0 - 0.8 * asleep);
 	vec3 T = TANGENT;
 	float part = 1.0 - UV2.y;
-#ifdef WRAITH
+#ifdef JAW
 	if (part > 2.5) {
 		bool stalk = part > 3.5;
 		mat3 r = about(vec3(1.0, 0.0, 0.0), -jaw_open * jaw_max * (stalk ? skull : UV2.x));
@@ -259,6 +273,29 @@ void vertex() {
 		NORMAL = rot * NORMAL;
 		T = rot * T;
 	}
+#ifdef SPINE
+	day = 1.0;
+	if (lying > 0.5) {
+		float along = (VERTEX.z - z_head) / L * float(KNOTS - 1);
+		int i = int(clamp(floor(along), 0.0, float(KNOTS - 2)));
+		float f = clamp(along - float(i), 0.0, 1.0);
+		vec3 a = spine_at[max(i - 1, 0)], b = spine_at[i], c = spine_at[i + 1], d = spine_at[min(i + 2, KNOTS - 1)];
+		// a smooth curve through the points, and what lies ahead of the snout straight on
+		vec3 m = 0.5 * (c - a), n = 0.5 * (d - b);
+		if (i == 0) { m = c - b; }
+		if (i == KNOTS - 2) { n = c - b; }
+		float g = f * f;
+		vec3 at = b * (1.0 - 3.0 * g + 2.0 * g * f) + m * (f - 2.0 * g + g * f) + c * (3.0 * g - 2.0 * g * f) + n * (g * f - g);
+		vec3 back = normalize(b * (6.0 * g - 6.0 * f) + m * (1.0 - 4.0 * f + 3.0 * g) + c * (6.0 * f - 6.0 * g) + n * (3.0 * g - 2.0 * f));
+		vec3 up = mix(spine_up[i], spine_up[i + 1], f);
+		day = length(up);
+		vec3 side = normalize(cross(up, back));
+		mat3 r = mat3(side, cross(back, side), back);
+		VERTEX = at + r * (vec3(VERTEX.xy, (along - float(i) - f) * L / float(KNOTS - 1)) * grown);
+		NORMAL = r * NORMAL;
+		T = r * T;
+	}
+#endif
 	TANGENT = normalize(T - NORMAL * dot(T, NORMAL));
 	BINORMAL = cross(NORMAL, TANGENT) * (dot(BINORMAL, BINORMAL) > 0.0 ? sign(dot(cross(NORMAL, TANGENT), BINORMAL) + 0.0001) : 1.0);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -291,6 +328,10 @@ void fragment() {
 	ROUGHNESS = clamp(mix(look.g + 0.25 * dark, 0.95, dry), 0.08, 1.0);
 	SPECULAR = wet * (1.0 - 0.6 * dark) * (1.0 - 0.75 * dry);
 	AO = 1.0 - 0.66 * dark;
+#ifdef SPINE
+	AO *= day;
+	look.b *= day;
+#endif
 	FOG = cave_haze(VERTEX, CAMERA_POSITION_WORLD, at);
 
 	// A silver flank is a mirror: it shows the water round it, bright above and dark below
@@ -313,6 +354,9 @@ void light() {
 	float lit = clamp(ndl, 0.0, 1.0);
 	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
 	vec3 e = ATTENUATION * LIGHT_COLOR;
+#ifdef SPINE
+	e *= LIGHT_IS_DIRECTIONAL ? day : mix(0.35, 1.0, day);
+#endif
 	if (!LIGHT_IS_DIRECTIONAL) {
 		// the diver's torch an arm's length away: an animal must not burn white in it, and
 		// by day it is lost in the light of the sea

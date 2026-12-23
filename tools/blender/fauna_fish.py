@@ -130,10 +130,10 @@ class Fish:
             painter = _worn(painter)
         self.model.body(patch, painter, tip=tip, end=end, shift=None if shift is None else shift(s) * self.L)
 
-    def eye(self, s, h, r, painter, bulge=0.30, px=112, ball=False, aim=None, out=0.0):
+    def eye(self, s, h, r, painter, bulge=0.30, px=112, ball=False, aim=None, out=0.0, motion=(0.0, 0.0)):
         """Set in the skin: a low clear dome over it. ball: the whole front of an eyeball, where the
         skin bends too much to lay anything on it. aim: where it looks (right, forward, up) if not
-        straight out of the skin, out: how far it stands proud of it."""
+        straight out of the skin, out: how far it stands proud of it. motion: its UV2."""
         rho = np.array([0.0, 0.34, 0.62, 0.84, 1.0, 1.13])
         lift = np.array([1.0, 0.90, 0.63, 0.30, 0.06, -0.02]) * bulge * r
         a = np.linspace(0.0, TAU, 17)
@@ -157,7 +157,7 @@ class Fish:
         self.model.paint(flat, painter)
         for side in (1.0, -1.0):
             f = np.array([side, 1.0, 1.0])
-            idx = self.model._vertices(P * f, N * f, flat, U, V, np.zeros_like(U), np.zeros_like(U))
+            idx = self.model._vertices(P * f, N * f, flat, U, V, np.full_like(U, motion[0]), np.full_like(U, motion[1]))
             out = np.sum(np.cross(P[1:, :-1] - P[:-1, :-1], P[:-1, 1:] - P[:-1, :-1]) * N[1:, 1:]) * side
             self.model._quads(idx, out < 0.0)
 

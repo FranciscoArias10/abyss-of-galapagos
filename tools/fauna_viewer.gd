@@ -4,7 +4,8 @@ extends SceneTree
 ##   godot --path . -s tools/fauna_viewer.gd -- surgeonfish [--out=picture.png] [--view=side,head]
 ## --view=NAMES: only those, larger (side, front, top, below, tail, head, sea, seahead, seafar;
 ## beat0..beat3: four moments of its swimming, beat4 from above; walk0..walk3 and graze: the
-## iguana on the ground; puffside, puffface: a puffer full of water; face, jaw, mouth, abyss:
+## iguana on the ground; puffside, puffface: a puffer full of water; eelhead, eelsea, gape,
+## gapefront: a moray, with its mouth shut and open; face, jaw, mouth, abyss:
 ## the Wraith with its mouth open and in the dark).
 
 const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 snout, 1 tail), in the sea
@@ -13,6 +14,7 @@ const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 s
 	"beat0": [40.0, 14.0, 1.1, 0.5, true], "beat1": [40.0, 14.0, 1.1, 0.5, true], "beat2": [40.0, 14.0, 1.1, 0.5, true], "beat3": [40.0, 14.0, 1.1, 0.5, true],
 	"beat4": [90.0, 88.0, 1.12, 0.5, true], "graze": [58.0, 8.0, 0.75, 0.25, false],
 	"walk0": [40.0, 14.0, 1.1, 0.5, false], "walk1": [40.0, 14.0, 1.1, 0.5, false], "walk2": [40.0, 14.0, 1.1, 0.5, false], "walk3": [40.0, 14.0, 1.1, 0.5, false],
+	"gape": [66.0, 4.0, 0.22, 0.075, false], "gapefront": [28.0, 2.0, 0.22, 0.070, true], "eelhead": [80.0, 3.0, 0.24, 0.085, false], "eelsea": [52.0, 8.0, 0.30, 0.10, true],
 	"puffside": [90.0, 0.0, 1.12, 0.5, false], "puffface": [24.0, 4.0, 1.12, 0.45, true],
 	"face": [66.0, 5.0, 0.17, 0.115, false], "jaw": [58.0, 2.0, 0.30, 0.10, false], "mouth": [14.0, 2.0, 0.24, 0.08, false], "abyss": [38.0, 6.0, 0.62, 0.22, true],
 	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
@@ -69,7 +71,7 @@ func _picture(id: String, path: String) -> void:
 		print("no mesh for ", id)
 		return
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/%s.gdshader" % ("wraith" if id == "wraith" else "fauna"))
+	m.shader = load("res://shaders/%s.gdshader" % Fauna.shader_of(id))
 	m.set_shader_parameter("albedo_tex", texture(dir + "_albedo.png"))
 	m.set_shader_parameter("normal_tex", texture(dir + "_normal.png"))
 	m.set_shader_parameter("look_tex", texture(dir + "_look.png"))
@@ -131,6 +133,8 @@ func _picture(id: String, path: String) -> void:
 		if id == "wraith":
 			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i] in ["jaw", "mouth", "abyss"] else 0.0)
 			fish.set_instance_shader_parameter("glow", 3.0 if views[i] == "abyss" else 1.0)
+		if id.begins_with("moray"):
+			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i].begins_with("gape") else 0.0)
 		var water := Color(0.06, 0.38, 0.46) if views[i] != "abyss" else Color(0.004, 0.02, 0.035)
 		env.background_color = water if sea else Color(0.42, 0.45, 0.48)
 		env.ambient_light_color = water.lightened(0.35) if sea else Color(0.8, 0.86, 0.92)

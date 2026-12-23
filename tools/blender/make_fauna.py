@@ -16,6 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
 
 import fauna_big  # noqa: E402
+import fauna_eel  # noqa: E402
 import fauna_fish  # noqa: E402
 import fauna_garden  # noqa: E402
 import fauna_iguana  # noqa: E402
@@ -27,6 +28,7 @@ SPECIES = {}
 SPECIES.update(fauna_fish.SPECIES)
 SPECIES.update(fauna_reef.SPECIES)
 SPECIES.update(fauna_big.SPECIES)
+SPECIES.update(fauna_eel.SPECIES)
 SPECIES.update(fauna_garden.SPECIES)
 SPECIES.update(fauna_iguana.SPECIES)
 SPECIES.update(fauna_shell.SPECIES)

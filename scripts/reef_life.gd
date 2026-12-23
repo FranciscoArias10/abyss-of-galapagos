@@ -1,8 +1,8 @@
 class_name ReefLife
 extends Node3D
-## The fish of a chunk that live by themselves (ReefFish) and the small groups of sergeant
-## majors over its shallow rocks: who lives where, by the depth, the lava and what grows on it.
-## One node for all of them, that sleeps while the diver is far.
+## The fish of a chunk that live by themselves (ReefFish), whoever lives in its dens (Dweller),
+## and the small groups of sergeant majors over its shallow rocks: who lives where, by the depth,
+## the lava and what grows on it. One node for all of them, that sleeps while the diver is far.
 
 ## Of each kind: in how many chunks it lives (or on how many rocks), and between which depths (m)
 const DAMSEL := [0.5, 2.0, 15.0]
@@ -12,13 +12,17 @@ const TRUMPET := [0.36, 3.0, 28.0]
 const SERGEANT := [0.30, 2.0, 13.0]
 const GOLDEN := 0.14         # how many of the puffers are in their golden phase
 const YELLOW := 0.25         # and of the trumpetfish in their yellow one
+## Who lives in the tunnels of Seabed.DENS, and how many of each ten
+const MORAYS := {"lava_den_0": {"moray_green": 5, "moray_dovii": 3, "moray_zebra": 2}, "lava_den_3": {"moray_green": 4, "moray_dovii": 4, "moray_zebra": 2}, "lava_den_4": {"moray_jewel": 10}}
 
 static var crumbs := Vector3.INF     # where the diver has just opened something to eat (scatter)
 static var _crumbs_till := 0
 
 var fish: Array[ReefFish] = []
+var dwellers: Array[Dweller] = []
 var _middle := Vector3.ZERO
 var _reach := 0.0
+var _awake := false
 var _puffs: Array[GPUParticles3D] = []
 
 
@@ -44,7 +48,7 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(key.x * 4517 + 11, key.y * 52361 + 29))
 	var tops: Array[Vector3] = []                # open water half a metre over the rocks of the chunk
-	var homes := rocks.filter(func(e: Dictionary) -> bool: return e["kind"] != "rubble" and float(e["foot"]) > 0.8)
+	var homes := rocks.filter(func(e: Dictionary) -> bool: return not e["kind"] in ["rubble", "den"] and float(e["foot"]) > 0.8)
 	for i in mini(homes.size(), 26):
 		if not await WorldDecor._slice(job):
 			return false
@@ -53,10 +57,9 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 		var c := _over(at.x, at.z)
 		if c != Vector3.INF and Formations.shade(c) < 0.3 and not tops.any(func(q: Vector3) -> bool: return Vector2(q.x - c.x, q.z - c.z).length() < 4.0):
 			tops.append(c)
-	if tops.is_empty():
-		return true
 	var life := ReefLife.new()
 	life.name = "ReefLife"
+	life._fill_dens(rocks, key)
 	# a damselfish to each good rock, up to five
 	for c in tops:
 		if life.fish.size() < 5 and _deep(c, DAMSEL) and rng.randf() < float(DAMSEL[0]):
@@ -92,14 +95,20 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 				groups -= 1
 	if not (shoal[0] as Array).is_empty():
 		WorldDecor._emit_residents(job, "sergeant", shoal)
-	if life.fish.is_empty():
+	var count := life.fish.size() + life.dwellers.size()
+	if count == 0:
 		life.free()
 		return true
 	for f in life.fish:
-		life._middle += f.home / life.fish.size()
+		life._middle += f.home / count
+	for w in life.dwellers:
+		life._middle += w.home / count
 	for f in life.fish:
 		life._reach = maxf(life._reach, f.home.distance_to(life._middle) + f.room)
 		life.add_child(f)
+	for w in life.dwellers:
+		life._reach = maxf(life._reach, w.home.distance_to(life._middle))
+		life.add_child(w)
 	(job["chunk"] as Node3D).add_child(life)
 	return true
 
@@ -116,6 +125,32 @@ static func _over(x: float, z: float) -> Vector3:
 	return Vector3(x, y, z) if y < -1.6 and not Seabed.solid(Vector3(x, y, z)) else Vector3.INF
 
 
+## Somebody for each den of the chunk.
+func _fill_dens(rocks: Array, key: Vector2i) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(key.x * 7103 + 3, key.y * 40961 + 19))
+	for e: Dictionary in rocks:
+		if e["kind"] != "den":
+			continue
+		var xf: Transform3D = e["xf"]
+		var d := Seabed.den(e["id"])
+		var w: Dweller = null
+		if MORAYS.has(e["id"]):
+			var roll := rng.randi() % 10
+			var who := ""
+			for k: String in MORAYS[e["id"]]:
+				if roll >= 0:
+					who = k
+				roll -= int(MORAYS[e["id"]][k])
+			var m := Moray.new()
+			m.setup(who, xf * (d["line"] as PackedVector3Array), d["doors"], e["open"], rng.randi())
+			w = m
+		if w != null:
+			w.life = self
+			w.name = "%s_%d" % [w.kind.capitalize().replace(" ", ""), dwellers.size()]
+			dwellers.append(w)
+
+
 func _add(species: String, model: String, at: Vector3, r: float, rng: RandomNumberGenerator) -> ReefFish:
 	var f := ReefFish.new()
 	f.life = self
@@ -130,13 +165,19 @@ func _add(species: String, model: String, at: Vector3, r: float, rng: RandomNumb
 func _process(delta: float) -> void:
 	var pl: Player = Game.instance.player if Game.instance else null
 	if pl == null or pl.global_position.distance_to(_middle) > _reach + ReefFish.SEEN + 6.0:
-		if fish[0].visible or fish[-1].visible:
+		if _awake:
+			_awake = false
 			for f in fish:
 				f.visible = false
+			for w in dwellers:
+				w.visible = false
 		return
+	_awake = true
 	var space := get_world_3d().direct_space_state
 	for f in fish:
 		f.live(delta, pl, space)
+	for w in dwellers:
+		w.live(delta, pl, space)
 
 
 ## A puff of sand where one of them has put its nose in.

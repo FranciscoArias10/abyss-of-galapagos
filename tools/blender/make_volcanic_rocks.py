@@ -23,6 +23,9 @@ watertight):
   lava_reef_0           a low rocky reef: fractured blocks fused along a curve,
                         deep crevices, a gap to swim under;
   pillow_mound_0        pillow lava: rounded lobes heaped into a mound;
+  lava_den_0..3         mounds with real hollows for who lives in one: winding tunnels with
+                        a door at each end (morays), a low slot with a floor (lobsters) and a
+                        chamber at the foot (octopus); dens.json says where they run;
   rubble_0..2           small chipped stones scattered on the sand.
 The dense mesh (high poly) is decimated to a game budget (low poly, smooth
 normals, Smart UV) and Cycles bakes the high poly onto the low poly:
@@ -42,6 +45,7 @@ one contact sheet (--previewonly renders what is already exported).
 """
 import bpy
 import bmesh
+import json
 import math
 import os
 import sys
@@ -845,6 +849,8 @@ def bake_maps(rock_id, high, low, res, size, seed):
     low.data.materials.clear()
     low.data.materials.append(tgt)
     ext = max(float(np.clip(size * 0.03, 0.05, 0.3)), min(0.45, decimation_error(high, low) * 1.3 + 0.01))
+    if rock_id in DENS:
+        ext = min(ext, 0.07)         # from further out the rays of a hollow start in its other wall
     log("   cage extrusion %.3f m" % ext)
     for o in scn.objects:
         o.select_set(o in (high, low))
@@ -1245,6 +1251,149 @@ def design_pillow_mound(seed):
     return (-6.8, -6.2, -0.8), (6.8, 6.2, 5.4), 4.0, sdf, None
 
 
+# The hollows of the dens. tunnels: [(x, y, z, r), ...] from door to door (or to the bottom of a
+# chamber), run on past the skin of the rock; slots: the ellipsoids (centre, radii) that make one
+# low hollow open to -y, the height of its floor and the x of whoever lies in it.
+DENS = {
+    "lava_den_0": {"pits": 6, "tunnels": [[(0.62, -1.95, 0.52, 0.21), (0.52, -1.30, 0.47, 0.155), (0.38, -0.82, 0.45, 0.150), (0.10, -0.32, 0.46, 0.165),
+                                (-0.36, 0.00, 0.47, 0.165), (-0.92, 0.00, 0.44, 0.150), (-1.45, -0.18, 0.42, 0.155), (-2.20, -0.42, 0.45, 0.21)]]},
+    "lava_den_1": {"pits": 5, "slots": [([((-0.62, -1.00, 0.25), (0.42, 0.72, 0.17)), ((-0.08, -1.02, 0.31), (0.50, 0.86, 0.20)), ((0.52, -0.92, 0.27), (0.46, 0.66, 0.15))],
+                              0.15, (-0.60, -0.24, 0.12, 0.50))]},
+    "lava_den_2": {"pits": 5, "tunnels": [[(0.10, -1.50, 0.26, 0.24), (0.08, -0.95, 0.25, 0.145), (0.05, -0.50, 0.26, 0.145), (0.02, -0.12, 0.30, 0.170), (0.00, 0.20, 0.33, 0.200)]], "floor": 0.13},
+    "lava_den_3": {"pits": 9, "tunnels": [[(-1.15, -1.70, 0.80, 0.21), (-0.80, -1.12, 0.70, 0.150), (-0.48, -0.70, 0.64, 0.145), (-0.02, -0.34, 0.60, 0.160),
+                                (0.50, -0.20, 0.56, 0.160), (0.98, -0.40, 0.50, 0.145), (1.42, -0.72, 0.46, 0.155), (2.05, -1.20, 0.48, 0.21)]]},
+    "lava_den_4": {"pits": 9, "tunnels": [[(0.55, -1.35, 0.46, 0.15), (0.44, -0.88, 0.41, 0.098), (0.32, -0.50, 0.38, 0.100), (0.06, -0.20, 0.38, 0.108),
+                                (-0.30, -0.12, 0.38, 0.108), (-0.62, -0.30, 0.38, 0.100), (-0.92, -0.55, 0.40, 0.098), (-1.40, -0.95, 0.46, 0.15)]]},
+}
+
+
+def design_den(rock_id, mound):
+    """A mound of lava hollowed by the DENS of rock_id. The hollows are cut where they are said
+    to run (no warp), with uneven walls and worn lips."""
+    lo, hi, size, base, layer_fn = mound
+    den = DENS[rock_id]
+    seed = sum(map(ord, rock_id))
+    # the pits that urchins and bubbles leave all over old lava, clear of the doors
+    rng = np.random.default_rng(seed * 7)
+    doors = [np.array(t[k][:3]) for t in den.get("tunnels", ()) for k in (1, len(t) - 2)] + [np.array(c) for parts, _f, _x in den.get("slots", ()) for c, _r in parts]
+    pits = []
+    for _ in range(4000):
+        if len(pits) >= den.get("pits", 0):
+            break
+        a, z, r = rng.uniform(0, TAU), rng.uniform(0.12, 1.3), rng.uniform(0.045, 0.13)
+        way = np.array([math.cos(a), math.sin(a), 0.0])
+        ray = np.outer(np.linspace(2.4, 0.0, 121), way) + [0.0, 0.0, z]
+        inside = np.nonzero(base(ray.astype(np.float32)) < 0.0)[0]
+        if not len(inside) or inside[0] < 2:
+            continue
+        c = ray[inside[0]] + way * r * rng.uniform(-0.3, 0.45)
+        if all(np.linalg.norm(c - q) > r + 0.30 for q in doors) and all(np.linalg.norm(c - q) > (r + s[0]) * 0.55 for q, s in pits):
+            pits.append((c, r * rng.uniform((0.7, 0.7, 0.55), (1.5, 1.5, 1.15))))
+    # and the uneven wear of the doors: a hole in the rock is never round
+    for t in den.get("tunnels", ()):
+        for k in (1, len(t) - 2) if "floor" not in den else (1,):
+            p, q = np.array(t[k][:3]), np.array(t[0 if k == 1 else -1][:3])
+            out = (q - p) / np.linalg.norm(q - p)
+            side = np.cross(out, [0.0, 0.0, 1.0])
+            for _ in range(4):
+                a, r = rng.uniform(0, TAU), t[k][3]
+                off = side * math.cos(a) + np.array([0.0, 0.0, 1.0]) * math.sin(a) * (1.0 if math.sin(a) > 0.0 else 0.4)
+                pits.append((p + out * rng.uniform(0.02, 0.22) + off * r * rng.uniform(0.6, 1.05), r * rng.uniform((0.55, 0.55, 0.45), (1.1, 1.1, 0.95))))
+
+    def sdf(P):
+        d = base(P)
+        for c, r in pits:
+            q = P - np.asarray(c, np.float32)
+            near = np.abs(q).max(axis=1) < 0.4
+            if near.any():
+                d[near] = smax(d[near], -(sd_ellipsoid(P[near], c, r) + 0.07 * fbm(P[near], 7.0, 3, seed + 3)), 0.03)
+        hole = np.full(len(P), 9.0, np.float32)
+        rough = 0.055 * fbm(P, 3.6, 3, seed) + 0.030 * fbm(P, 9.0, 2, seed + 1)
+        for line in den.get("tunnels", ()):
+            t = _chain(P, line, 0.06)
+            if "floor" in den:
+                t = smax(t, -(P[:, 2] - den["floor"]), 0.05)
+            hole = np.minimum(hole, t)
+        for parts, floor, _xs in den.get("slots", ()):
+            t = None
+            for c, r in parts:
+                e = sd_ellipsoid(P, c, r)
+                t = e if t is None else smin(t, e, 0.07)
+            hole = np.minimum(hole, smax(t, -(P[:, 2] - floor), 0.05))
+        return smax(d, -(hole + rough), 0.045)
+
+    return lo, hi, size, sdf, layer_fn
+
+
+def den_places(rock_id, ob):
+    """Where the hollows of a finished den run, in Godot axes: for each tunnel its line, how wide it is
+    and how far along it its doors are (-1: a blind end); for each slot, where one can lie."""
+    from mathutils.bvhtree import BVHTree
+    me = ob.data
+    tree = BVHTree.FromPolygons([v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+    gd = lambda v: [round(float(v[0]), 3), round(float(v[2]), 3), round(-float(v[1]), 3)]
+    out = {"tunnels": [], "beds": []}
+    for line in DENS[rock_id].get("tunnels", ()):
+        pts = np.array(line, float)
+        way = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts[:, :3], axis=0), axis=1))])
+        s = np.linspace(0.0, way[-1], int(way[-1] / 0.05) + 1)
+        # a rounded line through the points
+        q = np.stack([np.interp(s, way, pts[:, k]) for k in range(4)], axis=1)
+        for _ in range(12):
+            q[1:-1, :3] = 0.25 * q[:-2, :3] + 0.5 * q[1:-1, :3] + 0.25 * q[2:, :3]
+        closed, free = [], []
+        for i in range(len(q)):
+            t = q[min(i + 1, len(q) - 1), :3] - q[max(i - 1, 0), :3]
+            t /= np.linalg.norm(t)
+            a = np.cross(t, [0.0, 0.0, 1.0]); a /= np.linalg.norm(a)
+            b = np.cross(a, t)
+            hit = []
+            for k in range(16):
+                w = math.cos(k * TAU / 16) * a + math.sin(k * TAU / 16) * b
+                h = tree.ray_cast(Vector(q[i, :3]), Vector(w), 0.6)
+                hit.append(h[3] if h[0] is not None else 9.0)
+            closed.append(sum(x < 0.45 for x in hit) >= 10)
+            free.append(min(hit))
+        inside = [i for i, c in enumerate(closed) if c]
+        first, last = inside[0], inside[-1]
+        blind = "floor" in DENS[rock_id]
+        d = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(q[:, :3], axis=0), axis=1))])
+        log("   %s: doors at %.2f and %.2f m of %.2f, %.2f m inside, the narrowest %.3f m" % (rock_id, d[first], d[last], d[-1], d[last] - d[first], min(free[first:last + 1])))
+        out["tunnels"].append({"line": [gd(p) for p in q[:, :3]], "wide": [round(float(x), 3) for x in np.minimum(free, 0.4)],
+                               "doors": [round(float(d[first]), 3), -1.0 if blind else round(float(d[last]), 3)]})
+    for parts, floor, xs in DENS[rock_id].get("slots", ()):
+        for x in xs:
+            c = min((q[0] for q in parts), key=lambda q: abs(q[0] - x))
+            # from the mouth inward: as far as there is a floor and a roof
+            spots = []
+            for y in np.arange(c[1] - 0.55, c[1] + 0.75, 0.05):
+                down = tree.ray_cast(Vector((x, y, c[2])), Vector((0.0, 0.0, -1.0)), 0.5)
+                over = tree.ray_cast(Vector((x, y, c[2])), Vector((0.0, 0.0, 1.0)), 0.5)
+                if down[0] is not None and over[0] is not None and down[3] + over[3] > 0.15:
+                    spots.append((down[0], down[3] + over[3]))
+                elif spots:
+                    break
+            if len(spots) >= 7:
+                a, b = spots[1][0], spots[6][0]
+                n = (b - a).cross(Vector((-1.0, 0.0, 0.0))).normalized()
+                n = n if n.z > 0.0 else -n
+                # the edge of the roof, the slope of the floor, how high and how deep the hollow is
+                out["beds"].append(gd(spots[0][0]) + gd(n) + [round(min(s[1] for s in spots[:7]), 3), round(0.05 * len(spots), 3)])
+        log("   %s: beds (height, depth): %s" % (rock_id, [b[6:] for b in out["beds"]]))
+    if "floor" in DENS[rock_id]:
+        p = DENS[rock_id]["tunnels"][0]
+        for i in (1, 2, 3):
+            h = tree.ray_cast(Vector(p[i][:3]), Vector((0.0, 0.0, -1.0)), 0.6)
+            if h[0] is not None:
+                n = h[1] if h[1].z > 0.0 else -h[1]
+                out["beds"].append(gd(h[0]) + gd(n) + [round(2.0 * p[i][3], 3)])
+    path = os.path.join(OUT, "dens.json")
+    known = json.load(open(path)) if os.path.exists(path) else {}
+    known[rock_id] = out
+    with open(path, "w", newline="\n") as fh:
+        json.dump(known, fh, indent=None, separators=(",", ":"), sort_keys=True)
+
+
 ROCKS = {
     # id: (design, voxel size, low-poly triangles, texture size)
     "basalt_boulder_0": (lambda: design_boulder(5101, (1.45, 1.2, 1.0), facets=12), 0.03, 1500, 1024),
@@ -1296,6 +1445,18 @@ ROCKS = {
                                                undercut=[((-5.4, -7.2, 0.8), (5.0, 4.5, 1.7), 0.5), ((-5.6, 0.4, 0.7), (5.4, 4.8, 1.9), 0.5),
                                                          ((-5.4, 7.6, 0.8), (4.8, 4.2, 1.6), 0.5)]), 0.06, 7000, 2048),
     "pillow_mound_0": (lambda: design_pillow_mound(9719), 0.045, 5000, 1024),
+    # mounds with somebody at home
+    "lava_den_0": (lambda: design_den("lava_den_0", design_layered(4111, 1.66, 1.36, 1.22, 0.36, taper=0.16, lips=0.12, joints=2, facets=8, profile=0.13,
+                                                                   bites=0, cap=0.14, top_var=0.35, joint_len=(0.3, 0.5))), 0.026, 3400, 1024),
+    "lava_den_1": (lambda: design_den("lava_den_1", design_layered(4231, 1.60, 1.30, 1.02, 0.34, taper=0.30, lips=0.16, joints=1, facets=10, profile=0.12,
+                                                                   bites=0, cap=0.16, top_var=0.45, joint_len=(0.3, 0.5),
+                                                                   extra=[((0.95, 0.35, 0.55), (0.80, 0.80, 0.75), 0.25)])), 0.024, 3600, 1024),
+    "lava_den_2": (lambda: design_den("lava_den_2", design_boulder(4307, (1.02, 0.92, 0.66), lobes=[((0.55, 0.35, 0.35), (0.62, 0.60, 0.50)), ((-0.60, 0.15, 0.25), (0.55, 0.62, 0.42))],
+                                                                   facets=11, cracks=1, scoops=3)), 0.022, 2400, 1024),
+    "lava_den_3": (lambda: design_den("lava_den_3", design_boulder(4409, (1.55, 1.10, 0.95), lobes=[((0.85, 0.10, 0.40), (0.95, 0.90, 0.65)), ((-0.75, -0.10, 0.60), (0.85, 0.85, 0.70))],
+                                                                   facets=12, cracks=2, scoops=3)), 0.026, 3400, 1024),
+    "lava_den_4": (lambda: design_den("lava_den_4", design_boulder(4523, (0.95, 0.78, 0.60), lobes=[((0.42, 0.10, 0.45), (0.62, 0.62, 0.46)), ((-0.48, -0.05, 0.34), (0.60, 0.62, 0.48))],
+                                                                   facets=5, cracks=0)), 0.018, 2800, 1024),
     "rubble_0": (lambda: design_boulder(3101, (0.26, 0.2, 0.15), facets=9, cracks=0), 0.012, 140, 256),
     "rubble_1": (lambda: design_boulder(3203, (0.34, 0.18, 0.13), facets=9, cracks=0), 0.012, 140, 256),
     "rubble_2": (lambda: design_boulder(3307, (0.22, 0.21, 0.2), facets=10, cracks=0), 0.012, 140, 256),
@@ -1322,6 +1483,8 @@ def run_one(rock_id):
     t2 = time.time()
     low = low_poly(high, rock_id, target)
     uv_unwrap(low)
+    if rock_id in DENS:
+        den_places(rock_id, low)
     log("%s: grid %s, sdf+nets %.1fs, remesh+masks %.1fs, high %d tris -> low %d tris, masks %.2f/%.2f/%.2f (%s)" %
         (rock_id, "x".join(str(v) for v in dims), t1 - t0, t2 - t1, tri_count(high), tri_count(low),
          masks[0], masks[1], masks[2], dev))

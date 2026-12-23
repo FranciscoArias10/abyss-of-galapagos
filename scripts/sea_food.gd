@@ -256,7 +256,7 @@ class Bed:
 		var mid := bkey.get_slice("|", 0)
 		if probe:
 			return not WorldDecor._crowded(spots, mid, xf)
-		if xf.origin.y > -0.9 or WorldDecor._is_cleared(xf.origin) or Caves.rim_distance(xf.origin.x, xf.origin.z) < WorldDecor.CAVE_RIM \
+		if xf.origin.y > -0.9 or WorldDecor._is_cleared(xf.origin) or Seabed.at_door(xf.origin, 0.2) or Caves.rim_distance(xf.origin.x, xf.origin.z) < WorldDecor.CAVE_RIM \
 				or not Camano.clear(xf.origin.x, xf.origin.z, 0.0) or not SeaFood.within_reach(xf) or not WorldDecor._fits(spots, mid, xf):
 			return false
 		got.append(xf)

@@ -18,7 +18,10 @@ extends Node3D
 ##   --spin=deg_per_s turns the view and --drift=m_per_s moves the hovering
 ##   camera along it (with --hover), --shots=F1,F2,... saves <shot>_F.png at
 ##   those frames too: checks that nothing pops or vanishes while you move
-##   --track=sea_lion (any of SeaCreature.KINDS or ReefFish.KINDS, iguana or wraith) keeps the nearest one in view and
+##   --visit=moray_green[,N] [--from=2.0 | --from=3.0,0.6,4,9]: the diver is in front of the door of the Nth of them
+##     from the start, that many metres off (or comes from 3 m to 0.6 m between seconds 4 and 9), looking at it;
+##     --around=DEG: from that side of the door
+##   --track=sea_lion (any of SeaCreature.KINDS, ReefFish.KINDS or Moray.KINDS, iguana or wraith) keeps the nearest one in view and
 ##   prints how far it is every second
 ##   --site=cave_gruta[,N] --dive=far (or all) swims through a cave by itself and
 ##   says where it got stuck (tools/cave_pilot.gd)
@@ -563,7 +566,7 @@ func _process(delta: float) -> void:
 		_press_test()
 	if args.has("track") and player and _frame > 30:
 		var c: Node3D = null
-		var all: Array = wraiths if args["track"] == "wraith" else (get_tree().get_nodes_in_group("sea_creatures") + get_tree().get_nodes_in_group("reef_fish")).filter(func(s: Node3D) -> bool: return s.get("kind") == args["track"] and (s is SeaCreature or s.visible))
+		var all: Array = wraiths if args["track"] == "wraith" else (get_tree().get_nodes_in_group("sea_creatures") + get_tree().get_nodes_in_group("reef_fish") + get_tree().get_nodes_in_group("dwellers")).filter(func(s: Node3D) -> bool: return s.get("kind") == args["track"] and (s is SeaCreature or s.visible))
 		if args["track"] == "iguana":
 			all = get_tree().get_nodes_in_group("iguanas").filter(func(i: MarineIguana) -> bool: return i.state != MarineIguana.BASK)
 		for n: Node3D in all:
@@ -583,7 +586,9 @@ func _process(delta: float) -> void:
 			var to := c.global_position - player.camera.global_position
 			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
 			if _frame % 60 == 0:
-				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c._mood if c is SeaCreature or c is ReefFish else c.state])
+				print("[Test] %d %s at %.1f m, %.1f m deep, %.1f m/s, mood %d" % [_frame, args["track"], to.length(), -c.global_position.y, c.vel.length(), c._mood if c is SeaCreature or c is ReefFish or c is Dweller else c.state])
+	if args.has("visit") and player and _frame >= 25:
+		_visit()
 	if args.has("forage") and player and _frame == 20:       # the chunks round --pos are there by now
 		_stand_at_food()
 	if _foraged and is_instance_valid(_foraged):
@@ -882,6 +887,27 @@ func _look_at(at: Vector3) -> void:
 ## test: --forage=KIND[,N] puts the diver where he can reach the Nth food of that kind
 ## (SeaFood; the nearest to --pos first) and keeps his eyes on it; --forage_dist=<m> how
 ## far from it.
+## Test: before the hole of somebody who lives in the rocks.
+func _visit() -> void:
+	var want := (args["visit"] as String).split(",")
+	if _visited == null or not is_instance_valid(_visited):
+		var all := get_tree().get_nodes_in_group("dwellers").filter(func(d: Dweller) -> bool: return d.kind == want[0])
+		all.sort_custom(func(a: Dweller, b: Dweller) -> bool: return a.home.distance_to(SPAWN) < b.home.distance_to(SPAWN))
+		if all.is_empty():
+			return
+		_visited = all[mini(int(want[1]) if want.size() > 1 else 0, all.size() - 1)]
+		print("[Test] visit: %s at %s, %.0f m from the start" % [_visited.name, _visited.home.snappedf(0.1), _visited.home.distance_to(SPAWN)])
+	var d := String(args.get("from", "2.0")).split_floats(",")
+	var off := d[0] if d.size() < 4 else lerpf(d[0], d[1], smoothstep(d[2], d[3], _t))
+	var at := _visited.home + _visited.front().rotated(Vector3.UP, deg_to_rad(float(args.get("around", "0")))) * off
+	at.y = maxf(at.y, Seabed.ground_y(at.x, at.z) + 0.35)
+	player.global_position += at - player.camera.global_position
+	_look_at(_visited.home)
+	if _frame % 60 == 0:
+		print("[Test] %d %s: %s, %s, snout at %s, %.2f m from the eye" % [_frame, _visited.kind, _visited.call("doing"), "there" if _visited.visible else "not there",
+				(_visited.global_position - _visited.home).snappedf(0.01), _visited.global_position.distance_to(player.camera.global_position)])
+
+
 func _stand_at_food() -> void:
 	var want: PackedStringArray = (args["forage"] as String).split(",")
 	var from := player.global_position
@@ -1414,6 +1440,7 @@ func _hide_rocks_in(box: AABB) -> void:
 
 var _pressed := {}         # --press: entries already down (true) or done (false)
 var _foraged: SeaFood          # --forage: the one he keeps his eyes on
+var _visited: Dweller          # --visit: whose hole he is in front of
 var _mask_was := -1
 
 

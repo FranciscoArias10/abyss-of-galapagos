@@ -46,6 +46,11 @@ const SWIM := {
 	"green_urchin": {"brightness": 0.85, "amp": 0.0, "flutter": 0.0011, "flutter_speed": 1.1},
 	"pearl_oyster": {"brightness": 0.95, "amp": 0.0},
 	"batfish": {"amp": 0.004, "wave_len": 0.5, "flutter": 0.002, "flutter_speed": 3.0},
+	# the morays (fauna_eel.py, moray.gd): their bodies lie along a line, their jaws open
+	"moray_green": {"brightness": 0.95, "amp": 0.0, "flutter": 0.004, "flutter_speed": 1.6, "wet": 0.6, "jaw_hinge": Vector3(0.0, -0.0170, 0.0707), "jaw_max": 0.62, "skull": -0.22},
+	"moray_jewel": {"brightness": 0.80, "amp": 0.0, "flutter": 0.002, "flutter_speed": 1.6, "wet": 0.6, "jaw_hinge": Vector3(0.0, -0.0059, 0.0404), "jaw_max": 0.62, "skull": -0.22},
+	"moray_dovii": {"brightness": 0.95, "amp": 0.0, "flutter": 0.004, "flutter_speed": 1.6, "wet": 0.6, "jaw_hinge": Vector3(0.0, -0.0113, 0.0689), "jaw_max": 0.62, "skull": -0.22},
+	"moray_zebra": {"brightness": 0.95, "amp": 0.0, "flutter": 0.002, "flutter_speed": 1.6, "wet": 0.6, "jaw_hinge": Vector3(0.0, -0.0112, 0.0354), "jaw_max": 0.40, "skull": -0.22},
 	# the invented one, driven by vent_wraith.gd
 	"wraith": {"brightness": 1.0, "wave_len": 7.0, "amp": 0.55, "flutter": 0.055, "flutter_speed": 2.6, "wet": 0.75, "caustic_strength": 0.8,
 			"jaw_hinge": Vector3(0.0, -0.37, -0.82), "jaw_max": 0.62, "skull": -0.30},
@@ -53,6 +58,10 @@ const SWIM := {
 
 static var _meshes := {}
 static var _roaming := {}
+
+
+static func shader_of(id: String) -> String:
+	return "wraith" if id == "wraith" else ("eel" if id.begins_with("moray") else "fauna")
 
 
 static func has(id: String) -> bool:
@@ -75,7 +84,7 @@ static func mesh(id: String) -> Mesh:
 
 static func _skin(id: String, box: AABB) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://shaders/%s.gdshader" % ("wraith" if id == "wraith" else "fauna"))
+	m.shader = load("res://shaders/%s.gdshader" % shader_of(id))
 	for map: String in ["albedo", "normal", "look"]:
 		m.set_shader_parameter(map + "_tex", load("res://assets/fauna/%s_%s.png" % [id, map]))
 	m.set_shader_parameter("z_head", box.position.z)

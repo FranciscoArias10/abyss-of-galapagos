@@ -88,9 +88,9 @@ def head_weight(d):
     return SKULL * smooth(2.35, 1.50, d)
 
 
-def loft(f, name, d, shape, px, painter, motion, tip=None, end=None, before=None, after=None):
+def loft(f, name, d, shape, px, painter, motion, tip=None, end=None, before=None, after=None, more=None):
     """The skin of a closed body by its half sections: shape(d) -> X, H (m, n), k (n). before,
-    after: the d of the next ring of the patch it is welded to."""
+    after: the d of the next ring of the patch it is welded to. more(d): other maps for the painter."""
     d = np.asarray(d, float)
     far = np.concatenate([[before] if before is not None else [], d, [after] if after is not None else []])
     X, H, k = shape(far)
@@ -119,7 +119,9 @@ def loft(f, name, d, shape, px, painter, motion, tip=None, end=None, before=None
     D = np.repeat(d[:, None], n, axis=1)
     mid = int(np.argmin(np.abs(k - 0.55 * k[-1])))
     sway, phase = motion(D)
-    patch = Patch(name, P, px, u=u, v=v, N=N, sway=sway, phase=phase, d=D, s=D, h=H, g=run - run[:, mid][:, None], q=t, girth=run[:, -1:], k=np.repeat(k[None], len(d), axis=0))
+    maps = dict(d=D, s=D, h=H, g=run - run[:, mid][:, None], q=t, girth=run[:, -1:], k=np.repeat(k[None], len(d), axis=0))
+    maps.update(more(d) if more is not None else {})
+    patch = Patch(name, P, px, u=u, v=v, N=N, sway=sway, phase=phase, **maps)
     f.model.body(patch, painter, tip=tip, end=end)
 
 
