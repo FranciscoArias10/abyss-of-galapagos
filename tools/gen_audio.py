@@ -634,11 +634,49 @@ def sfx_step(v):
     save("step_%d" % v, normalize(lowpass(y, 4500), 0.6))
 
 
+def cry(dur, pitch, seed, breath, mouth):
+    """One cry of a bird: the buzz of its syrinx (pitch: Hz over 0..1 of its length) through a
+    throat whose first formant is `mouth` (also over 0..1), with so much breath in it."""
+    n = int(dur * SR)
+    r = random.Random(seed)
+    src = [0.0] * n
+    ph = wob = 0.0
+    for i in range(n):
+        u = i / n
+        wob += (r.uniform(-1, 1) - wob) * 0.012
+        f = pitch(u) * (1 + 0.22 * wob)
+        ph += f / SR
+        s = sum(math.sin(TAU * ph * h) / h ** 0.75 for h in range(1, 16) if h * f < SR * 0.45)
+        rattle = 1 + 0.55 * math.sin(TAU * ph * 0.5 + 0.6)      # the two halves of it, not quite together
+        src[i] = s * rattle * min(1.0, u / 0.10, (1 - u) / 0.22) ** 0.8
+    air = [v * math.sin(math.pi * i / n) for i, v in enumerate(bandpass(noise(n, seed + 1), 700, 4500))]
+    src = [a * (1 - breath) + b * breath * 6 for a, b in zip(src, air)]
+    first = svf_band(src, [mouth(i / n) for i in range(n)], 3.2)
+    second = svf_band(src, [1250 + 0.9 * mouth(i / n) for i in range(n)], 5.0)
+    third = svf_band(src, 3300, 6.0)
+    return [a + 0.65 * b + 0.3 * c for a, b, c in zip(first, second, third)]
+
+
+def sfx_bray():
+    # the Galapagos penguin brays like a small donkey: short haws, each after a sharp breath in,
+    # then two long ones (penguin.gd, BRAY, opens its bill with them)
+    y = zeros(4.1)
+    haw = lambda top, end: lambda u: 235 + (top - 235) * math.sin(math.pi * min(1.0, 1.25 * u)) ** 0.6 - end * u * u
+    for k, (at, dur) in enumerate([(0.0, 0.13), (0.30, 0.13), (0.60, 0.14), (1.02, 0.80), (2.18, 0.85), (3.38, 0.42)]):
+        long = dur > 0.5
+        v = cry(dur, haw(335 if long else 290, 55), 700 + k, 0.10, lambda u: 560 + 420 * math.sin(math.pi * u) ** 0.5)
+        mix_into(y, v, int(at * SR), 1.0 if long else 0.55 + 0.1 * k)
+    for k, (at, dur) in enumerate([(0.17, 0.10), (0.47, 0.10), (0.79, 0.17), (1.88, 0.24), (3.09, 0.24)]):
+        v = cry(dur, lambda u: 430 + 190 * u, 730 + k, 0.55, lambda u: 900 + 500 * u)
+        mix_into(y, v, int(at * SR), 0.42)
+    save("penguin_bray", normalize(reverb(highpass(y, 180), 0.10, 0.7), 0.85))
+
+
 JOBS = {
     "music_menu": music_menu, "music_ambient": music_ambient, "music_danger": music_danger,
     "swim": lambda: [sfx_swim(v) for v in range(3)], "bubbles": lambda: [sfx_bubbles(v) for v in range(2)],
     "inhale": sfx_inhale, "bite": sfx_bite, "growl": sfx_growl, "hurt": sfx_hurt, "harvest": sfx_harvest,
-    "ui": sfx_ui, "mask": sfx_mask, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death,
+    "ui": sfx_ui, "mask": sfx_mask, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death, "bray": sfx_bray,
     "heartbeat": sfx_heart, "drown": sfx_drown,
 }
 

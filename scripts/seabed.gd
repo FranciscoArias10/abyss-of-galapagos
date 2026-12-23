@@ -226,7 +226,7 @@ static func _add_shore(out: Array, key: Vector2i) -> void:
 			var yaw := rng.randf() * TAU
 			if y > 0.75 or y < -1.7 or big and _crowded(out, q, float(info(id).get("foot", 1.0)) * s * 0.55):
 				continue
-			_place(out, id, q, s, yaw, 0.6, "boulder" if big else "rubble")
+			put(out, id, q, s, yaw, 0.6, "boulder" if big else "rubble")
 
 
 ## One of each kind of den beside the rocks of a chunk, with room before its door.
@@ -259,7 +259,7 @@ static func _add_dens(out: Array, key: Vector2i) -> void:
 					or _uneven(p, foot) > 0.10:
 				continue
 			# its front away from the rock it lies against
-			_place(out, id, p, 1.0, atan2(dir.x, dir.y) + (float(roll[3]) - 0.5) * 1.3, 0.9, "den", -0.03)     # the ground is level with its sill
+			put(out, id, p, 1.0, atan2(dir.x, dir.y) + (float(roll[3]) - 0.5) * 1.3, 0.9, "den", -0.03)     # the ground is level with its sill
 			var e: Dictionary = out.pop_back()
 			e["open"] = _open_doors(out, e)
 			if e["open"][0]:
@@ -397,7 +397,7 @@ static func layout(key: Vector2i) -> Array:
 			if Formations.SHELTERS.has(lm["id"]):
 				for _r in rng.randi_range(12, 20):
 					var q := Formations.floor_spot(lm, rng, 0.7, 1.25)
-					_place(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.45, 1.15), rng.randf() * TAU, 0.9, "rubble")
+					put(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.45, 1.15), rng.randf() * TAU, 0.9, "rubble")
 	var canal := o.distance_to(Vector2.ZERO) < 200.0
 
 	# 1. reef outcrops: a lava ledge or pinnacle with boulders leaning on it and
@@ -424,7 +424,7 @@ static func layout(key: Vector2i) -> Array:
 		var s := minf(rng.randf_range(0.85, 1.4), (depth - 1.6) / float(inf["height"]))
 		if s < 0.5:
 			continue
-		var main := _place(out, id, p, s, rng.randf() * TAU, 0.15, "outcrop")
+		var main := put(out, id, p, s, rng.randf() * TAU, 0.15, "outcrop")
 		var mf: float = main["foot"]
 		for _b in rng.randi_range(3, 6):
 			var a := rng.randf() * TAU
@@ -433,12 +433,12 @@ static func layout(key: Vector2i) -> Array:
 			var bh := Terrain.height_at(q.x, q.y)
 			var bs := minf(rng.randf_range(0.7, 1.5), (-bh - 1.4) / float(info(bid).get("height", 2.0)))
 			if bs >= 0.4:
-				_place(out, bid, q, bs, rng.randf() * TAU, 0.55, "boulder")
+				put(out, bid, q, bs, rng.randf() * TAU, 0.55, "boulder")
 		for _r in rng.randi_range(6, 14):
 			var a := rng.randf() * TAU
 			var q := p + Vector2(cos(a), sin(a)) * mf * rng.randf_range(0.95, 2.1)
 			if Terrain.height_at(q.x, q.y) < -1.5:
-				_place(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.7, 1.7), rng.randf() * TAU, 0.9, "rubble")
+				put(out, RUBBLE[rng.randi() % RUBBLE.size()], q, rng.randf_range(0.7, 1.7), rng.randf() * TAU, 0.9, "rubble")
 
 	# 2. scattered boulders: alone, in pairs, or piled three to five together,
 	#    gathered with the life (eco_field): each stays with 0.15 + 0.85 * eco
@@ -455,7 +455,7 @@ static func layout(key: Vector2i) -> Array:
 		var s := minf(rng.randf_range(0.8, 1.9), (-h - 1.4) / float(info(bid).get("height", 2.0)))
 		if s < 0.4:
 			continue
-		var e := _place(out, bid, p, s, rng.randf() * TAU, 0.6, "boulder")
+		var e := put(out, bid, p, s, rng.randf() * TAU, 0.6, "boulder")
 		var roll := rng.randf()
 		var mates := 0 if roll < 0.4 else (1 if roll < 0.7 else rng.randi_range(2, 4))
 		for _m in mates:
@@ -464,7 +464,7 @@ static func layout(key: Vector2i) -> Array:
 			var b2: String = BOULDERS[rng.randi() % BOULDERS.size()]
 			var s2 := minf(s * rng.randf_range(0.45, 0.85), (-Terrain.height_at(q.x, q.y) - 1.4) / float(info(b2).get("height", 2.0)))
 			if s2 >= 0.35:
-				_place(out, b2, q, s2, rng.randf() * TAU, 0.6, "boulder")
+				put(out, b2, q, s2, rng.randf() * TAU, 0.6, "boulder")
 
 	# 3. lava pavement slabs on the flatter ground
 	for _i in rng.randi_range(1, 3) + (1 if canal else 0):
@@ -472,14 +472,14 @@ static func layout(key: Vector2i) -> Array:
 		var h := Terrain.height_at(p.x, p.y)
 		if p.length() < 14.0 or h > -2.4 or h < -60.0 or Terrain.normal_at(p.x, p.y).y < 0.85 or _crowded(out, p, 4.0):
 			continue
-		_place(out, SLABS[rng.randi() % SLABS.size()], p, rng.randf_range(0.8, 1.4), rng.randf() * TAU, 0.85, "slab")
+		put(out, SLABS[rng.randi() % SLABS.size()], p, rng.randf_range(0.8, 1.4), rng.randf() * TAU, 0.85, "slab")
 
 	# 4. loose rubble on the sand, gathered like the boulders
 	for _i in rng.randi_range(24, 43):
 		var p: Vector2 = rp.call()
 		if p.length() < 6.0 or rng.randf() >= 0.15 + 0.85 * eco_field(p.x, p.y) or Terrain.height_at(p.x, p.y) > -1.2:
 			continue
-		_place(out, RUBBLE[rng.randi() % RUBBLE.size()], p, rng.randf_range(0.6, 1.5), rng.randf() * TAU, 0.9, "rubble")
+		put(out, RUBBLE[rng.randi() % RUBBLE.size()], p, rng.randf_range(0.6, 1.5), rng.randf() * TAU, 0.9, "rubble")
 	# 5. dens
 	_add_dens(out, key)
 	# 6. points of lava along the coast
@@ -493,7 +493,8 @@ static func layout(key: Vector2i) -> Array:
 		for st in Camano.stones():
 			var at: Vector2 = st[1]
 			if floori(at.x / size) == key.x and floori(at.y / size) == key.y:
-				_place(out, st[0], at, st[2], st[3], 0.5, st[4])
+				put(out, st[0], at, st[2], st[3], 0.5, st[4])
+	out = Rookery.furnish(out, key)
 	_layouts[key] = out
 	return out
 
@@ -535,7 +536,7 @@ static func _crowded(list: Array, p: Vector2, r: float) -> bool:
 
 ## Seats a rock: its base plane (tilted part-way to the slope) goes under the
 ## lowest ground below the footprint, so no edge of the base hangs in the water.
-static func _place(list: Array, id: String, p: Vector2, s: float, yaw: float, align: float, kind: String, sink := 0.12) -> Dictionary:
+static func put(list: Array, id: String, p: Vector2, s: float, yaw: float, align: float, kind: String, sink := 0.12) -> Dictionary:
 	var inf := info(id)
 	var foot: float = float(inf.get("foot", 1.0)) * s
 	var up := Vector3.UP.lerp(Terrain.normal_at(p.x, p.y), align).normalized()
@@ -565,7 +566,7 @@ static func landmarks() -> Array:
 	var arch := info("rock_arch_0")
 	if arch.has("mesh"):
 		var s := clampf((-Terrain.height_at(ap.x, ap.y) - 2.5) / float(arch["height"]), 0.55, 1.0)
-		_place(_landmarks, "rock_arch_0", ap, s, atan2(-ap.x, -ap.y), 0.0, "landmark")
+		put(_landmarks, "rock_arch_0", ap, s, atan2(-ap.x, -ap.y), 0.0, "landmark")
 	for f: Array in FORMATIONS:
 		var e := seat(f[0], f[1], deg_to_rad(f[2]))
 		if not e.is_empty():

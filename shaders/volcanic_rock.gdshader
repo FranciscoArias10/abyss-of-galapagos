@@ -173,7 +173,12 @@ void fragment() {
 	float dry = smoothstep(-0.3, 0.6, wp.y + (vnoise(wp.xz * 1.3) - 0.5) * 0.7);
 	if (dry > 0.0) {
 		vec3 bare = vec3(0.044, 0.041, 0.039) * clamp(dot(alb, LUMA) / 0.085, 0.45, 1.5);
-		bare *= mix(vec3(0.62, 0.66, 0.42), vec3(1.0), smoothstep(0.3, 1.1, wp.y));
+		// a film of green where the waves wet it, and white under the birds that perch there
+		bare *= mix(vec3(0.62, 0.66, 0.42), vec3(1.0), smoothstep(0.05, 0.55, wp.y + (vnoise(wp.xz * 2.3) - 0.5) * 0.35));
+		float white = smoothstep(0.45, 0.75, wp.y) * (1.0 - smoothstep(3.0, 5.0, wp.y)) * smoothstep(0.55, 0.85, top)
+				* smoothstep(0.62, 0.78, vnoise(wp.xz * 5.5 + 2.1) * 0.7 + vnoise(wp.xz * 17.0) * 0.3)
+				* smoothstep(0.46, 0.66, vnoise(wp.xz * 0.8 + 11.0));
+		bare = mix(bare, vec3(0.38, 0.37, 0.34), white * 0.75);
 		alb = mix(alb, bare, dry);
 		rough = mix(rough, 0.95, dry);
 		wet = mix(wet, 0.10, dry);

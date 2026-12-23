@@ -3,8 +3,8 @@
 // on). Detail: normal / foam maps baked from Blender's ocean simulation
 // (tools/blender/make_water.py), scrolled at two scales.
 // Above: the floor seen through the water (refracted, absorbed with depth, so
-// shallows are turquoise and deep water navy), sky reflection by Fresnel, sun
-// glint from the lighting, foam on the shore and on wave crests.
+// shallows are turquoise and deep water navy), sky reflection by Fresnel, a path
+// of glints under the sun and the moon, foam on the shore and on wave crests.
 // Below: Snell's window (the sky squeezed into a cone overhead) and total
 // internal reflection outside it.
 shader_type spatial;
@@ -26,11 +26,16 @@ uniform vec3 sun_dir = vec3(0.3, 0.88, 0.36);       // towards the sun
 uniform float wave_time = 0.0;   // driven from scripts (matches Water.time())
 uniform bool far_plane = false;  // flat horizon sea around the moving wave patch
 uniform float patch_radius = 330.0;
+// the animals at the surface, each a line with its thickness round it (m; 0: no more of them)
+uniform vec4 afloat_from[16];
+uniform vec3 afloat_to[16];
 global uniform vec3 player_pos;
 
 varying vec3 wp;
 varying float crest;
 varying float rim;
+varying float gloss;      // how sharp the glints are (Blinn-Phong); 0: none, seen from below
+varying vec3 ripple;      // the normal with the smallest waves, which only the glints show (view space)
 
 void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -96,13 +101,32 @@ void fragment() {
 		vec4 fm = texture(foam_map, wp.xz / 6.0 + vec2(0.01, 0.02) * wave_time);
 		vec4 fm2 = texture(foam_map, wp.xz / 13.0 - vec2(0.015, 0.006) * wave_time);
 		// (not right under the camera: that thin water is over the diver's own hands)
-		float shore = (1.0 - smoothstep(0.0, 1.1, vthick)) * smoothstep(2.5, 5.0, dist);
+		float reach = 1.1;
+		if (vthick < reach) {
+			// an animal that floats there is no beach: a thread of foam where it touches the surface
+			vec3 bed = CAMERA_POSITION_WORLD + (wp - CAMERA_POSITION_WORLD) * (floor_d / surf_d);
+			for (int i = 0; i < 16 && afloat_from[i].w > 0.0; i++) {
+				vec3 to = afloat_to[i] - afloat_from[i].xyz;
+				vec3 off = bed - afloat_from[i].xyz;
+				if (length(off - to * clamp(dot(off, to) / dot(to, to), 0.0, 1.0)) < afloat_from[i].w) {
+					reach = 0.05;
+					break;
+				}
+			}
+		}
+		float shore = (1.0 - smoothstep(0.0, reach, vthick)) * smoothstep(2.5, 5.0, dist);
 		float surge = 0.6 + 0.4 * sin(wave_time * 1.3 + wp.x * 0.15 + wp.z * 0.11);
 		float lace = fm.g * 0.7 + fm2.g * 0.5;
 		float shore_foam = smoothstep(1.0 - shore * surge, 1.0 - shore * surge + 0.25, lace) * shore;
 		float crest_foam = smoothstep(0.55, 0.9, fm2.r * 0.6 + fm.r * 0.4) * smoothstep(0.3, 0.5, crest) * rim;
 		float foam = clamp(max(shore_foam * 1.2, crest_foam), 0.0, 1.0) * detail;
-		ALBEDO = vec3(0.9) * foam;
+		ALBEDO = vec3(0.80) * foam;
+		// far off, a pixel holds many small waves, and the glints spread into a band
+		gloss = mix(mix(520.0, 45.0, smoothstep(15.0, 300.0, dist)), 6.0, foam);
+		vec3 t3 = texture(normal_map, wp.xz / 2.3 + vec2(0.05, -0.03) * wave_time).xyz * 2.0 - 1.0;
+		vec3 t4 = texture(normal_map, wp.zx / 1.1 - vec2(0.04, 0.06) * wave_time).xyz * 2.0 - 1.0;
+		vec2 small = (t3.xy / max(t3.z, 0.2) + t4.xy / max(t4.z, 0.2)) * 0.24 * (1.0 - smoothstep(12.0, 90.0, dist));
+		ripple = (VIEW_MATRIX * vec4(normalize(n + vec3(small.x, 0.0, small.y)), 0.0)).xyz;
 		EMISSION = col * (1.0 - foam);
 		ROUGHNESS = mix(0.04, 0.85, foam);
 		SPECULAR = mix(0.5, 0.2, foam);
@@ -128,7 +152,23 @@ void fragment() {
 		EMISSION = col;
 		ROUGHNESS = 0.3;
 		SPECULAR = 0.0;
+		gloss = 0.0;
 		NORMAL = (VIEW_MATRIX * vec4(-n, 0.0)).xyz;
 		ALPHA = 1.0;
+	}
+}
+
+// The light as a mirror of water that is never quite still gives it back: a glint is
+// bright, but no pixel of it shines more than a little over what lights it (the engine's
+// own highlight on so smooth a surface is thousands of times brighter, and the glow made
+// white balls of the moon's reflection).
+void light() {
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += LIGHT_COLOR / PI * ATTENUATION * ndl;
+	if (gloss > 0.0) {
+		vec3 h = normalize(LIGHT + VIEW);
+		float fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(VIEW, h), 0.0, 1.0), 5.0);
+		float lobe = (gloss + 8.0) / 8.0 * pow(clamp(dot(ripple, h), 0.0, 1.0), gloss);
+		SPECULAR_LIGHT += LIGHT_COLOR / PI * ATTENUATION * min(lobe * fres * smoothstep(0.0, 0.05, ndl), 1.8);
 	}
 }

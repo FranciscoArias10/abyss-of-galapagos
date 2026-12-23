@@ -3,8 +3,8 @@
 // which have a jaw to open and a body that lies along a line, shell.gdshader (#define LEGS)
 // for lobsters and crabs, whose feet stand where they are set down, octopus.gdshader (#define
 // ARMS), all of it soft and of a colour that changes, manta.gdshader (#define JAW, LOBES), whose
-// "horns" unroll when it feeds, wraith.gdshader (#define JAW, WRAITH) for the Vent Wraith, with a
-// jaw and lights of its own.
+// "horns" unroll when it feeds, penguin.gdshader (#define JAW, BIRD), that stands up on land,
+// wraith.gdshader (#define JAW, WRAITH) for the Vent Wraith, with a jaw and lights of its own.
 // Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
 // (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
 // The head points down -Z (z_head) and the body bends in a wave that grows toward the tail;
@@ -19,6 +19,7 @@
 //   5..6  leg (part - 5) * 16 of a lobster or a crab, UV2.x 1 beyond the knee; 6 a claw, 7 an
 //         antenna (UV2.x -1 its stem, 0..1 along its whip), 8 the tail of a lobster (0..1)
 //   9..10 a lobe at the mouth of the manta: across it from its upper edge, UV2.x along it
+//   (of a penguin, 8 is its tail, UV2.x: how much it bends)
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -83,6 +84,16 @@ instance uniform float jaw_open = 0.0;
 uniform vec3 lobe_root = vec3(0.4, 0.02, -0.78);       // the upper edge of the right one, where it begins
 uniform float lobe_long = 0.585;
 instance uniform float unroll = 0.0;   // 0: rolled up, to swim; 1: let down, to feed
+#endif
+#ifdef BIRD
+// A penguin lies along the water with its feet behind it, or stands on them with its body
+// upright and its head level (scripts/penguin.gd)
+uniform vec4 neck_line = vec4(-0.072, 0.066, 0.0, 0.40);   // z where its neck begins, how long it is, how high its middle lies, how far it stretches
+uniform vec3 tail_root = vec3(0.0);
+uniform vec3 leg_down = vec3(0.0, -0.004, 0.015);          // how far its legs come out of the feathers to stand
+instance uniform float stand = 0.0;    // how far its feet are turned down and forward (radians); 0: they trail behind it
+instance uniform vec4 steps = vec4(0.0);   // the right foot and the left one, forward and up from where they stand (m)
+instance uniform vec2 crane = vec2(0.0);   // its neck raised from the line of the body (radians), and stretched out (0..1)
 #endif
 #ifdef SPINE
 // The body lies along a line of points at even distances from the snout to the tip of the tail,
@@ -167,6 +178,15 @@ mat3 turned(vec3 v, float side) {
 	float a = length(v);
 	return about(a > 0.0001 ? v / a * vec3(1.0, side, side) : vec3(1.0, 0.0, 0.0), a);
 }
+
+#ifdef BIRD
+// How much of the turn of its neck (raised) and of its head (up, sideways) there is at q, 0 where
+// the neck begins and 1 where the skull does.
+mat3 on_neck(float q, float raised_, vec2 head) {
+	return about(vec3(1.0, 0.0, 0.0), raised_ * smoothstep(0.0, 0.62, q) + head.x * smoothstep(0.34, 1.0, q))
+		* about(vec3(0.0, 1.0, 0.0), head.y * smoothstep(0.22, 1.0, q));
+}
+#endif
 
 #ifdef LEGS
 // The shortest turn that takes a to b.
@@ -269,6 +289,54 @@ void vertex() {
 	float effort = swim_amount * (1.0 - 0.8 * asleep);
 	vec3 T = TANGENT;
 	float part = 1.0 - UV2.y;
+#ifdef BIRD
+	if (part < 0.5 || part > 1.5) {
+		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
+		if (part > 7.5) {
+			// its tail steers, and gives way when it is stood on
+			mat3 r = about(vec3(0.0, 1.0, 0.0), tail.x * UV2.x) * about(vec3(1.0, 0.0, 0.0), (tail.y - 0.62 * min(stand, 1.6)) * UV2.x);
+			VERTEX = tail_root + r * (VERTEX - tail_root);
+			NORMAL = r * NORMAL;
+			T = r * T;
+		} else if (part > 1.5 && part < 2.5) {
+			vec3 ankle = limb_hind * vec3(side, 1.0, 1.0);
+			vec2 s = side > 0.0 ? steps.xy : steps.zw;
+			float c = cos(stand);
+			float n = sin(stand);
+			mat3 r = about(vec3(1.0, 0.0, 0.0), (stand - 9.0 * max(s.y, 0.0)) * UV2.x);         // lifted, the toes hang
+			VERTEX = ankle + r * (VERTEX - ankle)
+				+ (vec3(0.0, -n * s.x - c * s.y, c * s.x - n * s.y) + leg_down * min(stand, 1.0)) * UV2.x;
+			NORMAL = r * NORMAL;
+			T = r * T;
+		} else {
+			if (part > 2.5) {
+				mat3 r = about(vec3(1.0, 0.0, 0.0), -jaw_open * jaw_max * UV2.x);
+				VERTEX = jaw_hinge + r * (VERTEX - jaw_hinge);
+				NORMAL = r * NORMAL;
+				T = r * T;
+			}
+			float u = (neck_line.x - VERTEX.z) / neck_line.y;
+			if (u > 0.0) {
+				// its neck goes on along an arc, or two; the skull is all of a piece
+				float k = min(u, 1.0);
+				float far = neck_line.y * (1.0 + neck_line.w * crane.y) * k;
+				vec3 at = vec3(0.0, neck_line.z, neck_line.x);
+				for (int i = 0; i < 7; i++) {
+					at -= on_neck((float(i) + 0.5) / 7.0 * k, crane.x, nod)[2] * far / 7.0;
+				}
+				mat3 r = on_neck(k, crane.x, nod);
+				float slim = 1.0 - 0.10 * crane.y * sin(3.1415927 * k);
+				VERTEX = at + r * vec3(VERTEX.x * slim, (VERTEX.y - neck_line.z) * slim, u > 1.0 ? VERTEX.z - neck_line.x + neck_line.y : 0.0);
+				NORMAL = r * NORMAL;
+				T = r * T;
+			} else {
+				// upright, its weight settles in the belly
+				float low = (VERTEX.z - neck_line.x - 0.135) / 0.085;
+				VERTEX.xy *= 1.0 + vec2(0.02, VERTEX.y < 0.0 ? 0.12 : 0.02) * min(stand, 1.0) * exp(-low * low);
+			}
+		}
+	} else
+#endif
 #ifdef LOBES
 	if (part > 8.5) {
 		// modelled flat, hanging from its upper edge: here it goes on along its own middle, more and

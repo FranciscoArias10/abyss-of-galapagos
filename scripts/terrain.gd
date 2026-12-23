@@ -332,6 +332,10 @@ func _process(_delta: float) -> void:
 		update_around(p, far_jump.length_squared() > 8)
 
 
+func chunk(key: Vector2i) -> Node3D:
+	return _chunks.get(key)
+
+
 func loaded_chunk_count() -> int:
 	return _chunks.size()
 

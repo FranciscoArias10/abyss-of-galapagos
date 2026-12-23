@@ -10,7 +10,8 @@ extends Node3D
 ##   dusk it strikes at the small fish, at night it lies low;
 ## - sea lions dash about, go through the shoals, breathe and play with the diver; at night,
 ##   and for a while about noon, they are ashore (_on_land).
-## The Galápagos shark (GalapagosShark) and the oceanic manta (Manta) have scripts of their own.
+## The Galápagos shark (GalapagosShark), the oceanic manta (Manta) and the penguin (Penguin) have
+## scripts of their own.
 ## No part of them goes through rock, coral, the ground, each other or the diver.
 
 const KINDS := {
@@ -23,25 +24,27 @@ const KINDS := {
 	"sea_lion": [2.4, 2.6, 4.4, Vector2(0.9, 7.5), 0.8],
 	"galapagos_shark": [1.35, 0.9, 3.9, Vector2(1.5, 9.0), 2.4],
 	"manta": [1.25, 0.55, 1.5, Vector2(2.8, 11.0), 2.6],
+	"penguin": [1.9, 2.4, 15.0, Vector2(0.6, 6.0), 1.2],
 }
-const MODELS := {"shark": "hammerhead", "ray": "eagle_ray", "turtle": "turtle", "grouper": "grouper", "sea_lion": "sea_lion", "galapagos_shark": "galapagos_shark", "manta": "manta"}
+const MODELS := {"shark": "hammerhead", "ray": "eagle_ray", "turtle": "turtle", "grouper": "grouper", "sea_lion": "sea_lion", "galapagos_shark": "galapagos_shark", "manta": "manta", "penguin": "penguin"}
 const SIZES := {"shark": Vector2(0.85, 1.15), "ray": Vector2(0.8, 1.2), "turtle": Vector2(0.9, 1.25), "grouper": Vector2(0.8, 1.15), "sea_lion": Vector2(0.80, 1.08),
-	"galapagos_shark": Vector2(0.78, 1.12), "manta": Vector2(0.86, 1.12)}
+	"galapagos_shark": Vector2(0.78, 1.12), "manta": Vector2(0.86, 1.12), "penguin": Vector2(0.93, 1.07)}
 ## The solid part of each at size 1: where it begins and ends (z), how thick it is, and how far
 ## out to the sides it goes on (m)
 const TRUNK := {
 	"shark": [-1.20, 1.25, 0.22, 0.0], "ray": [-0.42, 0.55, 0.12, 0.80], "turtle": [-0.56, 0.50, 0.13, 0.28],
 	"grouper": [-0.36, 0.38, 0.13, 0.0], "sea_lion": [-0.72, 1.00, 0.17, 0.0], "galapagos_shark": [-1.02, 1.05, 0.165, 0.0], "manta": [-0.95, 1.00, 0.20, 1.60],
+	"penguin": [-0.24, 0.20, 0.062, 0.0],
 }
-const ROOM := {"grouper": 0.6, "sea_lion": 0.85, "turtle": 0.95, "manta": 2.7}     # metres it keeps from the rocks; the others 1.45
-const BERTH := {"manta": 1.7}      # metres more that the others leave it, for its wings
-const SHOAL := {"manta": -6.4, "galapagos_shark": -4.4}     # where the ground lies higher than this it turns back; the others -3.8
+const ROOM := {"grouper": 0.6, "sea_lion": 0.85, "turtle": 0.95, "manta": 2.7, "penguin": 0.45}     # metres it keeps from the rocks; the others 1.45
+const BERTH := {"manta": 1.7, "penguin": -0.75}      # metres more that the others leave it, for its wings; or less
+const SHOAL := {"manta": -6.4, "galapagos_shark": -4.4, "penguin": -1.2}     # where the ground lies higher than this it turns back; the others -3.8
 const SUPPLE := {"grouper": 0.7, "sea_lion": 1.25}   # radians their body bends at most into a turn
-const LEAN := {"ray": 0.9, "grouper": 0.08, "manta": 1.7}     # how much it leans into a turn; the others 0.4
+const LEAN := {"ray": 0.9, "grouper": 0.08, "manta": 1.7, "penguin": 0.25}     # how much it leans into a turn; the others 0.4
 const OVER := 3.4             # metres over its place on the ground at which it comes (_find_place)
 const FLESH := 32            # the physics layer of the bodies of the animals: the diver bumps into them
-enum {ROAM, VISIT, BREATHE, FEED, REST, STRIKE, ASHORE, WARN, BOLT, SKIM, CLEAN}
-const MOODS := ["roam", "visit", "breathe", "feed", "rest", "strike", "ashore", "warn", "bolt", "skim", "clean"]
+enum {ROAM, VISIT, BREATHE, FEED, REST, STRIKE, ASHORE, WARN, BOLT, SKIM, CLEAN, LEAP}
+const MOODS := ["roam", "visit", "breathe", "feed", "rest", "strike", "ashore", "warn", "bolt", "skim", "clean", "leap"]
 
 static var all: Array[SeaCreature] = []
 
@@ -281,7 +284,7 @@ func _process(delta: float) -> void:
 	var pl: Player = Game.instance.player if Game.instance else null
 	var away := pl.global_position.distance_to(global_position) if pl else 0.0
 	var far := away > 160.0
-	_hold = 0.9 + 0.2 * _own if far else (0.0 if away < 26.0 else (0.03 if away < 50.0 else (0.055 if away < 85.0 else 0.12)))
+	_hold = _pace(away)
 	visible = not far and (_mood != ASHORE or bed.origin != Vector3.ZERO)
 	wake(_flesh, visible and away < 16.0)
 	_clock += delta
@@ -314,6 +317,11 @@ func _process(delta: float) -> void:
 	if not far:
 		_turn_to(delta)
 		_animate(delta, vel.length())
+
+
+## Seconds from one look at it to the next, that far from the diver.
+func _pace(away: float) -> float:
+	return 0.9 + 0.2 * _own if away > 160.0 else (0.0 if away < 26.0 else (0.03 if away < 50.0 else (0.055 if away < 85.0 else 0.12)))
 
 
 ## What it does next: how it wants to swim, m/s.
@@ -373,13 +381,14 @@ func _swim(desired: Vector3, delta: float, pl: Player, space: PhysicsDirectSpace
 		var off := here - c.global_position
 		var d := off.length()
 		var room := 1.1 * (size + c.size) + float(BERTH.get(kind, 0.0)) + float(BERTH.get(c.kind, 0.0))
-		if d < room:
+		if d < room and c._mood != LEAP:
 			desired += off / maxf(d, 0.1) * speed * 0.9 * (1.0 - d / room)
 	# round islands and rocks, well before it gets there
 	var dir_n := desired.normalized() if desired.length_squared() > 0.001 else Vector3.FORWARD
-	var ahead := here + dir_n * (1.6 if landing else 4.8)
-	var g_ahead := Terrain.height_fast(ahead.x, ahead.z)
 	var room: float = ROOM.get(kind, 1.45)
+	var nimble := 0.5 if room < 0.5 else 1.0                     # a small one turns in time
+	var ahead := here + dir_n * (1.6 if landing else 4.8 * nimble)
+	var g_ahead := Terrain.height_fast(ahead.x, ahead.z)
 	var shoal: float = SHOAL.get(kind, -3.8)
 	if g_ahead > shoal or WorldDecor.is_blocked(ahead.x, ahead.z, room + 0.15, ahead.y):
 		var tn := Terrain.normal_fast(ahead.x, ahead.z)
@@ -395,7 +404,7 @@ func _swim(desired: Vector3, delta: float, pl: Player, space: PhysicsDirectSpace
 	var body_r := maxf(0.6 + 0.25 * speed, wide) if room > 1.0 else room * 0.75
 	if space:
 		_ray.from = here
-		_ray.to = here + dir_n * (3.0 + speed * 1.2 if not landing else 1.2)
+		_ray.to = here + dir_n * ((3.0 + speed * 1.2) * nimble if not landing else 1.2)
 		var hit := space.intersect_ray(_ray)
 		if not hit.is_empty():
 			var hn: Vector3 = hit["normal"]
@@ -446,6 +455,7 @@ func _swim(desired: Vector3, delta: float, pl: Player, space: PhysicsDirectSpace
 	# the waves only matter within reach of the lowest the surface gets
 	_under = move_toward(_under, _draught(), 0.7 * delta)
 	var max_y := 999.0 if p.y < Water.lowest_surface() - maxf(1.4, _under + 0.3) else Water.wave_height(p.x, p.z) - _under
+	min_y = minf(min_y, maxf(max_y, g + float(TRUNK[kind][2]) * size))      # (in the shallows it stays under water rather than off the ground)
 	if p.y < min_y:
 		# up to it without haste; at once only off the ground that is right under it
 		p.y = maxf(maxf(minf(min_y, p.y + (0.4 + speed) * delta), g + float(TRUNK[kind][2]) * size), minf(maxf(g, g_nose) + 0.3, p.y + 2.5 * delta))
@@ -495,9 +505,9 @@ func _turn_to(delta: float) -> void:
 	var old_fwd := -global_transform.basis.z
 	var p := global_position
 	var fwd := vel.normalized()
-	var steep := 0.85 if kind == "sea_lion" else (0.2 if kind == "grouper" else 0.45)
+	var steep := 0.85 if kind in ["sea_lion", "penguin"] else (0.2 if kind == "grouper" else 0.45)
 	var low := Terrain.height_fast(p.x + fwd.x * 1.5, p.z + fwd.z * 1.5)
-	var min_fy := -0.05 if p.y < low + (2.0 if size > 1.0 or kind == "shark" else 0.9) else -steep
+	var min_fy := -0.05 if p.y < low + (2.0 if (size > 1.0 or kind == "shark") and kind != "penguin" else 0.9) else -steep
 	fwd.y = clampf(fwd.y, min_fy, steep)
 	var yaw_rate := old_fwd.signed_angle_to(fwd, Vector3.UP) / maxf(delta, 0.001)
 	var most := 0.95 if kind == "manta" else 0.6
@@ -505,7 +515,7 @@ func _turn_to(delta: float) -> void:
 	_turn = lerpf(_turn, clampf(yaw_rate * 0.6, -0.5, 0.5), 1.0 - exp(-3.0 * delta))
 	var b := Basis.looking_at(fwd.normalized(), Vector3.UP)
 	b = b.rotated(fwd.normalized(), _bank)
-	global_transform.basis = global_transform.basis.orthonormalized().slerp(b, 1.0 - exp(-(5.0 if kind == "sea_lion" or _mood == STRIKE else 2.5) * delta))
+	global_transform.basis = global_transform.basis.orthonormalized().slerp(b, 1.0 - exp(-(5.0 if kind in ["sea_lion", "penguin"] or _mood == STRIKE else 2.5) * delta))
 
 
 func _animate(delta: float, spd: float) -> void:

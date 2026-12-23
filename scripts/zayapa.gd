@@ -139,7 +139,7 @@ func _go_to(x: float, z: float, space: PhysicsDirectSpaceState3D) -> bool:
 			off = maxf(off, (way[k] - way[i]).dot(up) - 0.010)
 		tops.append(up)
 		out.append(way[i] + up * off)
-	for i in range(way.size() - 1, 1, -3):
+	for i in range(way.size() - 1, 1, -2):
 		if not _roomy(out[i], tops[i], space):
 			return false
 	_way = out
@@ -152,8 +152,9 @@ func _go_to(x: float, z: float, space: PhysicsDirectSpaceState3D) -> bool:
 func _roomy(p: Vector3, up: Vector3, space: PhysicsDirectSpaceState3D) -> bool:
 	var a := p + up * 0.045 * size
 	var side := up.cross(Vector3.RIGHT if absf(up.x) < 0.7 else Vector3.BACK).normalized() * 0.062 * size
-	for k in 4:
-		if not _hit(a, a + side.rotated(up, k * PI / 2.0), space).is_empty():
+	for k in 8:
+		var b := a + side.rotated(up, k * PI / 4.0)
+		if not _hit(a, b, space).is_empty() or not _hit(b, a, space).is_empty():      # (the second: it is in the rock itself)
 			return false
 	return true
 
@@ -165,11 +166,13 @@ func _taken(p: Vector3) -> bool:
 			var room := 0.11 * (size + z.size) + 0.02
 			if (z._land if z._mood == AIR else z._at).distance_to(p) < room or not z._way.is_empty() and z._way[-1].distance_to(p) < room:
 				return true
-	return _on_iguana(p, 0.16)
+	return _on_animal(p, 0.16)
 
 
-## Whether p is nearer than r to an iguana.
-func _on_iguana(p: Vector3, r: float) -> bool:
+## Whether p is nearer than r to an iguana or to a penguin.
+func _on_animal(p: Vector3, r: float) -> bool:
+	if Rookery.bird_at(p, r + 0.08):
+		return true
 	if not Camano.at(p):
 		return false
 	for g in MarineIguana.all:
@@ -202,7 +205,7 @@ func _leap(h: Dictionary, space: PhysicsDirectSpaceState3D) -> bool:
 		var k := t * i / 6.0
 		var q := _at + v * k + Vector3.DOWN * 0.5 * G * k * k + (_up.lerp(h["normal"], i / 6.0)).normalized() * 0.05 * size
 		if not _free(was, q, space) or not _free(q, q + wide, space) or not _free(q, q - wide, space) \
-				or i < 6 and not _free(q, q + Vector3.DOWN * 0.045 * size, space) or _on_iguana(q, 0.14):
+				or i < 6 and not _free(q, q + Vector3.DOWN * 0.045 * size, space) or _on_animal(q, 0.14):
 			return false
 		was = q
 	_jump = v
@@ -264,10 +267,12 @@ func _live(delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 			_pace = 0.0
 	# nobody comes near it
 	var reach := 1.7 + 0.9 * _own + 1.1 * minf(pl.velocity.length(), 2.2)
-	if _mood != RUN and (near < reach or _bothered()):
-		_go(RUN, 0.0)
-		_scared = 1.5
-		_flee(eye, space)
+	if _mood != RUN:
+		var from := eye if near < reach else _bothered()
+		if from != Vector3.INF:
+			_go(RUN, 0.0)
+			_scared = 1.5
+			_flee(from, space)
 	match _mood:
 		FEED:
 			_graze(delta, space)
@@ -289,9 +294,14 @@ func _live(delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 	_scrape(delta)
 
 
-## Whether an iguana or a sea lion is about to walk over it.
-func _bothered() -> bool:
-	return Engine.get_process_frames() % 11 == get_index() % 11 and _on_iguana(_at, 0.34)
+## Where an iguana, a sea lion or a penguin is that is about to walk over it; INF: nobody is.
+func _bothered() -> Vector3:
+	if Engine.get_process_frames() % 11 != get_index() % 11:
+		return Vector3.INF
+	var bird := Rookery.bird_at(_at, 0.55)
+	if bird:
+		return bird.global_position
+	return _at - global_transform.basis.z * 0.2 if _on_animal(_at, 0.34) else Vector3.INF
 
 
 ## A few steps to the next algae; now and then over to another part of its rock.

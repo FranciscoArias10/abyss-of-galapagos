@@ -26,6 +26,9 @@ const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 s
 	"octarm": [40.0, 24.0, 0.18, Vector3(0.10, 0.01, -0.10), false], "octsea": [48.0, 16.0, 0.52, Vector3(0, 0.03, 0.0), true],
 	"mantatop": [90.0, 88.0, 4.6, Vector3(0, 0, 0.1), false], "mantaunder": [90.0, -86.0, 4.6, Vector3(0, 0, 0.1), false], "mantahead": [40.0, 12.0, 1.9, Vector3(0, 0, -0.7), false], "mantaside": [90.0, 2.0, 3.2, Vector3(0, 0, 0.3), false],
 	"mantafeed": [24.0, 4.0, 1.9, Vector3(0, -0.1, -0.8), true], "mantaface": [66.0, 2.0, 1.7, Vector3(0, -0.1, -0.8), false], "mantaup": [30.0, 16.0, 4.9, Vector3(0, 0.1, 0), true], "mantadown": [30.0, -16.0, 4.9, Vector3(0, 0, 0), true], "mantalobe": [58.0, 8.0, 0.8, Vector3(0.40, 0.0, -1.0), false],
+	"pgstand": [70.0, 6.0, 0.46, Vector3(0, 0.0, -0.02), false], "pgfront": [24.0, 8.0, 0.46, Vector3(0, 0.0, -0.02), false], "pgback": [146.0, 10.0, 0.46, Vector3(0, 0.0, -0.02), false],
+	"pgface": [66.0, 4.0, 0.17, Vector3(0, 0.165, -0.10), false], "pgbray": [40.0, 4.0, 0.17, Vector3(0, 0.165, -0.10), false], "pgfeet": [48.0, 16.0, 0.17, Vector3(0, -0.165, -0.02), false],
+	"pgswim": [48.0, 14.0, 0.62, Vector3(0, 0, 0.0), true], "pgdown": [48.0, 14.0, 0.62, Vector3(0, 0, 0.0), true], "pgglide": [66.0, 8.0, 0.62, Vector3(0, 0, 0.0), true], "pgfloat": [70.0, 6.0, 0.56, Vector3(0, 0.05, 0.0), true],
 	"face": [66.0, 5.0, 0.17, 0.115, false], "jaw": [58.0, 2.0, 0.30, 0.10, false], "mouth": [14.0, 2.0, 0.24, 0.08, false], "abyss": [38.0, 6.0, 0.62, 0.22, true],
 	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
 
@@ -169,6 +172,16 @@ func _picture(id: String, path: String) -> void:
 			if views[i] in ["mantaup", "mantadown"]:
 				fish.set_instance_shader_parameter("swim_amount", 1.0)
 				fish.set_instance_shader_parameter("swim_phase", 2.2 if views[i] == "mantaup" else 5.2)
+		if id == "penguin":
+			var up := views[i] in ["pgstand", "pgfront", "pgback", "pgface", "pgbray", "pgfeet"]
+			fish.transform = Transform3D(Basis(Vector3.RIGHT, 1.40), Vector3.ZERO) if up else Transform3D.IDENTITY
+			fish.set_instance_shader_parameter("stand", PI - 1.40 if up else 0.0)
+			fish.set_instance_shader_parameter("crane", Vector2(0.30, 0.9 if views[i] in ["pgface", "pgbray"] else 0.2) if up else (Vector2(1.25, 1.0) if views[i] == "pgfloat" else Vector2.ZERO))
+			fish.set_instance_shader_parameter("nod", Vector2(-1.70, 0.0) if up else (Vector2(-1.20, 0.0) if views[i] == "pgfloat" else Vector2.ZERO))
+			fish.set_instance_shader_parameter("fold", 1.0 if up or views[i] == "pgglide" else 0.0)
+			fish.set_instance_shader_parameter("jaw_open", 0.8 if views[i] == "pgbray" else 0.0)
+			fish.set_instance_shader_parameter("swim_amount", 1.0 if views[i] in ["pgswim", "pgdown"] else 0.0)
+			fish.set_instance_shader_parameter("swim_phase", 1.6 if views[i] == "pgswim" else 4.7)
 		if id.begins_with("moray"):
 			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i].begins_with("gape") else 0.0)
 		var water := Color(0.06, 0.38, 0.46) if views[i] != "abyss" else Color(0.004, 0.02, 0.035)

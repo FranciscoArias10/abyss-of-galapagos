@@ -27,7 +27,7 @@ const HABITS := {
 	"sergeant": [0.3, 8.0, Vector2(20.0, 60.0), Vector2(1.3, 3.0), 1.15, 0.15, SLEEP],
 }
 ## How far they keep from the large animals (m), and from the diver when he keeps still
-const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2}
+const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2, "penguin": 0.8}
 const FROM_DIVER := 1.15
 const ASLEEP := 1.0e6
 

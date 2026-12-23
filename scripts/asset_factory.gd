@@ -399,6 +399,28 @@ static func particle_material(color: Color) -> StandardMaterial3D:
 	return m
 
 
+## The drops that a small animal throws up as it goes through the surface, drawn out by their
+## speed, and (its child) the white water under them.
+static func splash() -> GPUParticles3D:
+	var p := make_particles(110, 0.75, 0.01, Color(0.86, 0.92, 0.95, 0.62), Vector3(0.09, 0.01, 0.09),
+			Vector2(0.4, 2.9), Vector3(0.0, -9.8, 0.0), Vector3.UP, 42.0)
+	(p.draw_pass_1 as QuadMesh).size = Vector2(0.011, 0.034)
+	((p.draw_pass_1 as QuadMesh).material as StandardMaterial3D).billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	var froth := make_particles(16, 0.5, 0.15, Color(0.88, 0.94, 0.96, 0.26), Vector3(0.10, 0.01, 0.10),
+			Vector2(0.2, 1.1), Vector3(0.0, -5.0, 0.0), Vector3.UP, 55.0)
+	for q: GPUParticles3D in [p, froth]:
+		q.one_shot = true
+		q.emitting = false
+		q.explosiveness = 0.9
+		q.randomness = 0.5
+		var pm := q.process_material as ParticleProcessMaterial
+		pm.scale_min = 0.25
+		pm.scale_max = 1.0
+	p.add_child(froth)
+	return p
+
+
 ## Bubble / marine-snow style particle emitter.
 static func make_particles(amount: int, lifetime: float, size: float, color: Color, box: Vector3,
 		velocity: Vector2, gravity: Vector3, direction := Vector3.UP, spread := 15.0) -> GPUParticles3D:

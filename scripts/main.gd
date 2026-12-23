@@ -553,6 +553,7 @@ func _process(delta: float) -> void:
 	_frame += 1
 	if water_mat:
 		water_mat.set_shader_parameter("wave_time", Water.time())
+		_mark_afloat()
 	if far_sea_mat:
 		far_sea_mat.set_shader_parameter("wave_time", Water.time())
 	if water_node and player:
@@ -581,8 +582,16 @@ func _process(delta: float) -> void:
 				_tracked = all[int(args["which"]) % all.size()]
 			c = _tracked if is_instance_valid(_tracked) else c
 		if c is SeaCreature and args.has("mood"):               # test: --mood=warn: it is held in that mood
-			c._mood = SeaCreature.MOODS.find(args["mood"])
+			if c is Penguin:
+				c.keep_at(args["mood"])
+			else:
+				c._mood = SeaCreature.MOODS.find(args["mood"])
 			c._mood_t = 3.0
+		if c and args.has("shots_while") and args.has("shot"):
+			# test: --shots_while=leap,hop: a picture of every second frame while it does that, and a little after
+			_film = 14 if String(args["shots_while"]).split(",").has(c.call("doing")) else _film - 1
+			if _film > 0 and _frame % 2 == 0:
+				get_viewport().get_texture().get_image().save_png("%s_%d.png" % [(args["shot"] as String).get_basename(), _frame])
 		if c and args.has("beside"):
 			# test: --beside=x,y,z --hover: the camera goes along with it, that far to its right, over and behind it
 			# (--beside="1,0.5,1;9:0.3,0.2,0.3;11:stay": nearer from second 9 on, and still from second 11)
@@ -769,6 +778,33 @@ func _update_atmosphere(delta: float) -> void:
 				m.set_shader_parameter("sky_horizon", skyc[0])
 				m.set_shader_parameter("sky_zenith", skyc[1])
 				m.set_shader_parameter("scatter_color", Color(0.02 * lum, 0.16 * lum, 0.22 * lum))
+
+
+## Hands the water the animals at its surface: it draws no shore on them (water_surface.gdshader).
+func _mark_afloat() -> void:
+	var near: Array[Array] = []
+	var eye := player.camera.global_position if player else Vector3.DOWN * 9.0
+	if eye.y > Water.lowest_surface():
+		for n: Node3D in get_tree().get_nodes_in_group("sea_creatures") + get_tree().get_nodes_in_group("iguanas"):
+			var p := n.global_position
+			if p.y > -1.7 and p.y < 1.3 and n.visible and p.distance_squared_to(eye) < 6400.0:
+				near.append([p.distance_squared_to(eye), n])
+	if near.is_empty() and not _any_afloat:
+		return
+	_any_afloat = not near.is_empty()
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var from := PackedVector4Array()
+	var to := PackedVector3Array()
+	for e in near.slice(0, 16):
+		var pts: PackedVector3Array = e[1].call("spine")
+		var on := (pts[-1] - pts[0]).normalized() * 0.12
+		var wide: float = SeaCreature.TRUNK[e[1].kind][3] * e[1].size if e[1] is SeaCreature else 0.0
+		from.append(Vector4(pts[0].x - on.x, pts[0].y - on.y, pts[0].z - on.z, maxf(float(e[1].call("girth")) * 1.5 + 0.12, wide * 1.5 + 0.12)))
+		to.append(pts[-1] + on)
+	from.resize(16)
+	to.resize(16)
+	water_mat.set_shader_parameter("afloat_from", from)
+	water_mat.set_shader_parameter("afloat_to", to)
 
 
 ## The cave the camera is in or beside, or the ledge or lava tube over it: its daylight
@@ -1467,6 +1503,8 @@ var _pressed := {}         # --press: entries already down (true) or done (false
 var _foraged: SeaFood          # --forage: the one he keeps his eyes on
 var _visited: Dweller          # --visit: whose hole he is in front of
 var _tracked: Node3D              # --which
+var _film := 0                   # test: frames it goes on being filmed (--shots_while)
+var _any_afloat := false
 var _mask_was := -1
 
 

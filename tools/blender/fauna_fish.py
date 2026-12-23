@@ -81,10 +81,11 @@ class Fish:
 
     # -- parts
 
-    def body(self, painter, edge=True, carve=None, shift=None):
+    def body(self, painter, edge=True, carve=None, shift=None, motion=None):
         """edge: the root of the tail thins out to an upright edge inside its fin; three numbers
         make its last rings lower too. carve(s, f, x, h) -> (x, h) works on the round shape (f:
-        the angle round it, -pi/2 the belly .. pi/2 the back), shift: see Model.body."""
+        the angle round it, -pi/2 the belly .. pi/2 the back), shift: see Model.body, motion(s, h) ->
+        its UV2 (sway, phase)."""
         s = np.concatenate([self.rings, [1.016, 1.032, ROOT]]) if edge else self.rings
         m, n = len(s), self.half
         f = np.linspace(-0.5 * math.pi, 0.5 * math.pi, n)
@@ -124,7 +125,8 @@ class Fish:
         way = np.linalg.norm(np.diff(np.concatenate([np.broadcast_to(tip, (1,) + P.shape[1:]), P]), axis=0), axis=2).mean(axis=1)
         way *= mix(1.0, self.head, smooth(0.38, 0.28, s))
         way = np.cumsum(way) / way.sum()
-        patch = Patch("body", P, self.px, u=way, v=v, N=N, s=S, h=H, g=G, t=t, girth=run[:, -1:], x=S * self.L, f=F)
+        sway, phase = motion(S, H) if motion is not None else (None, None)
+        patch = Patch("body", P, self.px, u=way, v=v, N=N, sway=sway, phase=phase, s=S, h=H, g=G, t=t, girth=run[:, -1:], x=S * self.L, f=F)
         end = None if edge else self.place(0.0, s[-1] + 0.4 * w[-1], 0.5 * (up[-1] + dn[-1]))
         if edge is True:
             painter = _worn(painter)

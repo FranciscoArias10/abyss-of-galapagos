@@ -269,11 +269,24 @@ static func _populate(job: Dictionary, key: Vector2i, size: float, hs: PackedFlo
 	rng.seed = hash(Vector2i(key.x * 6151 + 5, key.y * 98317 + 3))
 	if not await _resident_fish(job, rng, open) or not await _shelter_fauna(job, rng, open) or not await ReefLife.settle(job, key, rocks) or not chunk_in_tree(job):
 		return
+	(job["chunk"] as Node).set_meta("built", true)
 	# what there is to harvest here takes its place between the rocks
 	for n in (job["chunk"] as Node).get_tree().get_nodes_in_group("harvestable"):
 		var res := n as ResourceNode
 		if res and not res.settled and floori(res.position.x / size) == key.x and floori(res.position.z / size) == key.y:
 			res.settle()
+
+
+## Whether all that stands within r of p, seen from above, is there.
+static func is_built(p: Vector2, r: float) -> bool:
+	var a := Vector2i(((p - Vector2.ONE * r) / Terrain.CHUNK).floor())
+	var b := Vector2i(((p + Vector2.ONE * r) / Terrain.CHUNK).floor())
+	for z in range(a.y, b.y + 1):
+		for x in range(a.x, b.x + 1):
+			var chunk := Game.instance.terrain.chunk(Vector2i(x, z))
+			if chunk == null or not chunk.has_meta("built"):
+				return false
+	return true
 
 
 static func chunk_in_tree(job: Dictionary) -> bool:
@@ -1960,6 +1973,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 				_scattered(root, rng, "galapagos_shark", sea_point(rng, c, 35.0, 14.0), rng.randi_range(2, 4), 50.0)
 			elif si % 6 == 2 and isl.get("kind", "") == "island":
 				_creature(root, rng, "manta", sea_point(rng, c, 45.0, 17.0), 60.0)
+	Rookery.people(root)
 
 
 ## n of a kind that share a place, each on its own way.
