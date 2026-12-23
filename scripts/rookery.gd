@@ -420,7 +420,7 @@ static func bird_at(p: Vector3, r: float) -> Penguin:
 ## A place where nobody stands or goes to, by chance, not far from where it is if it is ashore
 ## already; -1: none is left.
 func free_spot(g: Penguin) -> int:
-	var open := spots.filter(func(s: int) -> bool: return penguins.all(func(o: Penguin) -> bool: return o == g or o.place() != s))
+	var open := spots.filter(func(s: int) -> bool: return penguins.all(func(o: Penguin) -> bool: return o == g or (o.place() != s and not o.covers(_at(s)))))
 	if open.is_empty():
 		return -1
 	if g.is_ashore():
@@ -457,13 +457,33 @@ func aside(from: int, o: Penguin) -> int:
 func hold(a: int, on: bool) -> void:
 	if a < 0:
 		return
-	var p := _at(a)
-	for dv in range(-1, 2):
-		for du in range(-1, 2):
+	weigh(_round(a, 1, _at(a), _at(a), 0.30), 1 if on else -1)
+
+
+## The same round one that lies from p to q, its feet at place a: the places it takes. When it
+## gets up they are given back (weigh).
+func lie(a: int, p: Vector3, q: Vector3) -> PackedInt64Array:
+	var under := _round(a, 4, p, q, 0.26)
+	weigh(under, 1)
+	under.append(-1)         # (so that it is never empty)
+	return under
+
+
+func _round(a: int, wide: int, p: Vector3, q: Vector3, r: float) -> PackedInt64Array:
+	var near := PackedInt64Array()
+	for dv in range(-wide, wide + 1):
+		for du in range(-wide, wide + 1):
 			var b := a + dv * SIDE + du
-			if way.has_point(b) and _at(b).distance_to(p) < 0.30:
-				_held[b] = int(_held.get(b, 0)) + (1 if on else -1)
-				way.set_point_weight_scale(b, 9.0 if int(_held[b]) > 0 else 1.0)
+			if way.has_point(b) and Geometry3D.get_closest_point_to_segment(_at(b), p, q).distance_to(_at(b)) < r:
+				near.append(b)
+	return near
+
+
+func weigh(places: PackedInt64Array, by: int) -> void:
+	for b in places:
+		if b >= 0:
+			_held[b] = int(_held.get(b, 0)) + by
+			way.set_point_weight_scale(b, 9.0 if int(_held[b]) > 0 else 1.0)
 
 
 ## The way out to the sea nearest to place a.

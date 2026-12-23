@@ -455,7 +455,8 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 			v.y = maxf(v.y, 0.0)
 		elif p.y > low:
 			p.y = maxf(g, minf(p.y, Water.wave_height(p.x, p.z) - 0.3))
-		if space == null:
+		if space == null and not down:
+			# (whoever is at the rocks has found its way there with rays)
 			p = WorldDecor.push_out_of_rocks(p, 0.3)
 		_at[i] = p
 		_go[i] = v
@@ -486,6 +487,8 @@ func _go_down(i: int, p: Vector3, to_sleep: bool, space: PhysicsDirectSpaceState
 		if _left[k] > 0.0 and k != i and _spot[k].distance_squared_to(at) < 6.0 * _nose * _nose:
 			return      # there is one already
 	var ground := _ground(at.x, at.z)
+	if at.y < ground - 0.2:
+		return           # down the mouth of a cave: the school stays out of it
 	var along := Vector3.RIGHT.rotated(Vector3.UP, _rng.randf() * TAU).slide(n).normalized()
 	if to_sleep:
 		if n.y < 0.6 or at.y > ground + 0.9 or (not WorldDecor.near_obstacles(at, 0.5) and _rng.randf() < 0.85):
@@ -498,8 +501,11 @@ func _go_down(i: int, p: Vector3, to_sleep: bool, space: PhysicsDirectSpaceState
 		return
 	if n.y < 0.12 or (at.y < ground + 0.1 and Terrain.lava_field(at.x, at.z) < 0.15):
 		return       # bare sand has nothing for them
-	_pose[i] = (along * 0.75 - n * 0.65).normalized()
-	_spot[i] = at + n * 0.035 - _pose[i] * _nose
+	var nose_down := (along * 0.75 - n * 0.65).normalized()
+	if nose_down.y < -0.97:
+		return       # not on its head: it would not know which way to turn its back
+	_pose[i] = nose_down
+	_spot[i] = at + n * 0.035 - nose_down * _nose
 	_left[i] = _rng.randf_range(4.0, 11.0)
 	_wall[i] = n
 	_back[i] = n.dot(at) + 0.03

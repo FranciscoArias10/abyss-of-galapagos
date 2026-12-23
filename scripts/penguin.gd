@@ -67,6 +67,7 @@ var _stuck := 0.0             # seconds another one has been in its way
 var _ground := 0.0            # the height it stands at
 var _slope := 0.0
 var _flat_lie := 0.0
+var _bed := PackedInt64Array()               # the places it lies on
 var _wetness := 0.0
 var _gaze_t := 0.0
 var _watch := 0.0             # seconds it keeps an eye on the diver
@@ -115,6 +116,20 @@ func is_ashore() -> bool:
 ## The ground between its feet.
 func feet() -> Vector3:
 	return _at
+
+
+## The ground under it: that between its feet, and as far as its bill when it lies.
+func ground() -> PackedVector3Array:
+	var long := 0.46 * size if _act == LIE or _pitch < 0.8 else 0.01
+	return PackedVector3Array([_at, _at + Vector3(-sin(_yaw), 0.0, -cos(_yaw)) * long])
+
+
+## Whether it lies over p, or so near that nobody else has room there.
+func covers(p: Vector3) -> bool:
+	if not is_ashore() or _act != LIE:
+		return false
+	var its := ground()
+	return Geometry3D.get_closest_point_to_segment(p, its[0], its[1]).distance_to(p) < 0.28
 
 
 ## The places it still has to walk over, or the one it stands at.
@@ -195,6 +210,7 @@ func _catch_up() -> void:
 
 func _leave_place() -> void:
 	rookery.hold(_here, false)
+	_make_bed(false)
 	_here = -1
 	_to = -1
 
@@ -628,6 +644,8 @@ func _ashore(delta: float, pl: Player, away: float) -> void:
 			neck = Vector2(0.55, 0.25) if _own > 0.4 or away < 5.0 else Vector2(0.16, 0.0)
 			look = Vector2(0.02, _gaze.y * 0.7) if _own > 0.4 or away < 5.0 else Vector2(-0.10, 0.25)
 			quick = 3.0
+			if _bed.is_empty():
+				_make_bed(true)
 		SHAKE:
 			var w := sin(PI * clampf(_act_t / 1.1, 0.0, 1.0))
 			look = Vector2(0.05, 0.42 * w * sin(_clock * 46.0))
@@ -668,6 +686,8 @@ func _ashore(delta: float, pl: Player, away: float) -> void:
 				return
 	if _mood != ASHORE:
 		return
+	if _act != LIE and not _bed.is_empty():
+		_make_bed(false)
 	if _watch > 0.0 and pl and _act in [STAND, PANT, LIE]:
 		look = _towards(pl.camera.global_position)
 	_pitch = lerpf(_pitch, pitch, 1.0 - exp(-(1.7 if _act == LIE or _pitch < 0.8 else 5.0) * delta))
@@ -858,12 +878,34 @@ func _find_bed() -> bool:
 			room.shape = body
 			room.collision_mask = 1 | WorldDecor.LIVING
 			room.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, atan(rise) - PI * 0.5), _at + fwd * 0.20 + Vector3.UP * (0.115 + rise * 0.20))
-			if not space.intersect_shape(room, 1).is_empty():
+			if not space.intersect_shape(room, 1).is_empty() or _bird_on(_at, _at + fwd * 0.46 * size):
 				continue
 			_yaw = _yaw if absf(wrapf(yaw - _yaw, -PI, PI)) < 0.3 else yaw
 			_flat_lie = atan(rise)
 			return true
 	return false
+
+
+## Whether another one stands there, lies there or is on its way to it.
+func _bird_on(a: Vector3, b: Vector3) -> bool:
+	for o in rookery.penguins:
+		if o != self and o.is_ashore():
+			var its := o.ground()
+			var near := Geometry3D.get_closest_points_between_segments(a, b, its[0], its[1])
+			var to := rookery._at(o.place())
+			if near[0].distance_to(near[1]) < 0.28 or Geometry3D.get_closest_point_to_segment(to, a, b).distance_to(to) < 0.28:
+				return true
+	return false
+
+
+## The others walk round it while it lies.
+func _make_bed(on: bool) -> void:
+	if on:
+		var under := ground()
+		_bed = rookery.lie(_here, under[0], under[1])
+	else:
+		rookery.weigh(_bed, -1)
+		_bed.clear()
 
 
 # ----------------------------------------------------------------- on foot
@@ -936,14 +978,20 @@ func _blocked(delta: float, on: Vector2) -> bool:
 	for o in rookery.penguins:
 		if o == self or not o.is_ashore():
 			continue
-		var off := Vector2(o._at.x - _at.x, o._at.z - _at.z)
-		var gap := off.length()
-		if gap > 0.62 or off.dot(on) < 0.0 or absf(off.cross(on)) > 0.25:
-			continue
-		if o._act == GO and get_instance_id() < o.get_instance_id() and gap > 0.36:
-			continue
-		who = o
-		break
+		# (one that lies is as long as it is: its feet, its breast and its bill)
+		var its := o.ground()
+		for t: float in ([0.0, 0.5, 1.0] if its[0].distance_to(its[1]) > 0.1 else [0.0]):
+			var p := its[0].lerp(its[1], t)
+			var off := Vector2(p.x - _at.x, p.z - _at.z)
+			var gap := off.length()
+			if gap > 0.62 or off.dot(on) < 0.0 or absf(off.cross(on)) > (0.25 if t == 0.0 else 0.19):
+				continue
+			if o._act == GO and get_instance_id() < o.get_instance_id() and gap > 0.36:
+				continue
+			who = o
+			break
+		if who:
+			break
 	if who == null:
 		_stuck = 0.0
 		return false
