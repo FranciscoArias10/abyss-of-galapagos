@@ -22,14 +22,20 @@ Fuentes principales:
 > Las criaturas inventadas del juego (los *Vent Wraiths*) son la única excepción
 > y están marcadas como ficción.
 
+> **Cuenta (2026-12-23, solo animales marinos):** 36 especies en el juego y 83 pendientes en esta lista.
+> No se añaden los que solo tienen registros aislados en las islas, como el mero gigante
+> (*Epinephelus quinquefasciatus*) o el pez unicornio (*Naso brevirostris*). Los nombres siguen la lista de
+> peces de Galápagos del *Journal of the Ocean Science Foundation*: <https://oceansciencefoundation.org/josf46c.html>.
+
 ---
 
 ## 1. Peces óseos de arrecife y costa
 
 | Estado | Especie | Científico | Tamaño | Aspecto | Hábitat / comportamiento |
 |---|---|---|---|---|---|
-| ✅ | Salema de rayas negras · Black-striped salema | *Xenichthys agassizii* | 25 cm | plateado con rayas oscuras longitudinales | cardúmenes enormes y densos, 2–20 m (casi **E**, regional) |
-| ✅ | Cabrilla / gringuito · Pacific creolefish | *Paranthias colonus* | 30 cm | rojo salmón, puntos blancos en el lomo | grupos a media agua junto a paredes, 5–40 m |
+| ✅ | Salema de rayas negras · Black-striped salema | *Brachygenys jessiae* (**E**; antes *Xenocys*) | 25–30 cm | plateada azulada, con unas siete franjas negras iguales del hocico a la cola, una de ellas por el ojo | de día, cardúmenes de cientos junto a paredes y laderas de roca, 3–20 m; come plancton y peces pequeños (`salema`) |
+| | Salema blanca · White salema | *Xenichthys agassizii* (**E**) | 22 cm | plateada azulada, sin franjas | cardúmenes de día junto a la roca |
+| ✅ | Cabrilla / gringuito · Pacific creolefish | *Cephalopholis colonus* (antes *Paranthias*) | 30 cm | rojo salmón, puntos blancos en el lomo | grupos a media agua junto a paredes, 5–40 m |
 | ✅ | Cirujano cola amarilla / barbero · Yellowtail surgeonfish | *Prionurus laticlavius* | 40 cm | gris pizarra, cola amarillo intenso, bisturíes negros en el pedúnculo | grandes cardúmenes pastando algas en roca, 1–20 m |
 | ✅ | Pez ángel real · King angelfish | *Holacanthus passer* | 35 cm | azul marino oscuro, barra blanca vertical tras la aleta pectoral, cola amarilla (hembra con pélvicas amarillas) | solitario o en parejas sobre roca y arrecife, 3–30 m; el único pez ángel de las islas |
 | ✅ | Ídolo moro · Moorish idol | *Zanclus cornutus* | 20 cm | disco alto, franjas negras/blancas/amarillas, filamento dorsal largo | parejas o grupos pequeños, 3–40 m |
@@ -46,26 +52,24 @@ Fuentes principales:
 | | Morena verde / cebra · Galápagos & zebra morays | *Gymnothorax* spp., *Gymnomuraena zebra* | 1–1.5 m | verde oliva / bandas blancas y negras | asoma la cabeza desde grietas |
 | | Morena pinta · Jewel moray | *Muraena lentiginosa* | 60 cm | marrón con lunares amarillos bordeados de negro | grietas someras |
 | ✅ | Cabrilla bacalao / mero · Sailfin grouper (bacalao) | *Mycteroperca olfax* (casi **E**, vulnerable) | 1.2 m | marrón‑gris o fase dorada, aleta dorsal alta | depredador de fondo rocoso, 5–60 m; pesquería tradicional. Ronda despacio el jardín del islote Camaño (`grouper`) |
-| | Mero gigante del Pacífico · Pacific goliath grouper | *Epinephelus quinquefasciatus* | 2.5 m | marrón moteado, enorme | cuevas y naufragios |
 | | Pargo negro · Dog snapper / Pacific dog snapper | *Lutjanus novemfasciatus* | 1 m | rojo‑oscuro, caninos visibles | cuevas y bajo cornisas |
 | | Pargo amarillo · Yellow snapper | *Lutjanus argentiventris* | 60 cm | cabeza rosada, cuerpo amarillo | grupos junto a roca |
 | ✅ | Pargo azul y dorado · Blue‑and‑gold snapper | *Lutjanus viridis* | 30 cm | amarillo limón con cinco rayas azul claro ribeteadas de negro | cardúmenes de día junto a la roca, 3–30 m (`snapper`) |
 | | Burrito / roncador de Galápagos · Galápagos grunt | *Orthopristis forbesi* (**E**) | 30 cm | gris plateado | cardúmenes junto a arrecifes |
-| | Roncador blanco · White-salema / Burrito grunt | *Anisotremus interruptus* | 45 cm | plateado con lunares oscuros en cada escama | grupos grandes de día |
+| | Roncador burrito · Burrito grunt | *Anisotremus espinozai* (separado de *A. interruptus*) | 45 cm | plateado con lunares oscuros en cada escama | grupos grandes de día |
 | ✅ | Pez soldado · Panamic soldierfish | *Myripristis leiognathus* | 20 cm | rojo, ojos enormes, escamas grandes y una barra oscura tras la agalla | nocturno; de día en grupos quietos en las salas de las cuevas (`soldierfish`) |
 | | Pez halcón de manchas · Coral hawkfish | *Cirrhitichthys oxycephalus* | 10 cm | blanco con manchas rojas | posado sobre coral y roca |
 | | Blenio de Galápagos · Panamic fanged blenny | *Ophioblennius steindachneri* | 15 cm | marrón oscuro, mancha roja | en la zona de olas |
-| ✅ | Pez sapo / pez murciélago de labios rojos · Red-lipped batfish | *Ogcocephalus darwini* (**E**) | 25 cm | cuerpo aplanado, "labios" rojo intenso, "camina" con aletas | fondo arenoso 3–76 m (icónico). En los claros de limo del islote Camaño: posado sobre sus aletas, da unos pasos y sale nadando si el buzo se acerca (`batfish`, `garden_life.gd`) |
+| ✅ | Pez sapo / pez murciélago de labios rojos · Red-lipped batfish | *Ogcocephalus darwini* (también en Perú: no es endémico) | 25 cm | cuerpo aplanado, "labios" rojo intenso, "camina" con aletas | fondo arenoso 3–76 m (icónico). En los claros de limo del islote Camaño: posado sobre sus aletas, da unos pasos y sale nadando si el buzo se acerca (`batfish`, `garden_life.gd`) |
 | ✅ | Caballito de mar del Pacífico · Pacific seahorse | *Hippocampus ingens* (vulnerable) | 19–30 cm | amarillo, naranja, pardo o granate, con anillos óseos y corona | agarrado con la cola a ramas de mangle hundidas y algas, 1–20 m; se mece con el oleaje (`seahorse`, `garden_life.gd`) |
 | | Pez escorpión · Stone scorpionfish | *Scorpaena plumieri mystes* | 40 cm | camuflaje de roca, aletas con bandas | inmóvil sobre roca, venenoso |
 | | Pez lagarto · Lizardfish | *Synodus lacertinus* | 30 cm | marrón moteado | enterrado en arena, emboscada |
-| | Pez cirujano navaja / pez unicornio | *Naso brevirostris* (vagante) | 50 cm | gris con "cuerno" frontal | ocasional |
-| | Lisa rayada · Striped mullet | *Mugil cephalus* | 50 cm | gris plateado | lagunas y orillas |
+| | Lisa de Galápagos · Galápagos mullet | *Mugil galapagensis* (**E**) | 50 cm | gris plateado | lagunas y orillas |
 | | Jureles · Bigeye trevally / Black jack | *Caranx sexfasciatus*, *C. lugubris* | 1 m | plateado / negro | cardúmenes en remolino en corrientes |
 | | Barracuda del Pacífico · Pelican barracuda | *Sphyraena idiastes* | 90 cm | plateada, alargada | cardúmenes en espiral |
 | | Atún aleta amarilla · Yellowfin tuna | *Thunnus albacares* | 2 m | azul oscuro, aletas amarillas | mar abierto, rápido |
 | | Wahoo · Wahoo | *Acanthocybium solandri* | 2 m | azul con barras verticales | mar abierto |
-| | Pez luna · Ocean sunfish (mola) | *Mola mola* | 2–3 m | disco gris enorme | limpieza en estaciones de Punta Vicente Roca, 20–50 m |
+| | Pez luna · Giant sunfish (mola) | *Mola alexandrini* (casi todos los de las islas; *M. mola* es rara) | 2–3 m | disco gris enorme | limpieza en estaciones de Punta Vicente Roca, 20–50 m |
 | | Pez vela · Sailfish / Pez espada | *Istiophorus platypterus* / *Xiphias gladius* | 3 m | azul, vela dorsal | océano abierto |
 | ✅ | Anguila jardinera de Galápagos · Galápagos garden eel | *Heteroconger klausewitzi* | 70 cm | fina, parda con puntos claros, medio cuerpo fuera de la arena, de cara a la corriente | "jardines" de decenas en los claros de arena de todo el mapa; se esconden al acercarse el buzo (`garden_eel`). La de Cortés, *H. digueti*, es del golfo de California |
 
@@ -86,7 +90,7 @@ Fuentes principales:
 | | Mobula / diablo · Munk's & Chilean devil rays | *Mobula munkiana*, *M. tarapacana* | 1–3 m | grupos, saltan fuera del agua |
 | | Raya dorada · Golden cownose ray | *Rhinoptera steindachneri* | 1 m | dorada, grupos de decenas en bahías |
 | | Raya látigo / pastinaca · Diamond stingray | *Hypanus dipterurus* | 1.5 m | enterrada en arena |
-| | Raya marmórea · Marbled ray | *Taeniura meyeni* | 1.6 m | gris moteado, fondo |
+| | Raya marmórea · Marbled ray | *Taeniurops meyeni* | 1.6 m | gris moteado, fondo |
 
 ## 3. Reptiles
 
@@ -171,13 +175,14 @@ Fuentes principales:
 | | Zayapa / cangrejo rojo de las rocas | *Grapsus grapsus* | rojo‑naranja brillante sobre la lava negra de la orilla (icónico) |
 | | Cangrejo fantasma | *Ocypode* spp. | playas de arena |
 | | Langosta espinosa verde / roja | *Panulirus gracilis*, *P. penicillatus* | grietas de noche |
-| ✅ | Langosta china / cangrejo cigarra | *Scyllarides astori* | plana, rojiza, posada en las paredes y el suelo de las cuevas (`slipper_lobster`) |
+| ✅ | Langostino de Galápagos (langosta sin pinzas) · Slipper lobster | *Scyllarides astori* | plana, acorazada, rojiza, con las antenas en forma de pala; de día bajo cornisas, en grietas y en las paredes de las cuevas, a menudo cabeza abajo; de noche sale a la roca. Se come (`slipper_lobster`, `sea_food.gd`) |
 | ✅ | Percebe gigante / bellota de mar | *Megabalanus peninsularis* | racimos de conos volcánicos de seis placas con estrías rosa‑morado sobre blanco, en roca somera (hasta unos 14 m): casi todos cerrados con su tapa clara, algunos abanicando los cirros oscuros y alguna concha vacía, donde viven los trambollos (`barnacle`) |
 | | Pulpo de Galápagos | *Octopus oculifer* (**E**) | cambia color, en roca |
 | | Calamar de Humboldt | *Dosidicus gigas* | aguas profundas, de noche |
 | ✅ | Pepino de mar de Galápagos | *Isostichopus fuscus* | pardo con verrugas naranjas, en roca y arena (`sea_cucumber`) |
 | ✅ | Erizo lápiz | *Eucidaris galapagensis* (**E**) | el gran ramoneador de los arrecifes rocosos: caparazón pardo rojizo con bandas claras y púas gruesas y romas sobre un collar liso, cubiertas de película de algas y costra coralina rosa; en cimas y paredes de roca y en la arena al pie (`pencil_urchin`) |
-| ✅ | Erizo verde / de espinas largas | *Lytechinus semituberculatus*, *Diadema mexicanum* | rocas someras (`urchin_cluster`) |
+| ✅ | Erizo verde · Green sea urchin | *Lytechinus semituberculatus* | uno de los más abundantes: púas verde lima cortas y cinco bandas violetas, en grupos sobre la roca y la lava, 2–24 m. Se come (`green_urchin`, `sea_food.gd`) |
+| ✅ | Erizo de espinas largas | *Diadema mexicanum* | negro, de púas finas y larguísimas, en grupos al pie de las rocas (`urchin_cluster`) |
 | ✅ | Estrella de mar chocolate / panámica | *Nidorellia armata*, *Pentaceraster cumingi* | las dos más comunes del fondo rocoso: crema con botones pardos, y gris verdosa con botones rojos (`sea_star_0`, `sea_star_1`) |
 | | Estrella corona de espinas | *Acanthaster planci* | sobre coral |
 | | Babosas de mar / nudibranquios | *Tambja*, *Flabellina*, *Hypselodoris* spp. | colores vivos |
@@ -189,7 +194,7 @@ Fuentes principales:
 | ✅ | Esponjas tubulares / barril | varias | racimos porosos grumosos en grietas de roca (`sponge`) |
 | ✅ | Esponjas incrustantes | varias | láminas lobuladas naranjas, rojas o amarillas que se adelgazan sobre la roca, con ósculos en forma de volcancito, en paredes sombreadas y techos de cornisas (`encrusting_sponge`) |
 | ✅ | Ostra espinosa | *Spondylus limbatus* | cementada a paredes y bajo cornisas: valva inferior fija a la roca, la superior con costillas y espinas planas, labios del manto naranjas con filas de ojillos; roja o morada y cubierta de costras (`spondylus`) |
-| ✅ | Ostra perlera del Pacífico (recurso comestible) | *Pinctada mazatlanica* | concha plana y redonda con alas junto a la bisagra, oscura y escamosa por fuera, de nácar por dentro; se ve abierta (`pearl_oyster`) |
+| ✅ | Ostra perlera del Pacífico (recurso comestible) | *Pinctada mazatlanica* | concha plana y redonda con alas junto a la bisagra, oscura y escamosa por fuera, de nácar por dentro. Vive sujeta por la bisagra al costado de las rocas, cubierta de costra y algas, con la abertura oscura bordeada de escamas (`pearl_oyster`, `sea_food.gd`) |
 
 ## 7. Algas y fondo
 

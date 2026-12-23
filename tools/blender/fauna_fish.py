@@ -982,81 +982,105 @@ def silver_side(t, f, rows, seed, long=0.88, bare=None):
 
 
 def salema():
-    """Galápagos salema (Xenichthys agassizii), ~26 cm: silver, big-eyed, fine dark lines along
-    its rows of scales and a broad one from the eye to the tail."""
-    eye = (0.119, 0.026, 0.0450)
+    """Black-striped salema (Brachygenys jessiae), ~26 cm, only in the Galápagos: a slim silver
+    grunt with about seven dark stripes from its snout to its tail, one of them through the eye."""
+    eye = (0.142, 0.012, 0.0405)
     f = Fish("salema", 0.215,
-             top=[[0, 0.004], [0.010, 0.017], [0.04, 0.043], [0.09, 0.074], [0.17, 0.106], [0.28, 0.130], [0.40, 0.138], [0.54, 0.126], [0.68, 0.100],
-                  [0.80, 0.071], [0.90, 0.050], [1.0, 0.046]],
-             bottom=[[0, -0.008], [0.010, -0.022], [0.05, -0.054], [0.11, -0.084], [0.20, -0.112], [0.32, -0.130], [0.45, -0.132], [0.58, -0.117],
-                     [0.71, -0.088], [0.83, -0.058], [0.92, -0.044], [1.0, -0.042]],
-             wide=[[0, 0.008], [0.015, 0.022], [0.06, 0.040], [0.13, 0.055], [0.25, 0.066], [0.40, 0.068], [0.56, 0.056], [0.72, 0.038], [0.86, 0.025], [0.95, 0.019], [1.0, 0.015]],
+             top=[[0, 0.004], [0.010, 0.016], [0.04, 0.036], [0.09, 0.061], [0.17, 0.090], [0.28, 0.115], [0.40, 0.126], [0.54, 0.118], [0.68, 0.095],
+                  [0.80, 0.068], [0.90, 0.048], [1.0, 0.044]],
+             bottom=[[0, -0.008], [0.010, -0.020], [0.05, -0.047], [0.11, -0.073], [0.20, -0.100], [0.32, -0.119], [0.45, -0.122], [0.58, -0.109],
+                     [0.71, -0.082], [0.83, -0.055], [0.92, -0.042], [1.0, -0.040]],
+             wide=[[0, 0.008], [0.015, 0.021], [0.06, 0.038], [0.13, 0.053], [0.25, 0.065], [0.40, 0.067], [0.56, 0.056], [0.72, 0.038], [0.86, 0.025], [0.95, 0.019], [1.0, 0.015]],
              full=(2.0, 2.0), px=(1000, 400), head=1.8)
     L = f.L
-    olive, silver, dark, white = rgb("#4d5a55"), rgb("#aeb9bd"), rgb("#1b2226"), rgb("#dfe5e6")
+    olive, silver, sky, white = rgb("#8f9384"), rgb("#b1bfc0"), rgb("#a3c0c6"), rgb("#d9dfe1")
+    dark, wine, smoke, bone = rgb("#211a1a"), rgb("#412826"), rgb("#7f8388"), rgb("#4f4f55")
 
     def skin(t):
         s, h = t.s, t.h
-        body = nape(t, 0.17, 0.25, 0.12)
-        edge, along, across, r1, r2, glint = silver_side(t, f, 38, 4, bare=body)
-        up = smooth(0.030, 0.105, h + 0.02 * (hue(t) - 0.5))
-        c = mix(mix(silver, white, smooth(-0.03, -0.10, h)), olive, 0.85 * up)
-        c = c * (0.80 + 0.34 * r1)[..., None]
-        # one dark line along each row of scales, fainter below
-        a, b = scale_grid(t, f, 38, 0.88)
-        row = np.abs(np.mod(b, 2.0) - 1.0) * 0.5
-        thin = smooth(0.25, 0.12, row) * smooth(-0.090, -0.02, h) * smooth(0.20, 0.27, s) * smooth(1.0, 0.9, s)
-        c = mix(c, dark, 0.52 * thin * (0.75 + 0.5 * r2))
-        line = curve([[0.0, 0.004], [0.10, 0.024], [0.30, 0.030], [0.6, 0.018], [1.0, 0.002]], s)
-        band = smooth(0.0135, 0.0085, np.abs(h - line)) * smooth(0.015, 0.05, s)
-        c = mix(c, dark, 0.86 * band)
-        c = mix(c, white, 0.35 * smooth(0.013, 0.017, np.abs(h - line)) * smooth(0.028, 0.019, np.abs(h - line)) * body)
-        # the head: a mirror clouded with olive over the brow, a little rose at the mouth
+        body = nape(t, 0.20, 0.27, 0.12)
+        edge, along, across, r1, r2, glint = silver_side(t, f, 40, 4, bare=body)
+        # its silver: olive over the back, blue on the side, white under it
+        c = mix(silver, sky, smooth(-0.075, -0.010, h) * smooth(0.075, 0.020, h) * (0.35 + 0.65 * hue(t, 35, 4.0)))
+        c = mix(c, olive, 0.80 * smooth(0.030, 0.095, h + 0.02 * (hue(t) - 0.5)))
+        c = mix(c, white, smooth(-0.045, -0.105, h))
+        c = c * (0.86 + 0.24 * r1)[..., None]
+        # the stripes: one along the line of the eye, the rest between it and the back or the belly
+        mid = curve([[0.0, 0.000], [0.06, 0.007], [0.142, 0.014], [0.30, 0.021], [0.50, 0.019], [0.80, 0.008], [1.0, 0.002]], s)
+        top, low = np.asarray(f.top(s)), np.asarray(f.bottom(s))
+        saw = 0.0016 * (r2 - 0.5) + 0.0012 * across * np.sign(r1 - 0.5)          # along the rims of the scales, never ruled
+        drift = 0.0022 * (fbm(s * 7.0, h * 9.0, 0.0, 41, 3) - 0.5)
+        y = h + saw * body + drift
+        thin = curve([[0.0, 0.50], [0.10, 0.70], [0.25, 0.95], [0.45, 1.0], [0.75, 0.86], [1.0, 0.60]], s)
+        dye = np.zeros_like(s)
+        for at, half, ink in [(0.0, 0.0072, 0.95), (0.30, 0.0066, 0.95), (0.545, 0.0060, 0.95), (0.745, 0.0052, 0.92), (0.90, 0.0040, 0.88),
+                              (-0.29, 0.0058, 0.90), (-0.57, 0.0042, 0.62), (-0.80, 0.0030, 0.26)]:
+            line = mid + at * np.where(at >= 0.0, top - mid, mid - low)
+            w = half * thin
+            k = smooth(w * 1.18, w * 0.80, np.abs(y - line)) * ink
+            if at < 0.0:                                                      # under the eye they begin at the gill cover
+                k = k * smooth(0.205, 0.265, s + 0.03 * at)
+            elif at > 0.0:                                                    # over the brow they break into threads
+                worm = fbm(s * 60.0, h * 85.0, 0.0, 43, 3)
+                k = k * mix(smooth(0.40, 0.56, worm), 1.0, smooth(0.10, 0.19, s)) * smooth(0.012, 0.04, s)
+            dye = np.maximum(dye, k)
+        dye = np.maximum(dye, 0.85 * smooth(0.965, 0.995, (h - mid) / np.maximum(top - mid, 0.004)) * smooth(0.05, 0.15, s))
+        end = smooth(0.955, 0.998, s + 0.30 * np.abs(h) - 0.012)                  # the scales run out on the root of the tail
+        dye = dye * (1.0 - 0.85 * end)
+        ink = mix(dark, wine, np.clip(0.75 * hue(t, 37, 5.0) + 0.35 * smooth(0.0, 0.10, h) - 0.15, 0.0, 1.0)) * (0.80 + 0.45 * r2)[..., None]
+        c = mix(c, ink, dye)
+        # the light that gathers on both sides of a stripe
+        c = mix(c, white, 0.16 * (1.0 - dye) * body * smooth(0.62, 0.9, r2))
+        c = mix(c, smoke * 0.95, 0.85 * end)
+        # the head: smoke over the brow and the snout, rose about the mouth, mother-of-pearl on the cheek
         cloud = hue(t, 33, 7.0)
-        c = mix(c, c * (0.74 + 0.46 * cloud)[..., None], 1.0 - body)
-        c = mix(c, rgb("#b79a92"), 0.45 * smooth(0.075, 0.020, s) * smooth(0.040, 0.0, h))
-        c = mix(c, olive * 0.9, 0.60 * smooth(0.10, 0.02, s) * smooth(0.000, 0.028, h))
-        c = shaded(t, c, 0.80, 1.02, 0.08)
-        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, -0.001), (0.012, -0.006), (0.034, -0.020), (0.050, -0.036)], lips=rgb("#b9aca4"), lip=0.0050, gape=0.0011,
-                         jaw=[(0.018, -0.001), (0.040, -0.014), (0.062, -0.035)], jaw_w=(0.0042, 0.0080),
-                         lid=[(0.220, 0.078), (0.252, 0.045), (0.260, 0.0), (0.240, -0.052), (0.184, -0.096)],
-                         pre=[(0.198, 0.032), (0.207, -0.012), (0.196, -0.048), (0.156, -0.078)], nostril=[(0.050, 0.036), (0.058, 0.041)], cheek=0.0140)
-        height = height + shingle(edge, along, across, r1, r2, L * 0.021, 0.7) * body
-        shine = mix(0.34 + 0.34 * cloud, 0.72 * glint + 0.12, body) * (1.0 - 0.70 * up) * (1.0 - 0.8 * np.maximum(band, 0.6 * thin))
-        return Skin(c, height, rough=0.36 + 0.12 * up, silver=np.clip(shine, 0, 0.85))
+        c = mix(c, c * (0.78 + 0.40 * cloud)[..., None], 1.0 - body)
+        c = mix(c, rgb("#7f7268"), 0.55 * smooth(0.11, 0.02, s) * smooth(0.004, 0.030, h) * (1.0 - dye))
+        c = mix(c, rgb("#c7a69d"), 0.55 * smooth(0.080, 0.020, s) * smooth(0.012, -0.010, h))
+        c = mix(c, rgb("#bcd3d6"), 0.40 * (1.0 - body) * smooth(0.12, 0.17, s) * smooth(0.0, -0.02, h) * (0.4 + 0.9 * cloud) * (1.0 - dye))
+        # the dusky mark in the armpit of the pectoral fin
+        c = mix(c, wine * 0.8, 0.80 * smooth(1.0, 0.45, np.hypot((s - 0.276) / 0.011, (h + 0.026) / 0.021)))
+        c = shaded(t, c, 0.82, 1.02, 0.08)
+        c, height = face(t, L, c, eye=eye, mouth=[(-0.01, 0.003), (0.012, -0.003), (0.032, -0.015), (0.048, -0.029)], lips=rgb("#c9b0a8"), lip=0.0050, gape=0.0011,
+                         jaw=[(0.018, -0.001), (0.040, -0.012), (0.064, -0.030)], jaw_w=(0.0040, 0.0075),
+                         lid=[(0.238, 0.066), (0.268, 0.036), (0.275, -0.004), (0.252, -0.052), (0.196, -0.088)],
+                         pre=[(0.212, 0.022), (0.220, -0.016), (0.206, -0.048), (0.166, -0.070)], nostril=[(0.062, 0.029), (0.071, 0.033)], cheek=0.0135)
+        height = height + shingle(edge, along, across, r1, r2, L * 0.020, 0.7) * body
+        shine = mix(0.34 + 0.30 * cloud, 0.66 * glint + 0.14, body) * (1.0 - 0.50 * smooth(0.04, 0.10, h)) * (1.0 - 0.80 * dye)
+        return Skin(c, height, rough=0.35 + 0.12 * smooth(0.03, 0.10, h) + 0.08 * dye, silver=np.clip(shine, 0, 0.8))
 
     f.body(skin)
-    grey = rgb("#8e9a99")
 
     def plain(n, spines, seed, notch=0.4):
         def paint(t):
-            k = fin_skin(t, n, grey, dark * 1.6, olive, spines=spines, notch=notch, L=L, thin=0.9, seed=seed)
-            k.color = mix(k.color, dark, 0.45 * smooth(0.88, 0.98, t.r))
+            k = fin_skin(t, n, smoke, bone, olive * 0.9, spines=spines, notch=notch, L=L, thin=1.0, seed=seed)
+            k.color = mix(k.color, bone * 0.8, 0.45 * smooth(0.86, 0.98, t.r))
             return k
         return paint
 
-    f.back_fin("dorsal", 0.315, 0.605, [[0, 0.015, 0.035], [0.10, 0.030, 0.080], [0.28, 0.040, 0.110], [0.55, 0.045, 0.078], [0.85, 0.035, 0.030], [1.0, 0.025, 0.018]], plain(11, 11, 2), (240, 90))
-    f.back_fin("dorsal2", 0.600, 0.865, [[0, 0.020, 0.030], [0.12, 0.035, 0.062], [0.5, 0.035, 0.044], [0.9, 0.040, 0.034], [1.0, 0.025, 0.020]], plain(13, 1, 3), (200, 60))
-    f.back_fin("anal", 0.625, 0.860, [[0, 0.020, 0.026], [0.14, 0.035, 0.060], [0.5, 0.035, 0.042], [0.9, 0.040, 0.032], [1.0, 0.025, 0.018]], plain(12, 3, 5), (180, 60), below=True)
+    # ten spines, a gap, and a low soft fin of its own
+    f.back_fin("dorsal", 0.330, 0.575, [[0, 0.015, 0.030], [0.10, 0.032, 0.068], [0.28, 0.044, 0.092], [0.55, 0.050, 0.066], [0.85, 0.040, 0.026], [1.0, 0.025, 0.010]], plain(10, 10, 2), (240, 90))
+    f.back_fin("dorsal2", 0.640, 0.860, [[0, 0.020, 0.026], [0.12, 0.038, 0.054], [0.5, 0.038, 0.038], [0.9, 0.042, 0.030], [1.0, 0.025, 0.016]], plain(14, 1, 3), (200, 60))
+    f.back_fin("anal", 0.655, 0.860, [[0, 0.020, 0.022], [0.14, 0.038, 0.052], [0.5, 0.038, 0.037], [0.9, 0.042, 0.028], [1.0, 0.025, 0.016]], plain(13, 3, 5), (180, 60), below=True)
 
     def tail(t):
-        k = fin_skin(t, 17, grey * 0.95, dark * 1.5, olive, L=L, thin=0.75, split=0.20, cut=0.02, seed=4)
-        k.color = mix(k.color, dark, 0.50 * smooth(0.90, 0.98, t.r))
+        k = fin_skin(t, 17, smoke * 0.95, bone, smoke * 0.95, L=L, thin=0.85, split=0.20, cut=0.02, seed=4)
+        k.color = mix(k.color, bone * 0.7, 0.50 * smooth(0.88, 0.98, t.r))
         return k
 
-    forked_tail(f, 1.285, 0.150, 1.085, tail)
+    forked_tail(f, 1.262, 0.142, 1.090, tail)
 
     def paired(t):
-        return fin_skin(t, 15, rgb("#b9c4c4"), rgb("#87918f"), grey, L=L, thin=1.0, seed=6)
+        return fin_skin(t, 15, rgb("#aab2b6"), rgb("#80858b"), smoke, L=L, thin=1.0, seed=6)
 
-    f.paired_fin("pectoral", 0.272, -0.026, (0.012, -0.038), [[0, 0.215, 0.18], [0.3, 0.180, 0.06], [0.65, 0.115, -0.12], [1, 0.060, -0.42]], paired, (110, 170), open_=0.42, tilt=0.1)
-    f.paired_fin("pelvic", 0.330, -0.118, (0.030, -0.004), [[0, 0.130, -0.40], [0.4, 0.110, -0.32], [1, 0.045, -0.15]], paired, (70, 110), open_=0.20, tilt=0.1, flutter=0.35)
-    f.eye(*eye, lambda t: eye_skin(t, rgb("#a9aba0"), rgb("#7c8078"), pupil=0.57, skin=olive * 0.8, glow=rgb("#e6dcae"), rim=rgb("#c3c6b8"), dark_top=0.72, silver=0.6), px=160)
+    f.paired_fin("pectoral", 0.284, -0.026, (0.012, -0.036), [[0, 0.205, 0.16], [0.3, 0.172, 0.05], [0.65, 0.110, -0.12], [1, 0.058, -0.42]], paired, (110, 170), open_=0.42, tilt=0.1)
+    f.paired_fin("pelvic", 0.345, -0.108, (0.030, -0.004), [[0, 0.125, -0.40], [0.4, 0.105, -0.32], [1, 0.045, -0.15]], paired, (70, 110), open_=0.20, tilt=0.1, flutter=0.35)
+    f.eye(*eye, lambda t: eye_skin(t, rgb("#a9a68d"), rgb("#8b908b"), pupil=0.60, skin=olive * 0.7, glow=rgb("#e9d08a"), rim=rgb("#c9cec8"), dark_top=-0.55, silver=0.55), px=160)
     f.save()
 
 
 def creolefish():
-    """Pacific creolefish (Paranthias colonus), ~32 cm: a small-headed sea bass gone to live in
+    """Pacific creolefish (Cephalopholis colonus, once Paranthias), ~32 cm: a small-headed sea bass gone to live in
     open water, salmon-red, five pale spots along its back, a tail like a swallow's."""
     eye = (0.116, 0.030, 0.0345)
     f = Fish("creolefish", 0.245,
