@@ -1217,6 +1217,7 @@ const _GALLERY_MAT := {
 	"reef_mound_1": "pavona_olive", "urchin_cluster": "urchin_black", "spondylus": "spondylus",
 	"pencil_urchin": "urchin_pencil", "barnacle": "barnacle", "encrusting_sponge_0": "sponge_crust_orange",
 	"encrusting_sponge_1": "sponge_crust_red", "coralline_crust_0": "coralline_pink", "coralline_crust_1": "coralline_lilac",
+	"sea_star_0": "sea_star_0", "sea_star_1": "sea_star_1", "sea_cucumber": "sea_cucumber",
 }
 
 

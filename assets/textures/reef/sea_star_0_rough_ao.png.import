@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b863skfm6omgi"
-path.s3tc="res://.godot/imported/sponge_normal.png-e978f46060382e068237a6350630f803.s3tc.ctex"
+uid="uid://cr1w27ugca31m"
+path.s3tc="res://.godot/imported/sea_star_0_rough_ao.png-9755ba9766a94442bc4124cccdbceb2f.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,21 +11,24 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/reef/sponge_normal.png"
-dest_files=["res://.godot/imported/sponge_normal.png-e978f46060382e068237a6350630f803.s3tc.ctex"]
+source_file="res://assets/textures/reef/sea_star_0_rough_ao.png"
+dest_files=["res://.godot/imported/sea_star_0_rough_ao.png-9755ba9766a94442bc4124cccdbceb2f.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
 compress/high_quality=false
+compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=1
+compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

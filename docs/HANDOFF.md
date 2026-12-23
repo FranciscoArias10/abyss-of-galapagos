@@ -36,6 +36,10 @@ documentación**. Estado a 2026-12-23. Si algo no cuadra con el código o con
 - **Cinco peces más** (2026-12-23; el usuario: «Sí, sigue»): pez erizo, pez cofre
   (hembra y macho), doncella arcoíris (rayada y macho azul), pez halcón y pez
   mariposa barbero. Los martillos van ya a que los barberos los limpien.
+- **Plantas, corales y conchas rehechos** (2026-12-23): el usuario señaló una
+  gorgonia roja y una *Padina* («algunas de esas plantas se ven mal, el modelo no me
+  gusta»). Rehechas mirando fotos esas dos y otras trece: `make_plants.py`. Se miran
+  con `tools/flora_viewer.gd`. El gasto: +1 ms de GPU en la salida.
 - **Especies marinas: 57 en el juego, 63 pendientes** en `galapagos_species.md`
   (al final, por dónde seguir). Añadir más está hablado, no pedido.
 - Desde eb165d1 todo está solo en local. El usuario pidió un push una vez; no
@@ -52,7 +56,8 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 
 | Archivo | KB | Para qué |
 |---|---|---|
-| `tools/blender/make_reef.py` | 175 | modelos y texturas del arrecife (`build_<id>`) |
+| `tools/blender/make_plants.py` | 85 | plantas, corales, esponjas, estrellas y conchas que se miran de cerca (`build_<id>`) |
+| `tools/blender/make_reef.py` | 100 | el resto del fondo (Porites, coral sol, erizos, algas finas) y las herramientas de los generadores |
 | `scripts/world_decor.gd` | 96 | flora por chunk: `_populate_reef_flora`, `_rock_skirt`, `_colonize_rock`; dónde va cada animal: `_fish` |
 | `scripts/main.gd` | 72 | arranque y banderas de prueba |
 | `scripts/diver_arms.gd` | 69 | gestos de brazos y manos: `_apply`, `_hold`, `_update_mask`, `_update_eating`, `_update_wipe` |
@@ -102,7 +107,7 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 - En Ultra (lo que usa el usuario): salida 23–24,5 ms de GPU; jardín de Camaño
   21–29; colonias de pingüinos 14–15; ladera de las iguanas 20–21; fumarolas con el
   Wraith 17,5. Scripts, de 5 a 9 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
-- Presupuesto en triángulos: matas 400, corales 1.500, formaciones 14.000,
+- Presupuesto en triángulos: matas 400, corales y plantas de cerca 1.500–2.900, formaciones 14.000,
   peces 2.500, animales grandes 4.500–11.500, langostas espinosas 14.300, el
   Wraith 18.000, el pulpo 27.500 (42.000 con ventosas, solo de cerca).
 
@@ -121,8 +126,10 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --hover "-
 "$G" --headless --path . -s tools/check_food.gd -- --zone=coasts
 powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --hover "--pos=932,-20,-142" --forage=green_urchin,3 --time=11 --frames=200 --shot=C:/ruta/e.png
 # regenerar solo unos modelos y reimportar
-"$B" --background --factory-startup --python tools/blender/make_reef.py -- sponge anemone
+"$B" --background --factory-startup --python tools/blender/make_plants.py -- sponge anemone
 "$G" --headless --path . --import
+# y verlos sin abrir el juego
+"$G" --path . -s tools/flora_viewer.gd -- sponge_0 anemone_1 --out=C:/ruta/carpeta
 ```
 ```bash
 # un animal: rehacerlo y verlo sin abrir el juego (FAUNA_DRAFT=0.5 para probar)

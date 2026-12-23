@@ -280,7 +280,7 @@ static func volcanic_rock_material(id: String) -> ShaderMaterial:
 static func reef_material(tex_id: String, color: Color, color_alt: Color, sway := 0.12, flutter := 0.0,
 		rough := 0.65, translucency := 0.15, normal_scale := 1.0, uv_scale := 1.0,
 		emission := Color(0, 0, 0), emission_strength := 0.0, emission_from_alpha := false,
-		sheen := 0.25, emission_from_tex := false, alpha_scissor := 0.0) -> ShaderMaterial:
+		sheen := 0.25, emission_from_tex := false, alpha_scissor := 0.0, relief := "") -> ShaderMaterial:
 	var use_cutout := alpha_scissor > 0.01
 	var m := ShaderMaterial.new()
 	if use_cutout:
@@ -293,7 +293,7 @@ static func reef_material(tex_id: String, color: Color, color_alt: Color, sway :
 		m.shader = _sway_shader
 	var base := "res://assets/textures/reef/" + tex_id
 	m.set_shader_parameter("albedo_tex", load(base + "_albedo.png"))
-	m.set_shader_parameter("normal_tex", load(base + "_normal.png"))
+	m.set_shader_parameter("normal_tex", load((base if relief == "" else "res://assets/textures/reef/" + relief) + "_normal.png"))
 	m.set_shader_parameter("albedo", color)
 	m.set_shader_parameter("albedo_alt", color_alt)
 	m.set_shader_parameter("uv_scale", uv_scale)

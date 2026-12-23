@@ -21,6 +21,7 @@ uniform float give = 0.0;                  // how far (m) it leans out of the wa
 uniform float water_ceiling = -0.35;
 uniform float alpha_scissor = 0.36;
 uniform float mip_alpha_boost = 0.3;   // keeps thin filaments from fading out with distance
+uniform bool lace = false;              // a net of branches: a whole sheet once its meshes are too small to be told apart
 uniform bool foliage_normals = false;   // both faces of a card take its baked canopy normal
 
 global uniform vec3 player_pos;
@@ -95,7 +96,12 @@ void fragment() {
 	// the small mipmaps average thin filaments away: lift their coverage by the
 	// mip level actually sampled (anisotropic filtering included)
 	float mip = textureQueryLod(albedo_tex, uv).x;
-	ALPHA = tex_sample.a * (1.0 + mip * mip_alpha_boost);
+	float cover = tex_sample.a * (1.0 + mip * mip_alpha_boost);
+	if (lace) {
+		float sheet = smoothstep(0.24, 0.42, textureLod(albedo_tex, uv, max(mip, 0.0) + 1.7).a);
+		cover = mix(tex_sample.a, sheet, smoothstep(2.0, 3.4, mip));
+	}
+	ALPHA = cover;
 	ALPHA_SCISSOR_THRESHOLD = alpha_scissor;
 	if (foliage_normals && !FRONT_FACING) {
 		NORMAL = -NORMAL;   // undo the back-face flip: the clump shades as one soft mass

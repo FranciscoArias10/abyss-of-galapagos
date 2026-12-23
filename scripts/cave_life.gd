@@ -163,9 +163,9 @@ static func _grow(job: Dictionary, rng: RandomNumberGenerator, p: Vector3, nrm: 
 				var bc := WorldDecor._branching_coral(rng, v)
 				_fix(job, bc[0], bc[1], p, nrm, bc[2], yaw)
 			elif roll < 0.88:
-				_fix(job, WorldDecor._sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), yaw)
+				_fix(job, WorldDecor._sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), WorldDecor._fan_yaw(p, nrm, yaw))
 		elif roll < 0.18:
-			_fix(job, WorldDecor._sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), atan2(-nrm.x, -nrm.z) + rng.randf_range(-0.4, 0.4))
+			_fix(job, WorldDecor._sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), WorldDecor._fan_yaw(p, nrm, rng.randf() * TAU), WorldDecor.FAN_LEAN)
 		elif roll < 0.42:
 			_corals(job, rng, p, nrm, depth)
 		elif roll < 0.60:
@@ -204,7 +204,7 @@ static func _grow(job: Dictionary, rng: RandomNumberGenerator, p: Vector3, nrm: 
 		_fix(job, "slipper_lobster|food", "slipper_lobster", p, nrm, rng.randf_range(0.85, 1.25), yaw)
 	elif dusk > 0.7:
 		if roll < 0.94:
-			_fix(job, WorldDecor._sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, 1.0)
+			_fix(job, WorldDecor._sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), WorldDecor._fan_yaw(p, nrm, yaw), 1.0)
 		else:
 			_fix(job, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", p, nrm, rng.randf_range(0.35, 0.6), yaw)
 

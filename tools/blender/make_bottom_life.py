@@ -1,20 +1,12 @@
-"""Animals of the Galápagos seabed that hold still (Blender headless).
+"""The Galápagos garden eel, Heteroconger klausewitzi (Blender headless): half out
+of its burrow in the sand, facing the current (model +X).
 
-    blender --background --factory-startup --python tools/blender/make_bottom_life.py [-- sea_star sea_cucumber garden_eel]
+    blender --background --factory-startup --python tools/blender/make_bottom_life.py
 
-Meshes to assets/reef/<id>.glb and one shared, near-white skin (fine granules)
-to assets/textures/reef/bottom_skin_*.png: their colours are in the vertices.
-They use shaders/flora.gdshader through WorldDecor like the corals, so the
-vertex layout is that of make_reef.py (UV2.x = how far a point sways).
-
-  sea_star_0       Nidorellia armata, the chocolate chip star: thick, short
-                   arms, cream with dark brown knobs
-  sea_star_1       Pentaceraster cumingi, the Panamic cushion star: grey-green
-                   with orange-red knobs and arm tips
-                   (the two commonest stars of the Galápagos rocky bottom)
-  sea_cucumber_0/1 Isostichopus fuscus: brown, set with orange warts
-  garden_eel_0/1   Heteroconger klausewitzi, the Galápagos garden eel: half out
-                   of its burrow in the sand, facing the current (model +X)
+Meshes to assets/reef/garden_eel_{0,1}.glb and a near-white skin (fine granules)
+to assets/textures/reef/bottom_skin_*.png: its colours are in the vertices. It
+uses shaders/flora.gdshader through WorldDecor like the corals, so the vertex
+layout is that of make_reef.py (UV2.x = how far a point sways).
 """
 import math
 import os
@@ -33,123 +25,6 @@ def skin_texture():
     gran = np.clip(1.0 - f1 * 1.2, 0.0, 1.0)
     alb = np.ones((R, R, 3)) * (0.74 + 0.20 * gran + 0.10 * (n1 - 0.5) + 0.12 * (n2 - 0.5))[..., None]
     mr.save_pbr_set("bottom_skin", alb, 0.6 * gran + 0.3 * n2, 0.62 + 0.2 * (1.0 - gran), 0.80 + 0.20 * gran, nrm_strength=1.6)
-
-
-def knob(bm, uv1, uv2, col, at, up, r, h, rgb, tip_rgb, sides=5):
-    """A blunt cone: a tubercle or a wart."""
-    a, b = mr._frame(up)
-    ring = [(bm.verts.new(at + (a * math.cos(math.tau * k / sides) + b * math.sin(math.tau * k / sides)) * r - up * r * 0.25),
-             (k / sides * 0.2, 0.0), (0.0, 0.0), rgb + (0.0,)) for k in range(sides)]
-    top = (bm.verts.new(at + up * h), (0.1, 0.1), (0.0, 0.0), tip_rgb + (0.0,))
-    for k in range(sides):
-        mr._face(bm, uv1, uv2, col, [ring[k], ring[(k + 1) % sides], top])
-
-
-def build_sea_star(variant):
-    rng = np.random.default_rng(31000 + variant * 7)
-    ob, me, bm, uv1, uv2, col = mr.make_mesh_object(f"sea_star_{variant}")
-    if variant == 0:
-        r_arm, r_in, high, narrow = 0.088, 0.050, 0.032, 1.7
-        body, edge, knob_c, tip_c = (0.80, 0.66, 0.46), (0.62, 0.44, 0.28), (0.34, 0.19, 0.11), (0.20, 0.10, 0.06)
-    else:
-        r_arm, r_in, high, narrow = 0.118, 0.050, 0.036, 2.1
-        body, edge, knob_c, tip_c = (0.46, 0.50, 0.42), (0.40, 0.36, 0.30), (0.80, 0.34, 0.16), (0.90, 0.36, 0.14)
-    per = 6
-    n_a = per * 5
-    arm_len = [rng.uniform(0.93, 1.06) for _ in range(5)]
-    twist = [rng.uniform(-0.10, 0.10) for _ in range(5)]
-
-    def outline(j):
-        u = ((j % per) / per)                                # 0 on an arm's axis, 0.5 between two arms
-        arm = (j // per + (1 if u > 0.5 else 0)) % 5
-        u = min(u, 1.0 - u) * 2.0
-        w = math.cos(u * math.pi * 0.5) ** narrow
-        return r_in + (r_arm * arm_len[arm] - r_in) * w, w, arm
-
-    def at(j, f):
-        R, w, arm = outline(j)
-        ang = math.tau * j / n_a + twist[arm] * w * f * f
-        r = R * f
-        z = high * math.sqrt(max(0.0, 1.0 - f ** 2.2)) * (0.42 + 0.58 * max(0.0, 1.0 - (r / r_arm) ** 1.2)) - 0.003 * f ** 4
-        return Vector((r * math.cos(ang), r * math.sin(ang), z)), w
-
-    rings = []
-    for f in (0.34, 0.66, 0.90, 1.0):
-        ring = []
-        for j in range(n_a):
-            p, w = at(j, f)
-            t = max(0.0, (f - 0.6) / 0.4)
-            c = [body[k] + (edge[k] - body[k]) * t for k in range(3)]
-            if variant == 1:                                   # red towards the arm tips
-                k_tip = max(0.0, w - 0.55) / 0.45 * f ** 2
-                c = [c[k] + (tip_c[k] - c[k]) * 0.8 * k_tip for k in range(3)]
-            ring.append((p, (p.x * 7.0, p.y * 7.0), (0.0, 0.0), (c[0], c[1], c[2], 0.0)))
-        ring.append((None, ring[0][1], (0.0, 0.0), ring[0][3]))
-        rings.append(ring)
-    vr = mr.add_ring_grid(bm, uv1, uv2, col, rings)
-    top = (bm.verts.new(Vector((0.0, 0.0, high))), (0.0, 0.0), (0.0, 0.0), body + (0.0,))
-    for j in range(n_a):
-        a, b = rings[0][j], rings[0][j + 1]
-        mr._face(bm, uv1, uv2, col, [(vr[0][j],) + a[1:], (vr[0][(j + 1) % n_a],) + b[1:], top])
-    # knobs along every arm, some between, one ring on the disc
-    z_up = Vector((0.0, 0.0, 1.0))
-    for arm in range(5):
-        for f, size in ((0.26, 1.0), (0.50, 1.0), (0.72, 0.85), (0.90, 0.6)):
-            p, _w = at(arm * per, f)
-            up = (z_up + Vector((p.x, p.y, 0.0)).normalized() * 0.35 * f).normalized()
-            r = (0.0078 if variant == 0 else 0.0068) * size * rng.uniform(0.85, 1.15)
-            knob(bm, uv1, uv2, col, p, up, r, r * (1.5 if variant == 0 else 1.15), knob_c, tip_c)
-        for f in (0.55, 0.86):
-            for side in (1, per - 1):
-                p, _w = at(arm * per + side, f)
-                r = 0.0048 * rng.uniform(0.8, 1.2)
-                knob(bm, uv1, uv2, col, p, z_up, r, r * 1.2, knob_c, tip_c, 4)
-    mr.finish_and_export(ob, me, bm, f"sea_star_{variant}.glb")
-
-
-def build_sea_cucumber(variant):
-    rng = np.random.default_rng(32000 + variant * 7)
-    ob, me, bm, uv1, uv2, col = mr.make_mesh_object(f"sea_cucumber_{variant}")
-    length, r0 = (0.27, 0.036) if variant == 0 else (0.23, 0.040)
-    bend = 0.045 if variant == 0 else -0.03
-    n, sides = 11, 10
-    brown, belly, wart, wart_tip = (0.40, 0.25, 0.15), (0.66, 0.42, 0.24), (0.66, 0.36, 0.16), (0.88, 0.50, 0.18)
-
-    def mid(t):
-        return Vector(((t - 0.5) * length, bend * math.sin(t * math.pi * 1.6 + 0.3), 0.0))
-
-    def girth(t):
-        return r0 * (max(0.0, 1.0 - abs(2.0 * t - 1.0) ** 3.2)) ** 0.5 * (1.0 + 0.07 * math.sin(t * 17.0 + variant))
-
-    def skin(t, a):
-        g = girth(t)
-        d = mid(min(t + 0.02, 1.0)) - mid(max(t - 0.02, 0.0))
-        side = Vector((-d.y, d.x, 0.0)).normalized()
-        nn = side * math.cos(a) + Vector((0.0, 0.0, 1.0)) * math.sin(a)
-        z = g * 0.80 * (math.sin(a) + 0.72)                    # a flat sole
-        p = mid(t) + side * (g * 1.12 * math.cos(a))
-        return Vector((p.x, p.y, max(z, 0.0) - 0.004)), nn
-
-    rings = []
-    for i in range(n):
-        t = 0.004 + 0.992 * i / (n - 1.0)
-        ring = []
-        for k in range(sides + 1):
-            a = math.tau * k / sides - math.pi * 0.5
-            p, _nn = skin(t, a)
-            m = max(0.0, -math.sin(a) * 0.9 + 0.25)
-            c = [brown[q] + (belly[q] - brown[q]) * min(1.0, m) for q in range(3)]
-            mot = rng.uniform(0.86, 1.10) if k < sides else 1.0
-            ring.append((p if k < sides else None, (t * 1.9, k / sides * 1.6), (0.0, 0.0), (min(1.0, c[0] * mot), min(1.0, c[1] * mot), min(1.0, c[2] * mot), 0.0)))
-        rings.append(ring)
-    mr.add_ring_grid(bm, uv1, uv2, col, rings)
-    for i in range(30):
-        t = 0.06 + 0.88 * (i + rng.uniform(0.0, 1.0)) / 30.0
-        a = math.pi * 0.5 + (i % 5 - 2) * 0.58 + rng.uniform(-0.2, 0.2)
-        p, nn = skin(t, a)
-        r = 0.0055 * rng.uniform(0.7, 1.25)
-        knob(bm, uv1, uv2, col, p, nn, r, r * 1.5, wart, wart_tip, 4)
-    mr.finish_and_export(ob, me, bm, f"sea_cucumber_{variant}.glb")
 
 
 def build_garden_eel(variant):
@@ -209,7 +84,7 @@ def build_garden_eel(variant):
     mr.finish_and_export(ob, me, bm, f"garden_eel_{variant}.glb")
 
 
-BUILDERS = [("sea_star", build_sea_star, 2), ("sea_cucumber", build_sea_cucumber, 2), ("garden_eel", build_garden_eel, 2)]
+BUILDERS = [("garden_eel", build_garden_eel, 2)]
 
 if __name__ == "__main__":
     only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

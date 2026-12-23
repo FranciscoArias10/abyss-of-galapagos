@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dt6gpjjcmjecl"
-path.s3tc="res://.godot/imported/sponge_albedo.png-67761d1062ed9e0118e7004b95e7f6cb.s3tc.ctex"
+uid="uid://duhfgrchlw0hr"
+path.s3tc="res://.godot/imported/sea_star_0_albedo.png-1b255fadfcab5aa14940c9e45fa0c745.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,13 +11,14 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/reef/sponge_albedo.png"
-dest_files=["res://.godot/imported/sponge_albedo.png-67761d1062ed9e0118e7004b95e7f6cb.s3tc.ctex"]
+source_file="res://assets/textures/reef/sea_star_0_albedo.png"
+dest_files=["res://.godot/imported/sea_star_0_albedo.png-1b255fadfcab5aa14940c9e45fa0c745.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
 compress/high_quality=false
+compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -26,6 +27,8 @@ compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

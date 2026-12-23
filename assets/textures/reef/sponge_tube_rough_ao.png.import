@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c86xkekyajbcr"
-path.s3tc="res://.godot/imported/pacifigorgia_rough_ao.png-bf9e1a0977efdfea24cc99cf0cfaf0a3.s3tc.ctex"
+uid="uid://dwu17261skfhm"
+path.s3tc="res://.godot/imported/sponge_tube_rough_ao.png-4547ad194a46e9aa5adc1b2de3de74d2.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,13 +11,14 @@ metadata={
 
 [deps]
 
-source_file="res://assets/textures/reef/pacifigorgia_rough_ao.png"
-dest_files=["res://.godot/imported/pacifigorgia_rough_ao.png-bf9e1a0977efdfea24cc99cf0cfaf0a3.s3tc.ctex"]
+source_file="res://assets/textures/reef/sponge_tube_rough_ao.png"
+dest_files=["res://.godot/imported/sponge_tube_rough_ao.png-4547ad194a46e9aa5adc1b2de3de74d2.s3tc.ctex"]
 
 [params]
 
 compress/mode=2
 compress/high_quality=false
+compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
@@ -26,6 +27,8 @@ compress/normal_map=2
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
+mipmaps/preserve_alpha_test_coverage=false
+mipmaps/alpha_test_threshold=0.5
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

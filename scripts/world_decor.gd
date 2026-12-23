@@ -165,6 +165,8 @@ const FOOT := {
 	# food (SeaFood)
 	"ulva": [0.05, 0.02, 0.5, 0.20], "pearl_oyster": [0.034, 0.002, 1.0, 0.11], "green_urchin": [0.028, 0.002, 1.0, 0.05],
 }
+## How much a sea fan on a wall leans out of it (0 upright, 1 square to the rock).
+const FAN_LEAN := 0.62
 ## Metres round the opening of a submarine cave left to what grows on its own rock (CaveLife).
 const CAVE_RIM := 7.6
 const ROCK_VIS := {"boulder": 115.0, "outcrop": 150.0, "slab": 110.0, "rubble": 42.0, "landmark": 260.0, "den": 100.0}
@@ -548,6 +550,13 @@ static func _giving(far: float, m: ShaderMaterial) -> ShaderMaterial:
 	return m
 
 
+## A sea fan: a net cut out of a sheet, that gives way to the diver.
+static func _fan(tex: String, other: Color) -> ShaderMaterial:
+	var m := AssetFactory.reef_material(tex, Color.WHITE, other, 0.18, 0.0, 0.62, 0.55, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2, false, 0.45, "pacifigorgia")
+	m.set_shader_parameter("lace", true)
+	return _giving(0.5, m)
+
+
 static func _burrowing(m: ShaderMaterial) -> ShaderMaterial:
 	m.set_shader_parameter("burrow", 0.5)
 	return m
@@ -572,14 +581,14 @@ static func _foliage(m: ShaderMaterial) -> ShaderMaterial:
 static func _chunk_meshes() -> Dictionary:
 	if not _meshes.is_empty():
 		return _meshes
-	# Sculpted PBR reef coral, sponge, thorny oyster, urchin & swaying algae assets (tools/blender/make_reef.py)
+	# The growths of the seabed (tools/blender/make_plants.py and make_reef.py)
 	for base_id in [
 		"porites", "pavona_plate", "pocillopora", "damicornis", "tubastraea", "sea_fan",
 		"black_coral", "sponge", "padina", "codium", "eisenia", "anemone",
 		"spondylus", "reef_mound", "urchin_cluster", "pencil_urchin", "barnacle",
 		"encrusting_sponge", "coralline_crust",
 		"caulerpa", "sargassum", "rock_algae_turf",
-		"sea_star", "sea_cucumber", "garden_eel"   # tools/blender/make_bottom_life.py
+		"sea_star", "sea_cucumber", "garden_eel"   # (the eel: tools/blender/make_bottom_life.py)
 	]:
 		for v in 2:
 			var id := "%s_%d" % [base_id, v]
@@ -611,27 +620,27 @@ static func _chunk_meshes() -> Dictionary:
 		"pocillopora_rose": AssetFactory.reef_material("coral_pocillopora", Color(0.88, 0.62, 0.56), Color(0.80, 0.64, 0.50), 0.0, 0.0, 0.76, 0.06, 1.20, 1.0),
 		"damicornis_cream": AssetFactory.reef_material("coral_pocillopora", Color(0.92, 0.80, 0.68), Color(0.86, 0.74, 0.60), 0.0, 0.0, 0.74, 0.08, 1.10, 1.0),
 		"damicornis_pink": AssetFactory.reef_material("coral_pocillopora", Color(0.92, 0.68, 0.70), Color(0.86, 0.72, 0.64), 0.0, 0.0, 0.74, 0.08, 1.10, 1.0),
-		"pavona_plate_brown": AssetFactory.reef_material("coral_pavona_plate", Color(0.82, 0.70, 0.54), Color(0.76, 0.66, 0.50), 0.0, 0.0, 0.72, 0.10, 1.10, 1.0),
-		"pavona_plate_olive": AssetFactory.reef_material("coral_pavona_plate", Color(0.74, 0.72, 0.54), Color(0.68, 0.68, 0.50), 0.0, 0.0, 0.72, 0.10, 1.10, 1.0),
+		"pavona_plate_brown": AssetFactory.reef_material("coral_pavona_plate", Color(0.56, 0.45, 0.33), Color(0.50, 0.43, 0.32), 0.0, 0.0, 0.72, 0.10, 1.10, 1.0),
+		"pavona_plate_olive": AssetFactory.reef_material("coral_pavona_plate", Color(0.48, 0.47, 0.32), Color(0.44, 0.45, 0.30), 0.0, 0.0, 0.72, 0.10, 1.10, 1.0),
 		# Chunky bumpy pitted orange-amber & plum barrel sponges (lowpoly_coral_pack inspiration!)
-		"sponge_ochre": AssetFactory.reef_material("sponge", Color(0.92, 0.52, 0.16), Color(0.84, 0.38, 0.16), 0.05, 0.0, 0.78, 0.08, 1.35, 1.2),
-		"sponge_plum": AssetFactory.reef_material("sponge", Color(0.62, 0.24, 0.42), Color(0.80, 0.44, 0.26), 0.05, 0.0, 0.78, 0.08, 1.35, 1.2),
+		"sponge_ochre": AssetFactory.reef_material("sponge_tube", Color(0.70, 0.40, 0.11), Color(0.64, 0.46, 0.15), 0.0, 0.0, 0.85, 0.10, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
+		"sponge_plum": AssetFactory.reef_material("sponge_tube", Color(0.60, 0.27, 0.40), Color(0.74, 0.40, 0.26), 0.0, 0.0, 0.85, 0.10, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
 		# Pacifigorgia sea fans: an alpha-cut lace of fine branches in the reds, purples and
 		# golden yellows of the Galápagos walls, swaying a little as one sheet
-		"fan_red": _giving(0.5, AssetFactory.reef_material("pacifigorgia", Color(0.88, 0.26, 0.17), Color(0.94, 0.38, 0.16), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
-		"fan_purple": _giving(0.5, AssetFactory.reef_material("pacifigorgia", Color(0.58, 0.26, 0.64), Color(0.72, 0.28, 0.48), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
-		"fan_yellow": _giving(0.5, AssetFactory.reef_material("pacifigorgia", Color(0.96, 0.74, 0.24), Color(0.96, 0.60, 0.20), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
+		"fan_red": _fan("pacifigorgia_red", Color(0.96, 0.88, 0.86)),
+		"fan_purple": _fan("pacifigorgia_purple", Color(0.86, 0.88, 1.0)),
+		"fan_yellow": _fan("pacifigorgia_yellow", Color(0.98, 0.84, 0.74)),
 		# Galápagos black long-spined sea urchins (Diadema mexicanum)
 		"urchin_black": AssetFactory.reef_material("gorgonian", Color(0.10, 0.09, 0.13), Color(0.16, 0.11, 0.18), 0.04, 0.06, 0.48, 0.0, 0.7, 2.0, Color(0, 0, 0), 0.0, false, 0.35),
 		# Galápagos pencil urchins (Eucidaris galapagensis): red-brown test and thick blunt
 		# spines fouled with algal film and pink coralline crust (all in the texture)
 		"urchin_pencil": AssetFactory.reef_material("urchin_pencil", Color(1.0, 0.96, 0.94), Color(0.96, 0.90, 0.88), 0.0, 0.0, 0.55, 0.05, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
 		# Giant barnacles (Megabalanus peninsularis): pink-purple striped shells, pale lids
-		"barnacle": AssetFactory.reef_material("barnacle", Color(1.0, 0.96, 0.98), Color(0.96, 0.90, 0.96), 0.0, 0.0, 0.5, 0.06, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
+		"barnacle": AssetFactory.reef_material("barnacle", Color(0.84, 0.78, 0.78), Color(0.80, 0.72, 0.76), 0.0, 0.0, 0.5, 0.06, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
 		# Encrusting sponges on the shaded walls and ceilings: orange, red or yellow
-		"sponge_crust_orange": AssetFactory.reef_material("sponge", Color(1.0, 0.50, 0.20), Color(0.98, 0.42, 0.16), 0.0, 0.0, 0.72, 0.2, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
-		"sponge_crust_red": AssetFactory.reef_material("sponge", Color(0.90, 0.24, 0.16), Color(0.94, 0.32, 0.20), 0.0, 0.0, 0.72, 0.2, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
-		"sponge_crust_yellow": AssetFactory.reef_material("sponge", Color(1.0, 0.82, 0.30), Color(0.94, 0.72, 0.22), 0.0, 0.0, 0.72, 0.2, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
+		"sponge_crust_orange": AssetFactory.reef_material("sponge_crust", Color(0.72, 0.31, 0.11), Color(0.66, 0.24, 0.10), 0.0, 0.0, 0.85, 0.15, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.15),
+		"sponge_crust_red": AssetFactory.reef_material("sponge_crust", Color(0.60, 0.15, 0.11), Color(0.70, 0.22, 0.13), 0.0, 0.0, 0.85, 0.15, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.15),
+		"sponge_crust_yellow": AssetFactory.reef_material("sponge_crust", Color(0.76, 0.56, 0.18), Color(0.68, 0.47, 0.16), 0.0, 0.0, 0.85, 0.15, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.15),
 		# Crustose coralline algae: chalky pink or lilac crusts with pale growing margins
 		"coralline_pink": AssetFactory.reef_material("coralline", Color(0.92, 0.62, 0.70), Color(0.86, 0.58, 0.68), 0.0, 0.0, 0.85, 0.05, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
 		"coralline_lilac": AssetFactory.reef_material("coralline", Color(0.78, 0.62, 0.80), Color(0.72, 0.58, 0.76), 0.0, 0.0, 0.85, 0.05, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
@@ -643,18 +652,20 @@ static func _chunk_meshes() -> Dictionary:
 		"caulerpa": _foliage(AssetFactory.reef_material("caulerpa", Color(0.84, 0.92, 0.82), Color(0.78, 0.88, 0.80), 0.22, 0.6, 0.45, 0.6, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
 		"sargassum": _foliage(AssetFactory.reef_material("sargassum", Color(1.0, 0.96, 0.86), Color(0.90, 0.92, 0.78), 0.75, 1.0, 0.5, 0.75, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
 		# Padina's chalky banded fans and the dark green velvet fingers of Codium isabelae
-		"padina": _foliage(AssetFactory.reef_material("padina", Color(1.0, 0.97, 0.90), Color(0.90, 0.90, 0.78), 0.16, 0.5, 0.7, 0.45, 0.9, 1.0, Color(0, 0, 0), 0.0, false, 0.25, false, 0.4)),
-		"codium": AssetFactory.reef_material("codium", Color(0.94, 0.96, 0.80), Color(0.78, 0.86, 0.72), 0.30, 0.4, 0.8, 0.2, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
-		# Animals of the bottom, their colours in the vertices: sea stars, sea cucumbers and
-		# slipper lobsters; the garden eels sway and slip into the sand as the diver comes near
-		"bottom_life": AssetFactory.reef_material("bottom_skin", Color(1.0, 1.0, 1.0), Color(0.84, 0.88, 0.90), 0.0, 0.0, 0.6, 0.10, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3),
+		"padina": AssetFactory.reef_material("padina", Color(0.68, 0.61, 0.50), Color(0.60, 0.52, 0.38), 0.16, 0.12, 0.7, 0.45, 0.9, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
+		"codium": AssetFactory.reef_material("codium", Color(0.80, 0.70, 0.66), Color(0.68, 0.62, 0.58), 0.30, 0.0, 0.8, 0.2, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.45),
+		# Animals of the bottom: the chocolate-chip star, the red-tipped star and the brown sea
+		# cucumber; the garden eels sway and slip into the sand as the diver comes near
+		"sea_star_0": AssetFactory.reef_material("sea_star_0", Color(0.80, 0.78, 0.74), Color(0.78, 0.68, 0.56), 0.0, 0.0, 0.85, 0.08, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.15),
+		"sea_star_1": AssetFactory.reef_material("sea_star_1", Color(0.80, 0.80, 0.82), Color(0.80, 0.72, 0.68), 0.0, 0.0, 0.85, 0.08, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.15),
+		"sea_cucumber": AssetFactory.reef_material("sea_cucumber", Color(0.56, 0.52, 0.48), Color(0.42, 0.41, 0.40), 0.0, 0.0, 0.85, 0.08, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.2),
 		"garden_eel": _burrowing(AssetFactory.reef_material("bottom_skin", Color(1.0, 1.0, 1.0), Color(0.88, 0.90, 0.92), 1.5, 0.0, 0.45, 0.10, 0.6, 1.0, Color(0, 0, 0), 0.0, false, 0.4)),
 		# Eisenia galapagensis sea palms: corrugated golden-brown blades, translucent against the light
-		"eisenia": AssetFactory.reef_material("eisenia", Color(1.0, 0.96, 0.88), Color(0.88, 0.92, 0.80), 0.42, 0.7, 0.42, 0.7, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
-		# Shallow reef anemones: teal-coral flesh, a soft warm glow in the oral disc and tentacle tips
-		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.28, 0.68, 0.66), Color(0.82, 0.38, 0.34), 0.24, 0.65, 0.38, 0.55, 0.85, 1.0, Color(1.0, 0.70, 0.30), 0.8, true, 0.42),
+		"eisenia": AssetFactory.reef_material("eisenia", Color(0.80, 0.76, 0.66), Color(0.66, 0.70, 0.56), 0.42, 0.5, 0.5, 0.5, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.35),
+		# Shallow reef anemones: olive and tan, or greyish green, with violet tips
+		"anemone_sun": AssetFactory.reef_material("anemone", Color(0.98, 0.94, 0.90), Color(0.70, 0.90, 0.80), 0.24, 0.0, 0.42, 0.6, 0.85, 1.0, Color(0, 0, 0), 0.0, true, 0.35),
 		# Deep and vent anemones: dark indigo flesh, a faint cyan bioluminescence
-		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.18, 0.26, 0.42), Color(0.34, 0.20, 0.46), 0.24, 0.65, 0.36, 0.50, 0.85, 1.0, Color(0.12, 0.98, 0.90), 2.4, true, 0.48),
+		"anemone_deep": AssetFactory.reef_material("anemone", Color(0.18, 0.26, 0.42), Color(0.34, 0.20, 0.46), 0.24, 0.0, 0.36, 0.50, 0.85, 1.0, Color(0.12, 0.98, 0.90), 2.4, true, 0.48),
 		# Tubastraea sun corals on shaded walls and under overhangs: orange tissue, the
 		# yellow-tipped tentacles faintly aglow (vertex alpha) so they stay vivid in blue
 		# water, a little more so deep down
@@ -947,6 +958,16 @@ static func _branching_coral(rng: RandomNumberGenerator, v: int) -> Array:
 	return ["damicornis_%d|%s" % [v, "damicornis_cream" if rng.randf() < 0.55 else "damicornis_pink"], "damicornis", rng.randf_range(0.8, 1.3)]
 
 
+## How a sea fan turns: across the current, to sieve as much of it as it can; out of a steep
+## face it stands like the page of a book. any: a heading at random, that makes them differ.
+static func _fan_yaw(p: Vector3, nrm: Vector3, any: float) -> float:
+	var off := (fposmod(any, TAU) / TAU - 0.5) * 0.9
+	if nrm.y < 0.55 and Vector2(nrm.x, nrm.z).length() > 0.3:
+		return atan2(-nrm.x, -nrm.z) + PI * 0.5 + off
+	var flow := Water.usual_current(p)
+	return atan2(flow.x, flow.z) + off
+
+
 ## Bucket key of a Pacifigorgia sea fan: red, purple or golden yellow.
 static func _sea_fan(rng: RandomNumberGenerator, v: int) -> String:
 	var r := rng.randf()
@@ -1063,7 +1084,7 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 				else:
 					_plant(add, "anemone_%d|anemone_sun" % v, "anemone", p, nrm, rng.randf_range(0.6, 1.0), yaw)
 			elif depth > 6.0:
-				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), yaw)
+				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.5), _fan_yaw(p, nrm, yaw))
 		elif nrm.y > -0.3:
 			# flanks: plate corals jutting out, fans, sponges, coralline crusts, barnacles in the
 			# shallows, Caulerpa, pencil urchins; sun corals and encrusting sponges in the shade
@@ -1077,9 +1098,8 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 			elif roll < 0.25:
 				_plant_shelf(add, "pavona_plate_%d|%s" % [v, "pavona_plate_brown" if rng.randf() < 0.6 else "pavona_plate_olive"], "pavona_plate", p, nrm, rng.randf_range(0.9, 1.6))
 			elif roll < 0.4 and depth > 4.0:
-				# spread along the face, leaning out of it
-				var wall_yaw := atan2(-nrm.x, -nrm.z) + rng.randf_range(-0.4, 0.4)
-				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.6), wall_yaw)
+				var wall_yaw := _fan_yaw(p, nrm, rng.randf() * TAU)
+				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.8, 1.6), wall_yaw, -1.0, FAN_LEAN)
 			elif roll < 0.5:
 				_plant(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", p, nrm, rng.randf_range(0.55, 1.0), yaw)
 			elif roll < 0.58:
@@ -1107,7 +1127,7 @@ static func _colonize_rock(job: Dictionary, e: Dictionary, rng: RandomNumberGene
 			elif roll < 0.82 and depth < 45.0:
 				_plant(add, "spondylus_%d|spondylus" % v, "spondylus", p, nrm, rng.randf_range(0.8, 1.25), yaw)
 			elif depth > 5.0:
-				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
+				_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), _fan_yaw(p, Vector3.UP, yaw), -1.0, 1.0)
 	return true
 
 
@@ -1158,7 +1178,7 @@ static func _dark_growth(add: Callable, rng: RandomNumberGenerator, p: Vector3, 
 		if nrm.y > -0.3 and depth > 12.0 and rng.randf() < 0.5:
 			_plant(add, _black_coral(rng, v), "black_coral", p, nrm, rng.randf_range(0.5, 0.8), yaw)
 		else:
-			_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), yaw, -1.0, 1.0)
+			_plant(add, _sea_fan(rng, v), "sea_fan", p, nrm, rng.randf_range(0.7, 1.2), _fan_yaw(p, nrm, yaw), -1.0, 1.0)
 
 
 ## The seabed at the foot of a rock: corals, sponges, urchins and grass
@@ -1224,7 +1244,7 @@ static func _rock_skirt(job: Dictionary, e: Dictionary, rng: RandomNumberGenerat
 				_plant_ground(add, "anemone_%d|anemone_sun" % v, "anemone", x, z, rng.randf_range(0.65, 1.1), yaw)
 		else:
 			if roll < 0.4:
-				_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.9, 1.8), yaw)
+				_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.9, 1.8), _fan_yaw(Vector3(x, 0.0, z), Vector3.UP, yaw))
 			elif roll < 0.62:
 				_plant_ground(add, _black_coral(rng, v), "black_coral", x, z, rng.randf_range(0.7, 1.2), yaw)
 			elif roll < 0.8:
@@ -1418,7 +1438,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 			var d := rng.randf_range(0.0, 4.0)
 			var v := rng.randi() % 2
 			if rng.randf() < 0.62:
-				_plant_ground(add, _sea_fan(rng, v), "sea_fan", p.x + cos(a) * d, p.y + sin(a) * d, rng.randf_range(0.9, 2.0), rng.randf() * TAU)
+				_plant_ground(add, _sea_fan(rng, v), "sea_fan", p.x + cos(a) * d, p.y + sin(a) * d, rng.randf_range(0.9, 2.0), _fan_yaw(Vector3(p.x, 0.0, p.y), Vector3.UP, rng.randf() * TAU))
 			else:
 				_plant_ground(add, _black_coral(rng, v), "black_coral", p.x + cos(a) * d, p.y + sin(a) * d, rng.randf_range(0.7, 1.3), rng.randf() * TAU)
 	for _ab in _count(rng, 320):
@@ -1482,7 +1502,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 ## How far off (m) the plants and animals of a bucket are drawn, by their size.
 static func reach_of(bkey: String) -> float:
 	var mesh_id := bkey.get_slice("|", 0)
-	var is_micro := bkey.ends_with("|bottom_life") or mesh_id.begins_with("garden_eel") or mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
+	var is_micro := mesh_id.begins_with("sea_star_") or mesh_id.begins_with("sea_cucumber_") or mesh_id.begins_with("garden_eel") or mesh_id.begins_with("urchin_") or mesh_id.begins_with("pencil_urchin") or mesh_id.begins_with("barnacle") or mesh_id.begins_with("spondylus") or mesh_id.begins_with("anemone_") or mesh_id.begins_with("tubastraea_")
 	var is_algae_cutout := mesh_id.begins_with("rock_algae_turf") or mesh_id.begins_with("caulerpa") or mesh_id.begins_with("padina")
 	var is_grass := mesh_id.begins_with("codium") or is_algae_cutout
 	var is_low_coral := mesh_id.begins_with("coralline_") or mesh_id.begins_with("encrusting_") or mesh_id.begins_with("porites_") or mesh_id.begins_with("pocillopora_") or mesh_id.begins_with("damicornis_")
@@ -1494,8 +1514,9 @@ static func reach_of(bkey: String) -> float:
 ## picks the kind of star: 0 Nidorellia, 1 Pentaceraster, -1 either.
 static func _bottom_animal(rng: RandomNumberGenerator, stars: float, only_star := -1) -> String:
 	if rng.randf() < stars:
-		return "sea_star_%d|bottom_life" % (only_star if only_star >= 0 else rng.randi() % 2)
-	return "sea_cucumber_%d|bottom_life" % (rng.randi() % 2)
+		var kind := only_star if only_star >= 0 else rng.randi() % 2
+		return "sea_star_%d|sea_star_%d" % [kind, kind]
+	return "sea_cucumber_%d|sea_cucumber" % (rng.randi() % 2)
 
 
 ## One plant or animal of the lava flows at (x, z), as its depth has them.
@@ -1532,7 +1553,7 @@ static func _lava_growth(add: Callable, rng: RandomNumberGenerator, x: float, z:
 		elif roll < 0.20:
 			_plant_ground(add, "codium_%d|codium" % v, "codium", x, z, rng.randf_range(0.9, 1.5), yaw)
 		elif roll < 0.38:
-			_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.7, 1.5), yaw)
+			_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.7, 1.5), _fan_yaw(Vector3(x, 0.0, z), Vector3.UP, yaw))
 		elif roll < 0.50:
 			_plant_ground(add, "sponge_%d|%s" % [v, "sponge_ochre" if v == 0 else "sponge_plum"], "sponge", x, z, rng.randf_range(0.5, 1.0), yaw)
 		elif roll < 0.62:
@@ -1550,7 +1571,7 @@ static func _lava_growth(add: Callable, rng: RandomNumberGenerator, x: float, z:
 			_plant_ground(add, _bottom_animal(rng, 0.75), "sea_star", x, z, rng.randf_range(1.0, 1.7), yaw)
 	else:
 		if roll < 0.42:
-			_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.8, 1.8), yaw)
+			_plant_ground(add, _sea_fan(rng, v), "sea_fan", x, z, rng.randf_range(0.8, 1.8), _fan_yaw(Vector3(x, 0.0, z), Vector3.UP, yaw))
 		elif roll < 0.64:
 			_plant_ground(add, _black_coral(rng, v), "black_coral", x, z, rng.randf_range(0.6, 1.2), yaw)
 		elif roll < 0.86:

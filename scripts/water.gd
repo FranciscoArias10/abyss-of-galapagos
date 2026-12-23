@@ -73,6 +73,12 @@ static func orbital_velocity(p: Vector3, t: float) -> Vector3:
 	return v
 
 
+## Which way the current runs at a point most of the time: over its turns and the waves.
+static func usual_current(p: Vector3) -> Vector3:
+	var ang := 0.7 + cos(p.z * 0.006) * 0.3
+	return Vector3(cos(ang), 0.0, sin(ang))
+
+
 ## Velocity of the water itself at a point (m/s).
 static func current_at(p: Vector3, t := time()) -> Vector3:
 	var depth := maxf(0.0, -p.y)

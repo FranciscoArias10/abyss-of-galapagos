@@ -557,8 +557,8 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   salas, columnas, derrumbes y grietas (tabla `CAVES`). `check()` comprueba que
   un buzo pasa (0,55 m a cada lado) por cada punto de cada galería. A la
   calidad final (0,2) tarda 1–2 min por cueva; para bocetos, `--voxel=0.3`.
-- `make_bottom_life.py`: estrellas y pepinos de mar, anguilas jardineras y
-  cangrejo cigarra → `assets/reef/`. Los colores van en los vértices.
+- `make_bottom_life.py`: la anguila jardinera → `assets/reef/`. Sus colores van en
+  los vértices.
 - `make_fauna.py [-- id ...]`: **los animales** → `assets/fauna/<id>.glb` y tres
   texturas (`_albedo`, con el recorte de las aletas en el alfa; `_normal`;
   `_look`: R luz que atraviesa, G rugosidad, B plata). El taller está en
@@ -633,7 +633,49 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
 - `make_reef_rocks.py`: las texturas repetibles de basalto (`rock_*.png`) y
   musgo (`moss_*.png`) → `assets/textures/seafloor/` (laderas del fondo y
   detalle cercano de las rocas).
-- `make_reef.py`: esculpe los modelos orgánicos de arrecife (unos 45) (los corales pétreos de Galápagos: bloques lobulados de *Porites lobata* `porites` con cicatrices de mordiscos de pez loro y gusanos árbol de Navidad en la textura, cabezas de ramas gruesas y aplanadas de *Pocillopora elegans* `pocillopora` y arbustos más finos de *P. damicornis* `damicornis`, que crecen ramificándose hasta una cúpula y se regeneran con otra semilla si pasan de 1.500 triángulos, y repisas de *Pavona* laminar `pavona_plate` que salen de las paredes de roca en pisos, como ménsulas pegadas a la roca en todo su ancho para que nunca se vea de qué cuelgan (se plantan erguidas y giradas hacia fuera de la pared; `WorldDecor.SHELF` y `check_seabed` las miden a lo largo de ese eje); cojines de coral sol *Tubastraea* `tubastraea` (corallitos tubulares que se tocan sobre una base incrustante, casi todos con el pólipo abierto: corona de tentáculos cortos con puntas claras que brillan un poco por el alfa de vértice; algunos retraídos en su copa); abanicos *Pacifigorgia* `sea_fan` (dos abanicos de encaje por colonia en tarjetas recortadas por alfa, algo curvadas y onduladas: el atlas de 1024 px los dibuja rama a rama con `_fan_tree`, donde cada rama crece hacia el centro de su parte del borde y se divide en dos, ramitas laterales rellenan los huecos y uniones transversales tejen la red; los dos primeros órdenes de ramas llevan además tallos 3D que siguen la curva de la tarjeta, y en las paredes se plantan paralelos a la cara); coral negro *Antipathes galapagensis* `black_coral` (un arbusto de tronco negro-pardo con ramitas pinnadas recortadas por alfa, crema u oliva; las normales de arbusto se aplican solo a las ramitas con `finish_and_export(normals_from=…)`); los ramoneadores y costras de la roca: erizos lápiz *Eucidaris galapagensis* `pencil_urchin` (caparazón con ambulacros claros y 30 púas gruesas y romas en diez columnas, sucias de algas y coralina en la textura), racimos de percebes gigantes *Megabalanus peninsularis* `barnacle` (conos de seis placas con el borde dentado, cerrados, abiertos con los cirros o vacíos), esponjas incrustantes `encrusting_sponge` (lámina lobulada con ósculos) y costras de algas coralinas `coralline_crust` (con nódulos), que se curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); montículos *Pavona* `reef_mound`, ostras espinosas *Spondylus* cementadas a la roca con los labios del manto a la vista `spondylus`, esponjas porosas grumosas, erizos negros `urchin_cluster`, anémonas y las algas de Galápagos (nunca praderas de hierba: *Padina* en abanicos `padina` y *Codium* en dedos `codium` ocuparon su sitio, las dos del oeste del archipiélago): palmas marinas *Eisenia galapagensis* `eisenia` (estipe con dos brazos y láminas corrugadas colgantes), matas doradas de *Sargassum* `sargassum` (ejes finos con hojitas dentadas y vejigas), *Caulerpa* `caulerpa` (estolones con frondes de pluma o de racimos) y el césped mixto de roca `rock_algae_turf` (mechones rojos, oliva y verdes y abanicos de *Dictyota*); las algas finas son tarjetas recortadas por alfa con normales de cúpula o de arbusto para que cada mata se sombree entera) → `assets/reef/*.glb` y 21 sets de texturas (las de las tarjetas de algas, abanicos y coral negro, RGBA con alfa, pintadas mechón a mechón o rama a rama por `_AlgaeCanvas`) → `assets/textures/reef/`. También la lechuga de mar que se come, `ulva_0` (`AssetFactory.ulva_mesh`, sin el techo de superficie de la flora para que no se aplaste en las vistas del inventario): nueve láminas rizadas (`_ulva_sheet`) de las ocho pintadas en `ulva_albedo` (`_ulva_blade` da el contorno a la malla y a la textura; el borde roto y los agujeros van en el alfa, así que usa `algae_cutout.gdshader`, con mucha translucidez porque el revés se ve casi tan claro como la cara), y lo que el buzo se lleva a la boca de ella y de la ostra (la que vive en la roca es de `fauna_shell.py`), a escala real y con más detalle porque se ve a un palmo: `oyster_held`, `oyster_meat` y `ulva_held` (`AssetFactory.held_food_material`, más oscuro que el del fondo para que no se queme al sol). Una piel abierta puede salir del revés (Blender la dibuja igual, Godot no): `finish_and_export(..., facing=)` dice qué lado se ve. `-- spondylus pearl_oyster ...` genera solo esos modelos y sus texturas propias. La esponja, la anémona y los montículos se mantienen bajo los 1.500 triángulos (1.000–1.470: tubos de 12 lados, tentáculos de 4 y cúpulas con pocos anillos, más juntos donde cambia el perfil); el relieve fino lo pone el mapa de normales.
+- `make_plants.py [-- padina sea_fan ...] [textures|models]`: **lo que un buzo mira
+  de cerca**, hecho mirando fotos de cada especie (2026-12-23, el usuario: «algunas
+  de esas plantas se ven mal»): *Padina* en copas enrolladas, abanicos
+  *Pacifigorgia* `sea_fan` (la red dibujada malla a malla, con borde festoneado,
+  grietas y desgarros; una textura por color, `pacifigorgia_*`, y un solo mapa de
+  relieve), *Codium* que se bifurca, esponjas de tubo `sponge` e incrustantes
+  `encrusting_sponge`, anémonas, palma *Eisenia*, *Pocillopora* y *P. damicornis*
+  (`coral_head`: ramas gruesas y verrugosas hasta una cúpula, con el corazón a
+  oscuras), *Pavona* en repisas `pavona_plate` y en columnas `reef_mound`, la ostra
+  espinosa `spondylus`, los percebes gigantes `barnacle`, las estrellas (*Nidorellia*
+  y *Pentaceraster*) y el pepino *Isostichopus fuscus*. Todo son rejillas de puntos
+  con numpy (`Shape.grid`, `cap`, `stem`) y normales comunes en las costuras.
+  1.500–2.900 triángulos (los montículos, 4.300).
+- `flora_viewer.gd` (en `tools/`): fotos de esos modelos con los materiales del juego
+  sin abrirlo: `godot --path . -s tools/flora_viewer.gd -- padina_0 sea_fan_0
+  --out=DIR [--cell=640x480] [--sea]`.
+- Trampas de las plantas: el `flutter` de los shaders empuja a lo largo de la normal,
+  así que **hincha los tubos** (0 en tentáculos, dedos y ramas; solo para láminas).
+  Un abanico de red se desharía de lejos: `lace` (en `algae_cutout.gdshader`) pasa de
+  la red a una lámina con el contorno suavizado según el nivel de mipmap. El último
+  parámetro de `AssetFactory.reef_material`, `relief`, toma el relieve de otro
+  conjunto. Los abanicos crecen de cara a la corriente (`WorldDecor._fan_yaw`,
+  `Water.usual_current`) y en las paredes salen de canto, como hojas de un libro.
+- `make_reef.py`: el resto del fondo, y las herramientas que usan los demás
+  generadores (`tile_fbm`, `tile_worley`, `save_pbr_set`…). Bloques lobulados de
+  *Porites lobata* `porites` (cicatrices de pez loro y gusanos árbol de Navidad en la
+  textura); cojines de coral sol `tubastraea` (casi todos con el pólipo abierto, las
+  puntas brillan un poco por el alfa de vértice); coral negro *Antipathes
+  galapagensis* `black_coral` (tronco con ramitas recortadas por alfa; las normales
+  de arbusto, solo en las ramitas: `finish_and_export(normals_from=…)`); erizos
+  lápiz `pencil_urchin` y negros `urchin_cluster`; costras `coralline_crust`, que se
+  curvan como un casquete (`_drape`, ver `CRUST_BEND` en `world_decor.gd`); y las
+  algas *Sargassum* `sargassum`, *Caulerpa* `caulerpa` y el césped mixto
+  `rock_algae_turf`, tarjetas recortadas por alfa que pinta `_AlgaeCanvas` mechón a
+  mechón, con normales de cúpula para que cada mata se sombree entera. Nunca
+  praderas de hierba: no las hay en Galápagos. También la lechuga de mar que se
+  come, `ulva_0` (nueve láminas rizadas, `_ulva_sheet`, de las ocho pintadas en
+  `ulva_albedo`; mucha translucidez, porque el revés se ve casi tan claro como la
+  cara), y lo que el buzo se lleva a la boca de ella y de la ostra (la que vive en la
+  roca es de `fauna_shell.py`), a escala real: `oyster_held`, `oyster_meat` y
+  `ulva_held` (`AssetFactory.held_food_material`). Una piel abierta puede salir del
+  revés (Blender la dibuja igual, Godot no): `finish_and_export(..., facing=)` dice
+  qué lado se ve. Con nombres detrás de `--` hace solo esos modelos y sus texturas.
 - `make_water.py`: normales, espuma y cáusticas del océano desde el
   modificador Ocean → texturas del agua.
 - `make_gear.py`: el equipo del buzo → `assets/gear/*.glb`. `dive_computer`

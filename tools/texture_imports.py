@@ -37,6 +37,7 @@ SETS = [
     ("assets/textures/reef/*_albedo.png", 2),
     ("assets/textures/reef/*_rough_ao.png", 2),
     ("assets/textures/reef/*_normal.png", 1),
+    ("assets/textures/reef/pacifigorgia_*_albedo.png", 2, DATA),   # the sea fans: what shows through their meshes
     # the seafloor's: their alpha is data (rank, height), never transparency
     ("assets/textures/seafloor/grit_albedo.png", 2, DATA),
     ("assets/textures/seafloor/lava_albedo.png", 2, DATA),
