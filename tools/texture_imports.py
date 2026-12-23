@@ -16,8 +16,9 @@ textures it changed.
 
 The importer also makes levels of detail for every model, which for tufts of
 cards means leaving a card out here and there: the ones in CARDS go without
-(their far versions are models of their own). So does the octopus, whose eight arms
-are stored in the same place: put together, they would be sewn to each other.
+(their far versions are models of their own). So do the octopus, whose eight arms
+are stored in the same place (put together, they would be sewn to each other), and the
+manta: its lobes are modelled flat, rolled up by the shader, and came out as splinters.
 """
 import glob
 import os

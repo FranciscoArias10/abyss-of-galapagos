@@ -27,10 +27,14 @@ documentación**. Estado a 2026-12-23. Si algo no cuadra con el código o con
   animales son sólidos, y hay comida a 12–17 m desde casi cualquier punto del
   fondo (antes, a 130–210 m lejos de la salida). La salema es ya la de rayas
   negras. `DEVELOPMENT.md`, «Mundo»: animales, `sea_food.gd` y capas.
-- **Especies marinas: 36 en el juego, 83 pendientes** en
-  `galapagos_species.md`. Añadirlas está hablado, no pedido. Primero las que más
-  se ven buceando: sargento mayor, damisela, vieja, morenas, pez globo, pez
-  trompeta, langostas, pulpo, zayapa, tiburón de Galápagos, manta y pingüino.
+- **Dieciséis especies más** (2026-12-23, 91b4168…): el usuario dijo «Sí, empieza»
+  a las doce clases que más ve un buzo y están todas: sargento mayor, damisela,
+  vieja, pez globo, pez trompeta, cuatro morenas, dos langostas espinosas, pulpo,
+  zayapa, tiburón de Galápagos, manta y pingüino. Cada una con la vida de la real,
+  comprobada, y su ficha en la enciclopedia. De paso, fuera del agua hay un sol de
+  verdad (antes salía quemado) y se corrigieron los destellos y la espuma del mar.
+- **Especies marinas: 52 en el juego, 68 pendientes** en `galapagos_species.md`
+  (al final, por dónde seguir). Añadir más está hablado, no pedido.
 - Desde eb165d1 todo está solo en local. El usuario pidió un push una vez; no
   es permiso para los siguientes.
 - Otras ideas habladas: `DEVELOPMENT.md`, sección 7.
@@ -39,21 +43,26 @@ documentación**. Estado a 2026-12-23. Si algo no cuadra con el código o con
   original y propio de Galápagos, no una copia.
 
 ## Leer barato
-`DEVELOPMENT.md` ocupa ~60 KB: saca los títulos con `grep -n "^##"` y lee solo
+`DEVELOPMENT.md` ocupa ~67 KB: saca los títulos con `grep -n "^##"` y lee solo
 la sección que toque. Sección 3, mapa del código; 4, crear recursos; 5, pruebas
 y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 
 | Archivo | KB | Para qué |
 |---|---|---|
 | `tools/blender/make_reef.py` | 175 | modelos y texturas del arrecife (`build_<id>`) |
-| `scripts/world_decor.gd` | 90 | flora por chunk: `_populate_reef_flora`, `_rock_skirt`, `_colonize_rock` |
-| `scripts/main.gd` | 65 | arranque y banderas de prueba |
-| `scripts/diver_arms.gd` | 67 | gestos de brazos y manos: `_apply`, `_hold`, `_update_mask`, `_update_eating`, `_update_wipe` |
+| `scripts/world_decor.gd` | 96 | flora por chunk: `_populate_reef_flora`, `_rock_skirt`, `_colonize_rock`; dónde va cada animal: `_fish` |
+| `scripts/main.gd` | 72 | arranque y banderas de prueba |
+| `scripts/diver_arms.gd` | 69 | gestos de brazos y manos: `_apply`, `_hold`, `_update_mask`, `_update_eating`, `_update_wipe` |
 | `scripts/camano.gd`, `marine_iguana.gd` | 24, 43 | el islote: `level`, `clear`, `stones`, `animals`; las iguanas |
-| `tools/blender/fauna_common.py`, `fauna_*.py` | 22, 21–87 | el taller de los animales y cada especie |
+| `tools/blender/fauna_common.py`, `fauna_*.py` | 22, 19–91 | el taller de los animales y cada especie |
 | `scripts/sea_food.gd` | 15 | la comida: `sow`, `Bed`, `tend`, `KINDS` |
-| `scripts/sea_creature.gd`, `fish_school.gd` | 35, 17 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`) |
-| `scripts/seabed.gd` | 30 | rocas y anclaje: `layout`, `FORMATIONS`, `eco_field` |
+| `scripts/sea_creature.gd`, `fish_school.gd` | 40, 19 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`) |
+| `scripts/galapagos_shark.gd`, `manta.gd` | 6, 10 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
+| `scripts/penguin.gd`, `rookery.gd` | 38, 21 | el pingüino en el agua y en tierra; sus colonias (`COLONIES`, `chart`) |
+| `scripts/reef_life.gd`, `reef_fish.gd` | 11, 27 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta |
+| `scripts/moray.gd`, `octopus.gd` + `octopus_body.gd` | 21, 30 + 12 | los que viven en un hueco de la lava |
+| `scripts/walker.gd`, `crawler.gd`, `spiny_lobster.gd`, `zayapa.gd` | 6, 4, 13, 14 | los que andan: camino, patas, langosta, cangrejo |
+| `scripts/seabed.gd` | 39 | rocas y anclaje: `layout`, `FORMATIONS`, `DENS`, `eco_field` |
 | `scripts/caves.gd`, `cave_life.gd` | 18, 20 | cuevas: `SITES`, `where`, `route`, `shine`; `fill`, `_sharks`, `_minerals` |
 | `tools/blender/make_caves.py` | 59 | los seis diseños (`CAVES`) y cómo se esculpen |
 
@@ -73,20 +82,24 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
   `scout_caves.gd`.
 - **Coste de los peces:** distancias de `fish_school.gd` (120 m) y
   `sea_creature.gd` (160 m).
+- **Más o menos de una especie nueva:** `ReefLife` (`PUFFER`, `CRABS`, `OCTOPUSES`,
+  `MORAYS`…), `Rookery.COLONIES` y `WorldDecor._fish` (tiburones y mantas).
 
 ## Valores de referencia (2026-12-23)
 - `check_caves --every`: 25 cuevas, 0 fallos. `scout_caves --check`: todas caben.
 - `check_seabed`: 0,2–0,4 % de plantas mal puestas (el límite es 0,5 %).
-- `--fauna_check`: 0 cruces de tortugas, rayas, tiburones y bancos; hasta 5
-  roces de peces sueltos en 73.000–290.000 pasos. `--life_check`: todo a 0.
+- `--fauna_check`: 0 cruces de animales y bancos (1,7 millones de pasos en 95 s);
+  hasta 5 roces de peces sueltos. `--life_check`: todo a 0, salvo unos pocos pasos
+  en que la punta de la cola de una damisela o de un pez trompeta roza la roca.
 - `check_food`: mediana de 12–17 m a la comida más cercana, 0 mal puestas.
 - `--gputime` a 1080p, GPU / scripts en ms: salida 10,6 / 6,6; salas de las
   cuevas 12–13 / 4–7; cámaras profundas 6,4 / 7,1.
 - En Ultra (lo que usa el usuario): salida 22–24 ms de GPU; jardín de Camaño
-  24–29; ladera de las iguanas 20–21; fumarolas con el Wraith 17,5. Scripts, de
-  5 a 8 ms. Abrir el juego, 11 s.
+  21–29; colonias de pingüinos 14–15; ladera de las iguanas 20–21; fumarolas con el
+  Wraith 17,5. Scripts, de 5 a 8 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
 - Presupuesto en triángulos: matas 400, corales 1.500, formaciones 14.000,
-  peces 2.100, animales grandes 4.500–11.500, el Wraith 18.000.
+  peces 2.500, animales grandes 4.500–11.500, langostas espinosas 14.300, el
+  Wraith 18.000, el pulpo 27.500 (42.000 con ventosas, solo de cerca).
 
 ## Comandos (Git Bash, desde la raíz)
 ```bash
@@ -113,6 +126,9 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --hover "-
 "$G" --headless --path . --import && python tools/texture_imports.py && "$G" --headless --path . --import
 # en el mar: la vista sigue al más cercano (iguana, sea_lion, grouper, wraith...)
 powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse "--pos=1270,-4.5,616.7" --exact --hover --track=iguana --quality=3 --frames=400 --shot=C:/ruta/i.png
+# un pingüino en tierra que rebuzna; y el buzo ante la puerta de un pulpo
+powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse "--pos=45.0,1.35,1.2" --exact --hover --track=penguin --which=1 --mood=call --fov=17 --time=11 --frames=300 --shot=C:/ruta/p.png
+powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --visit=octopus --from=2.0 --time=17.5 --frames=300 --shot=C:/ruta/o.png
 ```
 ```bash
 # dentro de una cueva (coordenadas propias: la primera galería va hacia +x)
@@ -148,12 +164,24 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --site=cav
   se borra en los `forget()` que llama `Game._ready`.
 - Mira cada modelo a la distancia a la que se usa: la lechuga de mar pasaba de
   lejos y a un palmo, donde se coge, parecía papel recortado.
+- El juego no reimporta un PNG o GLB cambiado: tras `make_fauna.py`, importar,
+  `texture_imports.py` e importar (`fauna_viewer.gd` sí lee los archivos).
+- Un rayo que empieza dentro de una roca no la ve: prueba los dos sentidos.
+- Dos ventanas de Godot que arrancan a la vez: una puede morir. La segunda, 4 s después.
+- La espuma de orilla sale de la profundidad y pinta de blanco lo que flota: lo que
+  deba librarse va en `Game._mark_afloat`.
+- `Water.time()` es tiempo real: en una película hecha fotograma a fotograma la
+  orilla salta, y no es un fallo.
+- Cargar los modelos con `load_threaded_request` mientras se levanta el terreno
+  bloquea el arranque (probado para ganar 1–2 s; descartado).
 - Al usuario: informe breve en español con una hoja de capturas antes/después.
 
 ## Visto y sin arreglar (menor)
 - `deep_crystal` conserva el aspecto antiguo; las anémonas parecen estrellas
   cian a 12 m; las paredes grandes de roca se ven desnudas de lejos.
 - Los textos del menú de construcción siguen en inglés.
+- Sin ficha en la enciclopedia: anguila jardinera, pepino de mar, erizos lápiz y
+  negro, estrellas, corales, gorgonias, esponjas, anémonas, percebe y *Spondylus*.
 - Las chimeneas de las fumarolas parecen siluetas planas de lejos.
 - Ya no se usan: `sand_*.png`, `tools/blender_pipeline/`, y del pez y el Wraith
   antiguos `assets/custom/{fish,wraith}.glb`, `assets/sculta/{fish,wraith}.sculta`,

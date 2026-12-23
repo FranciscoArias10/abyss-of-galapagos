@@ -22,7 +22,7 @@ Fuentes principales:
 > Las criaturas inventadas del juego (los *Vent Wraiths*) son la única excepción
 > y están marcadas como ficción.
 
-> **Cuenta (2026-12-23, solo animales marinos):** 36 especies en el juego y 83 pendientes en esta lista.
+> **Cuenta (2026-12-23, solo animales marinos):** 52 especies en el juego y 68 pendientes en esta lista.
 > No se añaden los que solo tienen registros aislados en las islas, como el mero gigante
 > (*Epinephelus quinquefasciatus*) o el pez unicornio (*Naso brevirostris*). Los nombres siguen la lista de
 > peces de Galápagos del *Journal of the Ocean Science Foundation*: <https://oceansciencefoundation.org/josf46c.html>.
@@ -41,16 +41,16 @@ Fuentes principales:
 | ✅ | Ídolo moro · Moorish idol | *Zanclus cornutus* | 20 cm | disco alto, franjas negras/blancas/amarillas, filamento dorsal largo | parejas o grupos pequeños, 3–40 m |
 | ✅ | Loro barba azul · Bluechin parrotfish | *Scarus ghobban* | 75 cm | macho verde‑azulado con bordes naranja; hembra amarilla con barras azules | raspa algas del coral y la roca (oye el "crunch"), 2–30 m; cambia de sexo hembra→macho |
 | | Pez mariposa barbero · Barberfish | *Johnrandallia nigrirostris* | 20 cm | amarillo, máscara negra | "limpiador" de otros peces y tiburones, 3–30 m |
-| | Damisela de Galápagos · Giant damselfish | *Microspathodon dorsalis* | 30 cm | gris oscuro azulado, adulto con cola en lira | territorial en roca somera, ataca a buzos |
-| | Sargento mayor del Pacífico · Panamic sergeant major | *Abudefduf troschelii* | 20 cm | amarillo verdoso con 5 barras negras | grupos sobre roca, 0–12 m |
+| ✅ | Damisela gigante · Giant damselfish | *Microspathodon dorsalis* | 30 cm | gris oscuro azulado, casi negro, con las puntas de las aletas y de la cola muy largas | cultiva un césped de algas en su roca, 1–25 m, y echa de él a peces, cardúmenes y buzos (`damselfish`, `reef_fish.gd`) |
+| ✅ | Sargento mayor del Pacífico · Panamic sergeant major | *Abudefduf troschelii* | 20 cm | plateado, amarillo por arriba, con 5 barras negras | grupos sueltos sobre roca con sol, 0–12 m; pica plancton y algas (`sergeant`, `fish_school.gd`) |
 | | Pez halcón / doncella arcoíris · Rainbow wrasse | *Thalassoma lucasanum* | 15 cm | franjas amarillas y rojas, cabeza morada | enjambres activos en aguas someras |
-| | Vieja de Cortés · Cortez rainbow wrasse / Mexican hogfish | *Bodianus diplotaenia* | 75 cm | macho con joroba frontal, verde‑rojizo; hembra roja con franjas | sobre roca, 5–75 m |
-| | Pez trompeta · Pacific trumpetfish | *Aulostomus chinensis* | 80 cm | largo y fino, amarillo o marrón | caza escondido entre otros peces y algas |
-| | Pez globo / tamborín · Guineafowl puffer | *Arothron meleagris* | 45 cm | negro con lunares blancos, o fase amarilla | lento, solitario, 1–25 m |
+| ✅ | Vieja mexicana · Mexican hogfish | *Bodianus diplotaenia* | 75 cm | macho verde grisáceo, de cabeza rosada, con una barra amarilla y un bulto en la frente; hembra rojiza con dos líneas oscuras | un macho y sus hembras recorren la roca, 5–75 m, y hurgan en la arena; se acercan al buzo y acuden cuando abre un erizo o una ostra (`hogfish`, `hogfish_male`) |
+| ✅ | Pez trompeta · Pacific trumpetfish | *Aulostomus chinensis* | 80 cm | largo y tieso, pardo con rayas o amarillo entero | cuelga cabeza abajo junto a los abanicos o caza pegado al lomo de un pez mayor (`trumpetfish`, `trumpetfish_yellow`) |
+| ✅ | Pez globo / tamborín · Guineafowl puffer | *Arothron meleagris* | 45 cm | negro con lunares blancos, o fase amarilla | lento, solitario, 1–25 m; muerde el coral y, acorralado, se hincha de agua (`puffer`, `puffer_golden`). Venenoso |
 | | Pez erizo · Spot-fin porcupinefish | *Diodon hystrix* | 70 cm | marrón claro con puntos negros, espinas | se infla al amenazarlo, reposa bajo cornisas |
 | | Pez cofre / pez caja · Spotted boxfish | *Ostracion meleagris* | 20 cm | cuerpo cúbico, azul (macho) o marrón con puntos blancos | nada con aletas pequeñas, 2–30 m |
-| | Morena verde / cebra · Galápagos & zebra morays | *Gymnothorax* spp., *Gymnomuraena zebra* | 1–1.5 m | verde oliva / bandas blancas y negras | asoma la cabeza desde grietas |
-| | Morena pinta · Jewel moray | *Muraena lentiginosa* | 60 cm | marrón con lunares amarillos bordeados de negro | grietas someras |
+| ✅ | Morenas verde, de puntos finos y cebra · Panamic green, fine-spotted & zebra morays | *Gymnothorax castaneus*, *G. dovii*, *Gymnomuraena zebra* | 1–1.7 m | verde oliva · parda oscura con puntos finos · parda rojiza con anillos blancos | de día asoma la cabeza por la puerta de su túnel y respira con la boca abierta; muerde a quien se queda encima; de noche sale a cazar (`moray_green`, `moray_dovii`, `moray_zebra`, `moray.gd`) |
+| ✅ | Morena pinta · Jewel moray | *Muraena lentiginosa* | 60 cm | marrón con lunares amarillos bordeados de negro | grietas someras, 1–25 m (`moray_jewel`) |
 | ✅ | Cabrilla bacalao / mero · Sailfin grouper (bacalao) | *Mycteroperca olfax* (casi **E**, vulnerable) | 1.2 m | marrón‑gris o fase dorada, aleta dorsal alta | depredador de fondo rocoso, 5–60 m; pesquería tradicional. Ronda despacio el jardín del islote Camaño (`grouper`) |
 | | Pargo negro · Dog snapper / Pacific dog snapper | *Lutjanus novemfasciatus* | 1 m | rojo‑oscuro, caninos visibles | cuevas y bajo cornisas |
 | | Pargo amarillo · Yellow snapper | *Lutjanus argentiventris* | 60 cm | cabeza rosada, cuerpo amarillo | grupos junto a roca |
@@ -78,7 +78,7 @@ Fuentes principales:
 | Estado | Especie | Científico | Tamaño | Notas |
 |---|---|---|---|---|
 | ✅ | Tiburón martillo festoneado · Scalloped hammerhead | *Sphyrna lewini* | 3–4 m | grandes cardúmenes en Darwin y Wolf; 10–60 m |
-| | Tiburón de Galápagos · Galápagos shark | *Carcharhinus galapagensis* | 3 m | gris‑bronce; aguas abiertas cerca de islas |
+| ✅ | Tiburón de Galápagos · Galápagos shark | *Carcharhinus galapagensis* | 3 m | gris‑bronce; laderas con corriente. Curioso: da vueltas al buzo; si lo persiguen avisa arqueando el lomo y bajando las aletas, y solo muerde a quien insiste (`galapagos_shark`) |
 | ✅ | Tiburón punta blanca de arrecife · Whitetip reef shark | *Triaenodon obesus* | 1.6 m | de día duerme en la arena de las cuevas; si el buzo se acerca sale, da una vuelta fuera y vuelve a su cama (`whitetip`, `cave_shark.gd`). Inofensivo |
 | | Tiburón punta negra · Blacktip shark | *Carcharhinus limbatus* | 1.5 m | aguas someras, crías en manglares |
 | | Tiburón ballena · Whale shark | *Rhincodon typus* | 12 m | Darwin y Wolf, junio–noviembre; casi todo hembras preñadas |
@@ -86,7 +86,7 @@ Fuentes principales:
 | | Tiburón tigre · Tiger shark | *Galeocerdo cuvier* | 4 m | ocasional |
 | | Tiburón cornudo de Galápagos · Galápagos bullhead shark | *Heterodontus quoyi* | 60 cm | pequeño, de fondo, con manchas |
 | ✅ | Raya águila moteada · Pacific white‑spotted eagle ray | *Aetobatus laticeps* (separada de *A. narinari*, que es del Atlántico) | 2.5 m de envergadura | dorso negro con puntos blancos; nada en grupos |
-| | Mantarraya gigante · Giant oceanic manta | *Mobula birostris* | 6 m | estaciones de limpieza; Cabo Douglas |
+| ✅ | Mantarraya gigante · Giant oceanic manta | *Mobula birostris* | 4–7 m | come junto a la superficie con los lóbulos desplegados y de día visita a los peces ángel para que la limpien; pasa sobre el buzo quieto (`manta`). En peligro; prohibida su pesca en Ecuador desde 2010 |
 | | Mobula / diablo · Munk's & Chilean devil rays | *Mobula munkiana*, *M. tarapacana* | 1–3 m | grupos, saltan fuera del agua |
 | | Raya dorada · Golden cownose ray | *Rhinoptera steindachneri* | 1 m | dorada, grupos de decenas en bahías |
 | | Raya látigo / pastinaca · Diamond stingray | *Hypanus dipterurus* | 1.5 m | enterrada en arena |
@@ -114,7 +114,7 @@ Fuentes principales:
 
 | Estado | Especie | Científico | Notas |
 |---|---|---|---|
-| | Pingüino de Galápagos **E** | *Spheniscus mendiculus* | 50 cm; el único pingüino que llega al hemisferio norte; **bucea** y caza sardinas, Isabela y Fernandina |
+| ✅ | Pingüino de Galápagos **E** | *Spheniscus mendiculus* | 50 cm; el único pingüino que llega al hemisferio norte. Ocho colonias: canal Bolívar, Isabela, Fernandina y unas parejas en Bartolomé y Floreana. Pescan juntos desde debajo del cardumen, saltan a tierra de pie, andan, se acicalan, jadean al mediodía, rebuznan y duermen en la lava (`penguin`, `rookery.gd`) |
 | | Cormorán no volador **E** | *Phalacrocorax (Nannopterum) harrisi* | alas atrofiadas; bucea por pulpos y anguilas; Fernandina/Isabela |
 | | Piquero de patas azules | *Sula nebouxii excisa* | patas azul turquesa, danza de cortejo; **se zambulle en picado** |
 | | Piquero de Nazca | *Sula granti* | blanco con máscara negra, pico naranja |
@@ -172,12 +172,12 @@ Fuentes principales:
 
 | Estado | Especie | Científico | Notas |
 |---|---|---|---|
-| | Zayapa / cangrejo rojo de las rocas | *Grapsus grapsus* | rojo‑naranja brillante sobre la lava negra de la orilla (icónico) |
+| ✅ | Zayapa / cangrejo rojo de las rocas | *Grapsus grapsus* | rojo‑naranja sobre la lava negra de la orilla; las crías, casi negras. Raspa algas con las pinzas y huye de lado, saltando de piedra en piedra, en todas las costas de lava (`zayapa`) |
 | | Cangrejo fantasma | *Ocypode* spp. | playas de arena |
-| | Langosta espinosa verde / roja | *Panulirus gracilis*, *P. penicillatus* | grietas de noche |
+| ✅ | Langosta espinosa verde / roja | *Panulirus gracilis*, *P. penicillatus* | de día, varias bajo una cornisa con las antenas fuera; de noche andan por el fondo y, sorprendidas, huyen de espaldas a coletazos (`spiny_lobster_green`, `spiny_lobster_red`). En veda: no se comen |
 | ✅ | Langostino de Galápagos (langosta sin pinzas) · Slipper lobster | *Scyllarides astori* | plana, acorazada, rojiza, con las antenas en forma de pala; de día bajo cornisas, en grietas y en las paredes de las cuevas, a menudo cabeza abajo; de noche sale a la roca. Se come (`slipper_lobster`, `sea_food.gd`) |
 | ✅ | Percebe gigante / bellota de mar | *Megabalanus peninsularis* | racimos de conos volcánicos de seis placas con estrías rosa‑morado sobre blanco, en roca somera (hasta unos 14 m): casi todos cerrados con su tapa clara, algunos abanicando los cirros oscuros y alguna concha vacía, donde viven los trambollos (`barnacle`) |
-| | Pulpo de Galápagos | *Octopus oculifer* (**E**) | cambia color, en roca |
+| ✅ | Pulpo de Galápagos | *Octopus oculifer* (casi **E**: también en Socorro y Clarión) | vive en un hueco con conchas vacías en la puerta; cambia de color y de relieve, se pone blanco, suelta tinta y huye a chorro; caza sobre todo al atardecer y al amanecer (`octopus`) |
 | | Calamar de Humboldt | *Dosidicus gigas* | aguas profundas, de noche |
 | ✅ | Pepino de mar de Galápagos | *Isostichopus fuscus* | pardo con verrugas naranjas, en roca y arena (`sea_cucumber`) |
 | ✅ | Erizo lápiz | *Eucidaris galapagensis* (**E**) | el gran ramoneador de los arrecifes rocosos: caparazón pardo rojizo con bandas claras y púas gruesas y romas sobre un collar liso, cubiertas de película de algas y costra coralina rosa; en cimas y paredes de roca y en la arena al pie (`pencil_urchin`) |
@@ -212,6 +212,6 @@ Fuentes principales:
 
 1. **Iguana marina** también en las costas de Fernandina e Isabela, no solo en Camaño: `MarineIguana.colony` necesita allí sus propias laderas (`Camano.PASTURES`).
 2. **Lobo marino** y **pez murciélago** fuera de Camaño: en las bahías de arena y junto a los jardines de anguilas.
-3. **Manta** y **pez luna** en zonas concretas (puntos de interés); **langostas espinosas** en las cuevas.
-4. **Pingüino** y **piquero de patas azules** zambulléndose desde la superficie.
-5. Orilla: **zayapas** rojas sobre la lava, iguanas tomando sol (ya las hay en el islote Camaño), lobos marinos en la playa.
+3. **Pez luna** y **mobulas** en zonas concretas (puntos de interés); **jureles** en remolino donde hay corriente.
+4. **Piquero de patas azules** y **pelícano** zambulléndose desde la superficie; **cormorán no volador** en las mismas costas que los pingüinos.
+5. Cinco peces más que se ven en casi cada buceo: pez erizo, pez cofre, doncella arcoíris, pez halcón y pez mariposa barbero.

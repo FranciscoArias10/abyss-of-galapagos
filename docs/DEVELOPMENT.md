@@ -72,7 +72,9 @@ nada.
 - `scripts/main.gd` (`Game`): construye terreno, agua, decoración, recursos,
   hábitat, jugador, wraiths, HUD, audio, mapa y menú; ciclo día/noche,
   atmósfera según profundidad, muerte y reaparición; **todas las banderas de
-  prueba** (sección 5) y el mapa de teclas (`setup_input`).
+  prueba** (sección 5) y el mapa de teclas (`setup_input`). Fuera del agua los ojos
+  se hacen a la luz (`_air`): un sol cálido de sombras nítidas y menos exposición,
+  porque con la luz de bajo el agua el paisaje salía quemado.
 
 ### Mundo
 - `terrain.gd`: archipiélago real a escala 1:100 (4×4 km). La costa sale de
@@ -137,7 +139,11 @@ nada.
   y 1 en el 11 %. Los bloques sueltos y el cascajo se agrupan con él (cada
   uno se queda con 0,15 + 0,85 × campo y se prueban 2,4 veces más): pocos en
   los claros y parches rocosos en las zonas densas, con la vida de cada roca
-  encima.
+  encima. `DENS`: montículos de lava **huecos de verdad**, con alguien dentro
+  (túneles para las morenas, una cornisa para las langostas, una cámara para el
+  pulpo); por dónde va cada hueco lo dice `assets/reef/rocks/dens.json`, que escribe
+  `make_volcanic_rocks.py`. `put` asienta una piedra donde se le pida: así pone
+  `Rookery` la lava de las colonias de pingüinos.
 - `formations.gd` (`Formations`): las grandes formaciones volcánicas del resto
   del mapa. Como mucho una por cuadro de 96 m, buscada la primera vez que
   alguien pregunta por él según la pendiente y la profundidad (`WILD`), y
@@ -152,22 +158,53 @@ nada.
 - `fauna.gd` (`Fauna`): **los animales**. `Fauna.mesh(id)` da la malla de
   `assets/fauna/<id>.glb` con su piel pintada y el shader `fauna.gdshader`; la
   tabla `SWIM` dice cómo se mueve cada uno (largo de la onda del cuerpo, cuánto
-  barre la cola, dónde se articulan las aletas o las patas). Todos salen del
+  barre la cola, dónde se articulan las aletas o las patas); `shader_of` elige el
+  shader de los que tienen algo propio (morena, cangrejo, pulpo, manta, pingüino) y
+  `rig` lee dónde están las patas de los que andan. Todos salen del
   taller de Blender `make_fauna.py` (sección 4.1). El usuario los pidió
   **realistas, no de caricatura**: proporciones reales y piel pintada mirando
   fotos de la especie, nunca primitivas con colores lisos.
 - **Los animales tienen el día del animal real** (el usuario lo pidió así:
   comportamiento copiado del vivo, y que ninguno atraviese nada). Antes de
   tocar uno, lee la cabecera de su script y mira qué hace la especie.
-  - `sea_creature.gd` (`KINDS`: martillo, raya águila, tortuga, bacalao y lobo
-    marino). Cada uno pasa por estados (`MOODS`): deambular, visitar al buzo,
-    respirar, comer, descansar, atacar o estar en tierra. Los martillos van en
+  - `sea_creature.gd` (`KINDS`: martillo, raya águila, tortuga, bacalao, lobo
+    marino, tiburón de Galápagos, manta y pingüino). Cada uno pasa por estados
+    (`MOODS`): deambular, visitar al buzo, respirar, comer, descansar, atacar o
+    estar en tierra, entre otros. Los martillos van en
     grupo de día (`company()`) y se dispersan de noche; la raya baja a la arena
     y excava con el hocico entre una nube de limo; la tortuga pasta, respira y
     duerme en el fondo; el mero caza al amanecer y al atardecer; los lobos
     marinos juegan de día y de noche están en tierra (`bed`, `Camano.hauls()`).
     `TRUNK` es la parte sólida de cada uno; `_find_place` busca un sitio del
-    fondo en el que quepa.
+    fondo en el que quepa. Las demás tablas: cuánto deja a las rocas (`ROOM`), cuánto
+    le dejan los otros animales (`BERTH`), hasta qué fondo se acerca (`SHOAL`), cuánto
+    se dobla y se inclina al girar (`SUPPLE`, `LEAN`).
+    Un animal con vida propia es una subclase que cambia `_mind` (cómo quiere nadar
+    ahora) y, si hace falta, `_wary` (si guarda distancia con el buzo), `_draught` (a
+    cuánto se queda de la superficie) y `_pace`; de no chocar se sigue encargando
+    `SeaCreature`:
+    - `galapagos_shark.gd`: curioso, da vueltas al buzo; a quien va a por él lo avisa
+      (`WARN`: lomo arqueado, aletas abajo), huye, y solo si se insiste muerde una vez.
+      De noche caza.
+    - `manta.gd`: por la mañana, al atardecer y de noche come junto a la superficie con
+      los lóbulos desplegados (`SKIM`); de día visita a los peces ángel, que suben a
+      limpiarla (`CLEAN`), y pasa por encima del buzo que se está quieto.
+    - `penguin.gd` y `rookery.gd`: ocho colonias (`COLONIES`). Duermen en la lava, salen
+      al amanecer, descansan juntos flotando, bajan juntos a pescar desde debajo del
+      cardumen y vuelven de un salto que acaba de pie. `Rookery` pone la lava, tantea
+      desde arriba dónde se puede estar de pie, por dónde se pasa y por dónde se entra y
+      se sale del agua (`chart`, un poco por fotograma), y reparte los sitios para que
+      nadie se ponga donde hay otro (`free_spot`, `taken`, `bird_at`, `aside`).
+  - `reef_life.gd` (`ReefLife`, uno por chunk): coloca y mueve a los que viven sueltos,
+    solo mientras el buzo está cerca.
+    - `reef_fish.gd`: la damisela defiende su césped, las viejas acuden cuando se abre un
+      erizo, el pez globo se infla si está acorralado y el pez trompeta caza escondido
+      tras otro pez. Los sargentos son un cardumen (`fish_school.gd`).
+    - `dweller.gd`: quien tiene un hueco (`Seabed.DENS`) o no se aleja de su sitio.
+      `moray.gd` (el cuerpo sigue la línea por la que ha ido la cabeza), `octopus.gd` +
+      `octopus_body.gd` (ocho brazos sin huesos, cada uno una cadena de puntos que se
+      apoya en lo que hay) y, sobre patas, `walker.gd` + `crawler.gd` (cada pie se queda
+      donde se posó hasta que toca levantarlo): `spiny_lobster.gd` y `zayapa.gd`.
   - `fish_school.gd` (cardúmenes con MultiMesh). `HABITS`: a qué paso van,
     cuánto se quedan en un sitio, si bajan a comer a la roca y qué hacen de
     noche (dispersarse o dormir). Cuántos hay y a qué profundidad:
@@ -191,9 +228,12 @@ nada.
   (`Caves.crust`). Los
   bancos de peces rodean y sobrevuelan los hitos (`Seabed.out_of_landmarks`),
   su centro tampoco cruza caras, y cada 0,3 s 18 rayos guardan las caras de
-  roca de alrededor como planos que ningún pez pasa. Para que cuesten poco,
-  los bancos a más de 120 m y las criaturas a más de 160 m se ocultan y se
-  mueven solo cada 0,25 s (con el tiempo acumulado). Cada pez comprueba las
+  roca de alrededor como planos que ningún pez pasa. Un rayo que empieza dentro
+  de una roca no la ve (`hit_back_faces = false`): si importa, prueba los dos
+  sentidos. Para que cuesten poco, los bancos a más de 120 m y las criaturas a más
+  de 160 m se ocultan y duermen en `FarOff` (`far_off.gd`), una cola que los
+  despierta una vez por segundo para que sigan con su día: son un millar, y
+  preguntar en cada fotograma si seguían lejos costaba 1 ms. Cada pez comprueba las
   rocas y la base solo si el banco tiene huellas o módulos cerca, y la ola
   solo si está a menos de 0,7 m de `Water.lowest_surface()`. En el canal los
   scripts bajaron de ~41 ms a ~6 ms por fotograma.
@@ -212,8 +252,9 @@ nada.
 - **Partida nueva.** Volver al menú principal recarga la escena, pero las
   `static var` de las clases siguen como estaban. Lo que sea de una partida (roca
   de cuevas ya cargada, minerales puestos una vez, suelo despejado por una base,
-  comida cogida) se borra en `forget()` de `Caves`, `Formations`, `WorldDecor` y
-  `SeaFood`, que `Game._ready` llama antes de construir el terreno. Si añades
+  comida cogida) se borra en `forget()` de `Caves`, `Formations`, `WorldDecor`,
+  `SeaFood`, `ReefLife` y `FarOff`, que `Game._ready` llama antes de construir el
+  terreno. Si añades
   otra cosa así, dale su `forget()`.
 - **Capas de colisión.** 1: suelo, rocas, cuevas y madera de Camaño. 2: módulos de
   la base. 4: menas. 8: jugador. 16 (`WorldDecor.LIVING`): corales, esponjas y
@@ -390,7 +431,9 @@ depósito Mk2 para ver el fondo y volver).
   agua oscura) y `tex()` las rasteriza una vez al tamaño pedido. La interfaz
   **no usa emojis**: un símbolo nuevo se añade aquí como capas.
   `ui_style.gd` (estilo de menús),
-  `species_data.gd` (catálogo de especies marinas con estado de peligro y comestibilidad),
+  `species_data.gd` (catálogo de especies marinas con estado de peligro y comestibilidad;
+  `preview(id)` da el modelo del juego en su postura natural: el pingüino de pie, la
+  morena ondulando, la langosta con las antenas en alto),
   `inventory_ui.gd` (`InventoryUI`: proyección holográfica del ordenador de
   muñeca con paneles de esquinas cortadas (`StyleBoxFlat` con
   `corner_detail = 1`), pestañas con icono y tecla, tarjetas con nombre,
@@ -405,13 +448,16 @@ depósito Mk2 para ver el fondo y volver).
 - `audio.gd`: buses Music/SFX, filtro bajo el agua, `muffle(k)` (el oído que se
   va al ahogarse) y `cave(k)` (el eco de una cueva). Los sonidos se sintetizan
   con `tools/gen_audio.py` (no hay archivos de audio descargados), también el
-  latido y la última bocanada (`heartbeat.wav`, `drown.wav`).
+  latido, la última bocanada (`heartbeat.wav`, `drown.wav`) y el rebuzno del
+  pingüino (`penguin_bray.wav`; `Penguin.BRAY` abre el pico a la vez).
 - `map_view.gd`: además de las islas, marca las cuevas en el mapa grande y en el
   pequeño.
 
 ### Shaders (`shaders/`)
 `water_surface` + `waves.gdshaderinc` (océano, refracción, espuma, ventana de
-Snell), `seafloor` (arena de verdad: ondas que se bifurcan, granos, conchas y
+Snell; los destellos del sol y de la luna los calcula su propio `light()`, y
+`afloat_*` son los animales que flotan, que da `Game._mark_afloat`: sin ellos la
+espuma de la orilla los pintaba de blanco), `seafloor` (arena de verdad: ondas que se bifurcan, granos, conchas y
 guijarros según la zona, coladas de lava que asoman con el borde comido por la
 arena, césped de algas y cáusticas; fuera del agua, la tierra seca con el color
 de `Terrain.color_for`), `volcanic_rock`
@@ -422,14 +468,18 @@ chorretones; una alfombra de césped de algas en las caras que miran
 arriba (el musgo del fondo en coordenadas de mundo, por manchas, menos en lo
 hondo y nunca en grietas) y una falda de arena que sigue el plano real del fondo bajo
 cada roca, con el color del terreno; ambos van en los datos de instancia del
-MultiMesh, ver `Seabed.skirt_data`), `rock` (basalto triplanar de fumarolas y
+MultiMesh, ver `Seabed.skirt_data`; fuera del agua, lava negra y seca, con la película
+de algas solo donde llegan las olas y manchas de guano encima), `rock` (basalto triplanar de fumarolas y
 columnas), `god_rays` (haces de sol bajo el agua, ver abajo), `flora` (corales,
 palmas marinas, anguilas jardineras… opacos con Early-Z), `algae_cutout` (césped de roca,
 *Caulerpa* y *Sargassum* recortados por alfa que ondean con la corriente; sube
 la cobertura según el mip que muestrea y, con `foliage_normals`, sombrea cada
 mata como una sola masa por las dos caras), `fauna.gdshaderinc` (la piel de los animales: aletas que
 dejan pasar la luz, flancos que reflejan el agua, cuerpo que ondula, aletas y
-patas que se articulan; la usan `fauna` y, con mandíbula y luces, `wraith`),
+patas que se articulan; la usan `fauna` y, con bloques propios, los que tienen algo
+más: `eel`, un cuerpo a lo largo de una línea; `shell`, patas; `octopus`, brazos y
+colores que cambian; `manta`, lóbulos que se enrollan; `penguin`, que se pone de pie;
+`wraith`, mandíbula y luces),
 `carpet`, `wood` y `garden.gdshaderinc` (las algas y los mangles de Camaño), `ore` (cristales
 facetados), `cave_rock` (la roca de las cuevas: por dentro del tubo no manda la
 gravedad sino el flujo de la lava; costras de esponja en la penumbra, limo en el
@@ -503,13 +553,20 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `fauna_common.py`: cada cuerpo o aleta es una rejilla de puntos con su trozo de
   textura, y cada texel sabe en qué parte del animal cae, así que la piel se
   pinta con funciones del lugar (escamas, líneas, branquias, ojo). Las especies:
-  `fauna_fish.py` (peces de arrecife), `fauna_big.py` (tiburones, raya, tortuga,
-  lobo marino), `fauna_garden.py` (caballito, murciélago), `fauna_shell.py`
+  `fauna_fish.py` y `fauna_reef.py` (peces de arrecife), `fauna_big.py` (tiburones,
+  raya, tortuga, lobo marino), `fauna_eel.py` (las cuatro morenas), `fauna_crab.py`
+  (langostas espinosas y zayapa, con un `<id>_rig.json` que dice dónde están sus
+  patas), `fauna_octopus.py`, `fauna_manta.py`, `fauna_penguin.py`,
+  `fauna_garden.py` (caballito, murciélago), `fauna_shell.py`
   (langostino, erizo verde y ostra perlera, y lo que la mano se lleva a la boca de
   los dos primeros: erizo abierto, huevas, cola y carne), `fauna_iguana.py` y
   `fauna_wraith.py` (el único inventado). UV2 lleva el movimiento: x cuánto sigue
   a su articulación, y cuál es; el glTF la guarda del revés (en el shader,
-  `part = 1.0 - UV2.y`). Para verlo sin abrir el juego ni importar:
+  `part = 1.0 - UV2.y`): 0..1 aleta, 1 y 2 miembros, 3 mandíbula o cabeza, 5 + i/16
+  pata, 6 pinza, 7 antena, 8 cola, 9..10 lóbulo de la manta, 10..33 pulpo. El pulpo
+  y la manta van sin LOD (`CARDS` en `texture_imports.py`): el pulpo guarda los ocho
+  brazos en el mismo sitio y el simplificador los cosería; los lóbulos de la manta,
+  modelados planos, los hacía astillas. Para verlo sin abrir el juego ni importar:
   `godot --path . -s tools/fauna_viewer.gd -- iguana --view=side,head --out=C:/ruta/a.png`
   (con `FAUNA_DRAFT=0.5`, texturas a la mitad, tarda segundos). Después:
   importar, `python tools/texture_imports.py` e importar otra vez.
@@ -523,8 +580,10 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   nunca el del cuerpo sin más, y `head=1.8` le da más textura que al resto. Evita
   los contornos negros, el ojo de círculos perfectos y la boca de una sola raya.
   **Especie nueva**: su función en uno de esos archivos, su línea en
-  `Fauna.SWIM`, quién la mueve (`SeaCreature.KINDS`, un cardumen o un script
-  propio) y su ficha en `species_data.gd`.
+  `Fauna.SWIM`, quién la mueve (una subclase de `SeaCreature`, un `Dweller`, una
+  clase de `ReefFish` o un cardumen), quién la coloca (`WorldDecor._fish`,
+  `ReefLife.settle`), su sitio en `FishSchool.GIVE_WAY` si es grande, su ficha en
+  `species_data.gd` y su fila en `galapagos_species.md`. Termina con `--life_check`.
 - `make_camano.py [-- cells sheet ground plants wood bark map]`: el jardín del
   islote Camaño → `assets/camano/`. `camano_algae.py` modela cada brote de alga
   hasta el último filamento y lo fotografía; de esa hoja se recortan las matas
@@ -546,7 +605,8 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   grieta navegable con dos bloques encajados como puentes (`lava_fissure_0`),
   una pared con cornisas y huecos por debajo (`lava_wall_0`), un arrecife de
   bloques con un paso por debajo (`lava_reef_0`) y lava almohadillada
-  (`pillow_mound_0`), de 4.800 a 14.000 triángulos. Cada roca es un campo de
+  (`pillow_mound_0`), de 4.800 a 14.000 triángulos; y las guaridas
+  (`lava_den_0..4`), montículos con un túnel, una cornisa o una cámara. Cada roca es un campo de
   distancia en numpy (capas de lava desiguales, planos de fractura, grietas
   que serpentean, se estrechan con la profundidad y se apagan en sus
   extremos) → malla de alta resolución → máscaras por vértice (arista,
@@ -679,7 +739,10 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--tp` | cámara detrás del buzo (solo depuración) |
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
 | `--specimens=id,id [--dist=M]`, `--school=id`, `--sealife=tipo [--dist=M]` | animales de `assets/fauna` en fila, un cardumen delante, o la cámara junto a uno de los que deambulan |
-| `--track=tipo [--which=N] [--beside=x,y,z]` | la vista sigue al más cercano (`sea_lion`, `grouper`, `iguana`, `wraith`…) e imprime a qué distancia y qué hace; `--which`, siempre al mismo; `--beside`, la cámara va a su lado |
+| `--track=tipo [--which=N] [--beside=x,y,z]` | la vista sigue al más cercano (`sea_lion`, `penguin`, `damselfish`, `zayapa`, `iguana`, `wraith`…) e imprime a qué distancia y qué hace; `--which`, siempre al mismo; `--beside`, la cámara va a su lado (`"1,0.5,1;9:0.3,0.2,0.3;11:stay"`: más cerca desde el segundo 9 y quieta desde el 11) |
+| `--mood=estado` | con `--track`: lo mantiene en ese estado (`feed`, `warn`, `skim`, `clean`…; el pingüino, `stand`, `preen`, `pant`, `doze`, `lie`, `shake`, `call`, `walk`, o lo manda a `home`, `ready` o `visit`) |
+| `--shots_while=estado,...` | con `--track` y `--shot`: una captura cada dos fotogramas mientras hace eso (`leap`) |
+| `--visit=tipo[,N] [--from=2.0] [--around=GRADOS]` | el buzo delante de la puerta del N-ésimo que vive en un hueco (`moray_green`, `octopus`, `spiny_lobster_red`…); `--from=3.0,0.6,4,9` lo acerca de 3 a 0,6 m entre los segundos 4 y 9 |
 | `--fish=tipo[,N] [--fishdist=M]` | la cámara junto al N-ésimo cardumen de esa especie más cercano |
 | `--forage=tipo[,N] [--forage_dist=M]` | pone al buzo donde alcanza la N-ésima comida de ese tipo (`sea_lettuce`, `edible_clam`, `green_urchin`, `slipper_lobster`) más cercana a `--pos`, mirándola; con `--press=interact@1`, la coge |
 | `--quality=0..3` | calidad gráfica solo para esa ejecución (3 = Ultra) |
@@ -755,8 +818,9 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   ms): salida 10,6 / 6,6; junto a la boca de la cueva del canal 10,7 / 10,0;
   dentro del pozo 12,8 / 9,0; en las salas 12–13 / 4–7; en las cámaras
   profundas, sin sol ni terreno, 6,4 / 7,1. El límite para 60 FPS es 16,6.
-  En Ultra (`--quality=3`, lo que usa el usuario): salida 22–24; jardín de Camaño
-  24–27; ladera de las iguanas 20,5; fumarolas con el Wraith 17,5.
+  En Ultra (`--quality=3`, lo que usa el usuario): salida 22–24 / 8; jardín de Camaño
+  21–27 / 6; colonias de pingüinos 14–15 / 6–8; ladera de las iguanas 20,5; fumarolas
+  con el Wraith 17,5.
   El tiempo de GPU cambia hasta 5 ms
   de una ejecución a otra con la misma escena: compara A/B alternando y
   repitiendo. Para desglosarlo por pasada (prepase de profundidad, sombras,
@@ -779,7 +843,7 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 ## 7. Ideas pendientes (ya habladas con el usuario)
 - Trepar a las rocas al salir del agua: los clips `swim_to_edge`, `climb`,
   `climb_up` ya están reconvertidos en `anims.glb` pero no se usan.
-- Más especies del catálogo `docs/galapagos_species.md` (manta, pez luna,
-  pingüino, piquero, zayapas...).
+- Más especies del catálogo `docs/galapagos_species.md`: quedan 68 marinas (pez luna,
+  jureles, mobulas, tiburón ballena, piqueros, cormorán, delfines...).
 - Menú de vestuario (el sistema de ropa ya existe), pelo.
 - Confirmar la licencia del cuerpo base antes de subir a GitHub.
