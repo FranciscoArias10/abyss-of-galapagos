@@ -188,7 +188,9 @@ nada.
       De noche caza.
     - `manta.gd`: por la mañana, al atardecer y de noche come junto a la superficie con
       los lóbulos desplegados (`SKIM`); de día visita a los peces ángel, que suben a
-      limpiarla (`CLEAN`), y pasa por encima del buzo que se está quieto.
+      limpiarla (`CLEAN`), y pasa por encima del buzo que se está quieto. Los martillos
+      también: uno del banco cada vez deja a los demás y da vueltas despacio sobre los
+      barberos (`SeaCreature._keep_company`, `CLEANED`, `spot`: dónde pica cada uno).
     - `penguin.gd` y `rookery.gd`: ocho colonias (`COLONIES`). Duermen en la lava, salen
       al amanecer, descansan juntos flotando, bajan juntos a pescar desde debajo del
       cardumen y vuelven de un salto que acaba de pie. `Rookery` pone la lava, tantea
@@ -200,7 +202,11 @@ nada.
     solo mientras el buzo está cerca.
     - `reef_fish.gd`: la damisela defiende su césped, las viejas acuden cuando se abre un
       erizo, el pez globo se infla si está acorralado y el pez trompeta caza escondido
-      tras otro pez. Los sargentos son un cardumen (`fish_school.gd`).
+      tras otro pez. El pez erizo duerme de día bajo su cornisa (`ReefLife._ledge`) y sale de
+      noche (`_prowl`); el macho del pez cofre va de hembra en hembra y al atardecer sube
+      con una a desovar (`_court`); el pez halcón vive posado (`SIT`) y salta de asiento en
+      asiento (`_find_seat`; ensaya antes el salto entero, `_hop_clear`). Sargentos,
+      doncellas y barberos son cardúmenes (`fish_school.gd`).
     - `dweller.gd`: quien tiene un hueco (`Seabed.DENS`) o no se aleja de su sitio.
       `moray.gd` (el cuerpo sigue la línea por la que ha ido la cabeza; si el buzo, otro
       animal o el camino que ya ha elegido otra morena se cruzan en el suyo, busca otro, y
@@ -210,7 +216,10 @@ nada.
       donde se posó hasta que toca levantarlo): `spiny_lobster.gd` y `zayapa.gd`.
   - `fish_school.gd` (cardúmenes con MultiMesh). `HABITS`: a qué paso van,
     cuánto se quedan en un sitio, si bajan a comer a la roca y qué hacen de
-    noche (dispersarse o dormir). Cuántos hay y a qué profundidad:
+    noche (dispersarse o dormir). Las doncellas dan arrancones (`DARTS`), llevan unos
+    pocos machos azules (`_males`), acuden a lo que abre el buzo (`_feasts`) y desovan
+    a mediodía (`_spawn`); los de `CLEANERS` suben al animal grande que espera. Cuántos
+    hay y a qué profundidad:
     `WorldDecor.SCHOOLS`; `reef_point` les elige una zona con vida.
   - `cave_shark.gd`: los puntas blancas descansan de día en cuevas y bajo las
     formaciones (`WorldDecor._resting_sharks`) y salen de ronda de noche.
@@ -556,7 +565,8 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `fauna_common.py`: cada cuerpo o aleta es una rejilla de puntos con su trozo de
   textura, y cada texel sabe en qué parte del animal cae, así que la piel se
   pinta con funciones del lugar (escamas, líneas, branquias, ojo). Las especies:
-  `fauna_fish.py` y `fauna_reef.py` (peces de arrecife), `fauna_big.py` (tiburones,
+  `fauna_fish.py`, `fauna_reef.py` y `fauna_reef2.py` (peces de arrecife; las púas del pez
+  erizo las levanta `porcupine.gdshader`), `fauna_big.py` (tiburones,
   raya, tortuga, lobo marino), `fauna_eel.py` (las cuatro morenas), `fauna_crab.py`
   (langostas espinosas y zayapa, con un `<id>_rig.json` que dice dónde están sus
   patas), `fauna_octopus.py`, `fauna_manta.py`, `fauna_penguin.py`,
@@ -742,12 +752,13 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--tp` | cámara detrás del buzo (solo depuración) |
 | `--anim=CLIP --animt=S --animpause --animd= --animyaw=` | ver un clip delante de la cámara |
 | `--specimens=id,id [--dist=M]`, `--school=id`, `--sealife=tipo [--dist=M]` | animales de `assets/fauna` en fila, un cardumen delante, o la cámara junto a uno de los que deambulan |
-| `--track=tipo [--which=N] [--beside=x,y,z]` | la vista sigue al más cercano (`sea_lion`, `penguin`, `damselfish`, `zayapa`, `iguana`, `wraith`…) e imprime a qué distancia y qué hace; `--which`, siempre al mismo; `--beside`, la cámara va a su lado (`"1,0.5,1;9:0.3,0.2,0.3;11:stay"`: más cerca desde el segundo 9 y quieta desde el 11) |
+| `--track=tipo [--which=N] [--beside=x,y,z]` | la vista sigue al más cercano (`sea_lion`, `penguin`, `damselfish`, `zayapa`, `iguana`, `wraith`…) e imprime a qué distancia y qué hace; `--which`, siempre al mismo; `--beside`, la cámara va a su lado (`"1,0.5,1;9:0.3,0.2,0.3;11:stay"`: más cerca desde el segundo 9 y quieta desde el 11). Con un cardumen (`rainbow_wrasse`, `barberfish`…) sigue al pez N del más cercano, y `--beside` va en ejes del mundo |
 | `--mood=estado` | con `--track`: lo mantiene en ese estado (`feed`, `warn`, `skim`, `clean`…; el pingüino, `stand`, `preen`, `pant`, `doze`, `lie`, `shake`, `call`, `walk`, o lo manda a `home`, `ready` o `visit`) |
 | `--shots_while=estado,...` | con `--track` y `--shot`: una captura cada dos fotogramas mientras hace eso (`leap`) |
 | `--visit=tipo[,N] [--from=2.0] [--around=GRADOS]` | el buzo delante de la puerta del N-ésimo que vive en un hueco (`moray_green`, `octopus`, `spiny_lobster_red`…); `--from=3.0,0.6,4,9` lo acerca de 3 a 0,6 m entre los segundos 4 y 9 |
 | `--fish=tipo[,N] [--fishdist=M]` | la cámara junto al N-ésimo cardumen de esa especie más cercano |
 | `--forage=tipo[,N] [--forage_dist=M]` | pone al buzo donde alcanza la N-ésima comida de ese tipo (`sea_lettuce`, `edible_clam`, `green_urchin`, `slipper_lobster`) más cercana a `--pos`, mirándola; con `--press=interact@1`, la coge |
+| `--scatter=S` | en el segundo S los peces creen que el buzo ha abierto algo de comer delante de él |
 | `--quality=0..3` | calidad gráfica solo para esa ejecución (3 = Ultra) |
 | `--near=malla [--near_dist=M] [--near_t=S]` | cámara delante del modelo con ese nombre más cercano a la salida (o a `--pos`), encuadrado según su tamaño (o a M metros); con `--near_t` lo busca en el segundo S, para lo que vive en una cueva, que tarda en poblarse |
 | `--site=ID[,N] --at=x,y,z --to=x,y,z` | pone la cámara junto a la formación o la cueva N de ese diseño, en sus propias coordenadas (la primera galería corre hacia +x; y = 0 es el borde de la boca). Con `--exact --hover` |

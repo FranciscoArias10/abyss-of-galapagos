@@ -356,6 +356,56 @@ const ENTRIES := [
 		"desc": "Negro con cientos de puntos blancos, o amarillo entero en su fase dorada. Rema despacio con las aletas y muerde el coral con el pico. Si se ve acorralado traga agua hasta quedar redondo como un balón.",
 	},
 	{
+		"id": "porcupinefish",
+		"name": "Pez Erizo",
+		"sci": "Diodon hystrix",
+		"status": "protected",
+		"badge": "VENENOSO · NO COMER",
+		"edible_text": "VENENOSO — La piel y las vísceras llevan tetrodotoxina, un veneno mortal.",
+		"depth": "2 – 50 m (Cuevas y cornisas)",
+		"desc": "Pasa el día bajo una cornisa y sale de noche, solo, a partir erizos, caracoles y cangrejos con su pico. Si se asusta traga agua hasta quedar como un balón y se le levantan todas las púas, que de normal lleva pegadas al cuerpo.",
+	},
+	{
+		"id": "boxfish",
+		"name": "Pez Cofre Moteado",
+		"sci": "Ostracion meleagris",
+		"status": "protected",
+		"badge": "VENENOSO · NO COMER",
+		"edible_text": "VENENOSO — Asustado suelta por la piel un veneno que puede matar a otros peces.",
+		"depth": "1 – 30 m (Rocas y corales)",
+		"desc": "Va metido en una caja de placas de hueso: rema con las aletas sin doblar el cuerpo. El macho es azul con lunares naranjas; las hembras, casi negras con puntos blancos. Al atardecer él sube con una de ellas a desovar.",
+	},
+	{
+		"id": "rainbow_wrasse",
+		"name": "Doncella Arcoíris",
+		"sci": "Thalassoma lucasanum",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — Demasiado pequeña; limpia de restos el arrecife.",
+		"depth": "2 – 25 m (Rocas poco profundas)",
+		"desc": "Nunca está quieta. Las más, amarillas y con dos franjas oscuras; unas pocas se vuelven machos azules de collar amarillo. Llega en bandada en cuanto el buzo abre un erizo o una ostra, y hacia el mediodía varias suben de golpe a desovar.",
+	},
+	{
+		"id": "hawkfish",
+		"name": "Pez Halcón de Manchas",
+		"sci": "Cirrhitichthys oxycephalus",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · ARRECIFE",
+		"edible_text": "No comestible — Cazador diminuto de los corales.",
+		"depth": "1 – 40 m (Corales y rocas)",
+		"desc": "Sin vejiga natatoria, se hunde si deja de nadar: vive posado, apoyado en los radios gruesos de sus aletas, en lo alto de un coral o una roca. Desde ahí se lanza a por camarones y peces pequeños y vuelve a su sitio, o salta a otro.",
+	},
+	{
+		"id": "barberfish",
+		"name": "Pez Mariposa Barbero",
+		"sci": "Johnrandallia nigrirostris",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · LIMPIADOR",
+		"edible_text": "No comestible — Quita los parásitos a tiburones y mantas.",
+		"depth": "3 – 40 m (Rocas con corriente)",
+		"desc": "El limpiador de Galápagos. Cada grupo tiene su roca, y a ella acuden los tiburones martillo y las mantas: giran despacio mientras los barberos les picotean la piel. Es amarillo pálido, con una banda negra a lo largo del lomo y otra en la frente.",
+	},
+	{
 		"id": "trumpetfish",
 		"name": "Pez Trompeta",
 		"sci": "Aulostomus chinensis",
@@ -424,8 +474,8 @@ static func preview(kind: String) -> Array:
 
 
 static func preview_mesh(kind: String) -> Mesh:
-	if kind == "hogfish":
-		return Fauna.mesh("hogfish_male")
+	if kind in ["hogfish", "boxfish"]:
+		return Fauna.mesh(kind + "_male")
 	if Fauna.has(kind):
 		return Fauna.mesh(kind)
 	match kind:

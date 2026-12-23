@@ -33,7 +33,10 @@ documentación**. Estado a 2026-12-23. Si algo no cuadra con el código o con
   zayapa, tiburón de Galápagos, manta y pingüino. Cada una con la vida de la real,
   comprobada, y su ficha en la enciclopedia. De paso, fuera del agua hay un sol de
   verdad (antes salía quemado) y se corrigieron los destellos y la espuma del mar.
-- **Especies marinas: 52 en el juego, 68 pendientes** en `galapagos_species.md`
+- **Cinco peces más** (2026-12-23; el usuario: «Sí, sigue»): pez erizo, pez cofre
+  (hembra y macho), doncella arcoíris (rayada y macho azul), pez halcón y pez
+  mariposa barbero. Los martillos van ya a que los barberos los limpien.
+- **Especies marinas: 57 en el juego, 63 pendientes** en `galapagos_species.md`
   (al final, por dónde seguir). Añadir más está hablado, no pedido.
 - Desde eb165d1 todo está solo en local. El usuario pidió un push una vez; no
   es permiso para los siguientes.
@@ -56,10 +59,10 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 | `scripts/camano.gd`, `marine_iguana.gd` | 24, 43 | el islote: `level`, `clear`, `stones`, `animals`; las iguanas |
 | `tools/blender/fauna_common.py`, `fauna_*.py` | 22, 19–91 | el taller de los animales y cada especie |
 | `scripts/sea_food.gd` | 15 | la comida: `sow`, `Bed`, `tend`, `KINDS` |
-| `scripts/sea_creature.gd`, `fish_school.gd` | 40, 19 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`) |
+| `scripts/sea_creature.gd`, `fish_school.gd` | 43, 23 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`) |
 | `scripts/galapagos_shark.gd`, `manta.gd` | 6, 10 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
 | `scripts/penguin.gd`, `rookery.gd` | 38, 21 | el pingüino en el agua y en tierra; sus colonias (`COLONIES`, `chart`) |
-| `scripts/reef_life.gd`, `reef_fish.gd` | 11, 27 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta |
+| `scripts/reef_life.gd`, `reef_fish.gd` | 16, 43 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta, pez erizo, pez cofre, pez halcón |
 | `scripts/moray.gd`, `octopus.gd` + `octopus_body.gd` | 21, 30 + 12 | los que viven en un hueco de la lava |
 | `scripts/walker.gd`, `crawler.gd`, `spiny_lobster.gd`, `zayapa.gd` | 6, 4, 13, 14 | los que andan: camino, patas, langosta, cangrejo |
 | `scripts/seabed.gd` | 39 | rocas y anclaje: `layout`, `FORMATIONS`, `DENS`, `eco_field` |
@@ -80,24 +83,25 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
   `CAVE_PACE` en `player.gd`), cuánto alumbra la linterna (`TORCH_GAIN`), hilo
   guía (`CaveLife._line`). Dónde están: `Caves.SITES`, buscando antes con
   `scout_caves.gd`.
-- **Coste de los peces:** distancias de `fish_school.gd` (120 m) y
-  `sea_creature.gd` (160 m).
+- **Coste de los peces:** distancias de `fish_school.gd` (120 m; los de menos de
+  20 cm, 400 veces su largo) y `sea_creature.gd` (160 m).
 - **Más o menos de una especie nueva:** `ReefLife` (`PUFFER`, `CRABS`, `OCTOPUSES`,
-  `MORAYS`…), `Rookery.COLONIES` y `WorldDecor._fish` (tiburones y mantas).
+  `MORAYS`, `HAWKFISH`, `BOXFISH`, `PORCUPINEFISH`…), `Rookery.COLONIES`,
+  `WorldDecor._fish` (tiburones y mantas) y `_wrasses_and_barbers`.
 
 ## Valores de referencia (2026-12-23)
 - `check_caves --every`: 25 cuevas, 0 fallos. `scout_caves --check`: todas caben.
 - `check_seabed`: 0,2–0,4 % de plantas mal puestas (el límite es 0,5 %).
 - `--fauna_check`: 0 cruces de animales y bancos (1,7 millones de pasos en 95 s);
-  hasta 5 roces de peces sueltos. `--life_check`: todo a 0 al amanecer, a mediodía y
+  0 o 1 roce de peces sueltos. `--life_check`: todo a 0 al amanecer, a mediodía y
   al anochecer, en la salida, las colonias, Isabela y Floreana (si dos pingüinos
   echan a correr a la vez pueden rozarse una décima de segundo).
 - `check_food`: mediana de 12–17 m a la comida más cercana, 0 mal puestas.
 - `--gputime` a 1080p, GPU / scripts en ms: salida 10,6 / 6,6; salas de las
   cuevas 12–13 / 4–7; cámaras profundas 6,4 / 7,1.
-- En Ultra (lo que usa el usuario): salida 22–24 ms de GPU; jardín de Camaño
+- En Ultra (lo que usa el usuario): salida 23–24,5 ms de GPU; jardín de Camaño
   21–29; colonias de pingüinos 14–15; ladera de las iguanas 20–21; fumarolas con el
-  Wraith 17,5. Scripts, de 5 a 8 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
+  Wraith 17,5. Scripts, de 5 a 9 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
 - Presupuesto en triángulos: matas 400, corales 1.500, formaciones 14.000,
   peces 2.500, animales grandes 4.500–11.500, langostas espinosas 14.300, el
   Wraith 18.000, el pulpo 27.500 (42.000 con ventosas, solo de cerca).
@@ -171,6 +175,10 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --site=cav
   `cast_motion` no cuenta la roca que la esfera ya toca al salir: una morena
   atravesaba el borde de su propia puerta. Lanza además una fina y un rayo
   (`Moray._free`).
+- `hit_back_faces = false` y una forma convexa esconden un choque según el sentido
+  del rayo: `--life_check` mira ya en los dos, y así salieron roces que no se veían.
+- Un pez que salta (`ReefFish._hop_clear`) ensaya antes todo el salto con el cuerpo
+  como lo llevará en cada momento. Comprobar solo el camino del centro no basta.
 - En los registros busca también `WARNING` y `ERROR`, no solo `SCRIPT ERROR`: un
   aviso de `looking_at` delató peces colgados de cabeza toda la noche.
 - Dos ventanas de Godot que arrancan a la vez: una puede morir. La segunda, 4 s después.
