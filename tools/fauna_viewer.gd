@@ -21,6 +21,9 @@ const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 s
 	"lobsea": [48.0, 16.0, 0.46, Vector3(0, 0.05, -0.05), true], "lobback": [140.0, 28.0, 0.34, Vector3(0, 0.04, 0.03), false], "lobflip": [90.0, 6.0, 0.36, Vector3(0, 0.03, -0.03), true], "loblegs": [60.0, 10.0, 0.16, Vector3(0.07, 0.03, -0.07), false],
 	"crabface": [14.0, 8.0, 0.15, Vector3(0, 0.030, -0.03), false], "crabside": [62.0, 16.0, 0.20, Vector3(0, 0.028, 0.0), false], "crabtop": [90.0, 80.0, 0.20, Vector3(0, 0.03, 0.0), false],
 	"crabback": [150.0, 38.0, 0.17, Vector3(0, 0.03, 0.0), false], "crabclose": [24.0, 12.0, 0.085, Vector3(0.0, 0.034, -0.035), false], "crabstep": [35.0, 14.0, 0.22, Vector3(0, 0.028, 0.0), false],
+	"octside": [90.0, 14.0, 0.44, Vector3(0, 0.03, 0.0), false], "octfront": [35.0, 28.0, 0.50, Vector3(0, 0.02, 0.0), false], "octtop": [90.0, 82.0, 0.60, Vector3(0, 0.02, 0.0), false],
+	"octhead": [74.0, 12.0, 0.17, Vector3(0, 0.045, 0.02), false], "octeye": [80.0, 6.0, 0.060, Vector3(0.015, 0.046, -0.012), false], "octback": [150.0, 30.0, 0.30, Vector3(0, 0.04, 0.05), false],
+	"octarm": [40.0, 24.0, 0.18, Vector3(0.10, 0.01, -0.10), false], "octsea": [48.0, 16.0, 0.52, Vector3(0, 0.03, 0.0), true],
 	"face": [66.0, 5.0, 0.17, 0.115, false], "jaw": [58.0, 2.0, 0.30, 0.10, false], "mouth": [14.0, 2.0, 0.24, 0.08, false], "abyss": [38.0, 6.0, 0.62, 0.22, true],
 	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
 
@@ -82,6 +85,8 @@ func _picture(id: String, path: String) -> void:
 	m.set_shader_parameter("look_tex", texture(dir + "_look.png"))
 	if Fauna.shader_of(id) == "shell":
 		Fauna.rig_up(m, id)
+	elif id == "octopus":
+		OctopusBody.still(m)
 	var box := mesh.get_aabb()
 	var tall := box.size.y > box.size.z                     # a seahorse: its head is at the top
 	var size := maxf(maxf(box.size.z, box.size.x), box.size.y * 1.35)
@@ -110,7 +115,14 @@ func _picture(id: String, path: String) -> void:
 	var fish := MeshInstance3D.new()
 	fish.mesh = mesh
 	fish.material_override = m
+	fish.custom_aabb = AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE) if id == "octopus" else AABB()
 	vp.add_child(fish)
+	if id == "octopus":
+		var cups := MeshInstance3D.new()
+		cups.mesh = mesh_of(dir + "_cups.glb")
+		cups.material_override = m
+		cups.custom_aabb = fish.custom_aabb
+		fish.add_child(cups)
 	var cam := Camera3D.new()
 	cam.near = 0.01
 	cam.fov = 28.0

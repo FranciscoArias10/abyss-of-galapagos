@@ -14,6 +14,7 @@ const GOLDEN := 0.14         # how many of the puffers are in their golden phase
 const YELLOW := 0.25         # and of the trumpetfish in their yellow one
 const GREEN := 0.25          # how many of the ledges have green spiny lobsters instead of red ones
 const CRABS := 0.9           # zayapas to each large rock out of the water
+const OCTOPUSES := 0.75      # how many of the round holes have an octopus in them
 ## Who lives in the tunnels of Seabed.DENS, and how many of each ten
 const MORAYS := {"lava_den_0": {"moray_green": 5, "moray_dovii": 3, "moray_zebra": 2}, "lava_den_3": {"moray_green": 4, "moray_dovii": 4, "moray_zebra": 2}, "lava_den_4": {"moray_jewel": 10}}
 
@@ -26,6 +27,7 @@ var _middle := Vector3.ZERO
 var _reach := 0.0
 var _awake := false
 var _puffs: Array[GPUParticles3D] = []
+var _ink: GPUParticles3D
 
 
 static func forget() -> void:
@@ -160,6 +162,48 @@ func _fill_dens(rocks: Array, key: Vector2i) -> void:
 					_house(l)
 
 
+		elif e["id"] == "lava_den_2" and rng.randf() < OCTOPUSES:
+			var o := Octopus.new()
+			o.setup(xf * (d["line"] as PackedVector3Array), (d["doors"] as Vector2i).x, rng.randi())
+			_house(o)
+			_leftovers(o, rng)
+
+
+## What an octopus has left before its door: shells of pearl oysters and urchins, clean and open.
+func _leftovers(o: Octopus, rng: RandomNumberGenerator) -> void:
+	var out := Vector3(o._out.x, 0.0, o._out.z).normalized()
+	var kinds := [[], []]
+	for i in rng.randi_range(6, 10):
+		var p := o.home + out * rng.randf_range(0.26, 0.95) + out.cross(Vector3.UP) * rng.randfn(0.0, 0.20)
+		var y := Seabed.ground_y(p.x, p.z)
+		var up := Terrain.normal_at(p.x, p.z)
+		var rock := Seabed.rock_below(p.x, p.z, o.home.y + 0.1, y)
+		if not rock.is_empty():
+			y = (rock["position"] as Vector3).y
+			up = rock["normal"]
+		if o.home.y - y > 0.75 or up.y < 0.6:
+			continue
+		var urchin := rng.randf() < 0.35
+		var s := rng.randf_range(0.42, 0.72)
+		var tilt := up.rotated(Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU), rng.randf_range(0.05, 0.45))
+		(kinds[1 if urchin else 0] as Array).append(Transform3D(Seabed.basis_up(tilt.normalized(), rng.randf() * TAU, s), Vector3(p.x, y, p.z) + up * (0.007 if urchin else 0.004)))
+	for k in 2:
+		if (kinds[k] as Array).is_empty():
+			continue
+		var m := MultiMeshInstance3D.new()
+		m.multimesh = MultiMesh.new()
+		m.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		m.multimesh.mesh = AssetFactory.reef_mesh("oyster_held_0") if k == 0 else AssetFactory.mesh_from_scene(load("res://assets/fauna/urchin_open.glb"), "urchin_open")
+		m.material_override = AssetFactory.held_food_material(["oyster_held_0", "urchin_open"][k])
+		m.multimesh.instance_count = kinds[k].size()
+		for i in kinds[k].size():
+			m.multimesh.set_instance_transform(i, kinds[k][i])
+		m.top_level = true
+		m.visibility_range_end = 16.0
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(m)
+
+
 ## Zayapas on the rocks that stand out of the water.
 func _people_shore(rocks: Array, key: Vector2i) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -211,6 +255,16 @@ func _process(delta: float) -> void:
 		f.live(delta, pl, space)
 	for w in dwellers:
 		w.live(delta, pl, space)
+
+
+## The cloud an octopus leaves behind.
+func ink(at: Vector3) -> void:
+	if _ink == null:
+		_ink = AssetFactory.silt_puff(1.15, Color(0.040, 0.026, 0.024, 0.78))
+		_ink.top_level = true
+		add_child(_ink)
+	_ink.global_position = at
+	_ink.restart()
 
 
 ## A puff of sand where one of them has put its nose in.

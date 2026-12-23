@@ -16,7 +16,8 @@ textures it changed.
 
 The importer also makes levels of detail for every model, which for tufts of
 cards means leaving a card out here and there: the ones in CARDS go without
-(their far versions are models of their own).
+(their far versions are models of their own). So does the octopus, whose eight arms
+are stored in the same place: put together, they would be sewn to each other.
 """
 import glob
 import os
@@ -46,13 +47,14 @@ SETS = [
     # the animals' skins (make_fauna.py): their edges are painted past what is cut away
     ("assets/fauna/*_albedo.png", 2, DATA),
     ("assets/fauna/*_look.png", 2),
+    ("assets/fauna/octopus_look.png", 2, DATA),      # (its blue is the drawing of the skin)
     ("assets/fauna/*_normal.png", 1),
     # the garden of Camaño (make_camano.py): heights and ranks in the alphas
     ("assets/camano/*_albedo.png", 2, DATA),
     ("assets/camano/*_normal.png", 1),
 ]
 
-CARDS = ["assets/camano/*_fur.glb", "assets/camano/*_far.glb", "assets/camano/*_[0-9].glb"]
+CARDS = ["assets/camano/*_fur.glb", "assets/camano/*_far.glb", "assets/camano/*_[0-9].glb", "assets/fauna/octopus*.glb"]
 WOOD = ("tree", "branch")          # but the trunks themselves, solid, may be simplified
 
 PARAMS = """compress/mode=2
@@ -137,14 +139,14 @@ def main():
     for glb in models:
         if write_model(glb):
             print("updated", os.path.relpath(glb, ROOT))
-    changed = 0
-    total = 0
+    how = {}                      # the last pattern that names a texture is the one that counts
     for pattern, normal, *data in SETS:
-        for png in sorted(glob.glob(os.path.join(ROOT, pattern))):
-            total += 1
-            if write_import(png, normal, bool(data)):
-                changed += 1
-                print("updated", os.path.relpath(png, ROOT))
+        how.update({png: (normal, bool(data)) for png in glob.glob(os.path.join(ROOT, pattern))})
+    changed, total = 0, len(how)
+    for png, (normal, data) in sorted(how.items()):
+        if write_import(png, normal, data):
+            changed += 1
+            print("updated", os.path.relpath(png, ROOT))
     print("%d of %d textures %s" % (changed, total, "would change" if DRY else "updated"))
 
 

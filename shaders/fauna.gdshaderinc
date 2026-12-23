@@ -1,8 +1,9 @@
 // The skin and the swimming of the painted animals (assets/fauna, tools/blender/make_fauna.py):
 // fauna.gdshader for most of the real ones, eel.gdshader (#define JAW, SPINE) for the morays,
 // which have a jaw to open and a body that lies along a line, shell.gdshader (#define LEGS)
-// for lobsters and crabs, whose feet stand where they are set down, wraith.gdshader (#define
-// JAW, WRAITH) for the Vent Wraith, with a jaw and lights of its own.
+// for lobsters and crabs, whose feet stand where they are set down, octopus.gdshader (#define
+// ARMS), all of it soft and of a colour that changes, wraith.gdshader (#define JAW, WRAITH) for
+// the Vent Wraith, with a jaw and lights of its own.
 // Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
 // (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
 // The head points down -Z (z_head) and the body bends in a wave that grows toward the tail;
@@ -102,6 +103,25 @@ instance uniform vec4 horns = vec4(0.0);   // the right antenna up and outwards,
 instance uniform vec4 claws = vec4(0.0);   // the same of its claws
 instance uniform float flex = 0.0;         // the tail curled under the body (radians)
 #endif
+#ifdef ARMS
+// Eight arms and a body, each along a line of points that scripts/octopus_body.gd draws, in the
+// space of the node, with the way its back points at each of them, as long as there is daylight
+// there. tools/blender/fauna_octopus.py explains UV2 (10 + i an arm, 20 + i + w the web beyond
+// it, 30 the body, 31 and 32 what does not bend, 33 + h papillae) and the maps
+uniform vec3 line_at[136];             // 16 of each arm, then 8 of the body
+uniform vec3 line_up[136];
+uniform float grown = 1.0;
+uniform float breath = 0.0;            // how much fuller its mantle is
+uniform float eye_roll = 0.0;          // turns its eyes so that the pupils stay level (radians)
+uniform float rough_skin = 0.0;        // 0: smooth, 1: every papilla up
+uniform vec3 net_tone = vec3(0.050, 0.015, 0.009);      // its colours now: of the dark net...
+uniform vec3 patch_tone = vec3(0.57, 0.48, 0.35);       // ...and of the pale patches in it
+uniform float spread = 0.22;           // how far the net grows over the patches (0..1)
+uniform float cloud = 0.0;             // bands of dark that run over it
+const vec3 EYE_AT = vec3(0.0196, 0.0102, 0.0);
+const vec3 EYE_LOOK = vec3(0.9426, 0.3205, 0.0943);
+varying float day;
+#endif
 #ifdef WRAITH
 instance uniform float glow = 1.0;
 instance uniform vec4 glow_color : source_color = vec4(0.25, 0.9, 1.0, 1.0);
@@ -156,7 +176,82 @@ mat3 raised(vec2 way, float side) {
 }
 #endif
 
+#ifdef ARMS
+// Where a line of points, from `first` to `last`, is k points along it: its axes there (its
+// right, its back, onwards) and how much daylight there is.
+vec3 on_line(int first, int last, float k, out mat3 axes, out float light) {
+	float n = float(last - first);
+	k = clamp(k, 0.0, n);
+	int i = first + int(min(floor(k), n - 1.0));
+	float f = k - float(i - first);
+	vec3 a = line_at[max(i - 1, first)], b = line_at[i], c = line_at[i + 1], d = line_at[min(i + 2, last)];
+	vec3 m = i == first ? c - b : 0.5 * (c - a);
+	vec3 q = i + 1 == last ? c - b : 0.5 * (d - b);
+	float g = f * f;
+	vec3 on = normalize(b * (6.0 * g - 6.0 * f) + m * (1.0 - 4.0 * f + 3.0 * g) + c * (6.0 * f - 6.0 * g) + q * (3.0 * g - 2.0 * f));
+	vec3 up = mix(line_up[i], line_up[i + 1], f);
+	light = length(up);
+	vec3 side = normalize(cross(on, up));
+	axes = mat3(side, cross(side, on), on);
+	return b * (1.0 - 3.0 * g + 2.0 * g * f) + m * (f - 2.0 * g + g * f) + c * (3.0 * g - 2.0 * g * f) + q * (g * f - g);
+}
+#endif
+
 void vertex() {
+#ifdef ARMS
+	float part = 1.0 - UV2.y;
+	vec3 T = TANGENT;
+	mat3 r;
+	float sun = 1.0;
+	if (part < 20.0) {
+		int i = int(part - 9.5) * 16;
+		vec3 at = on_line(i, i + 15, UV2.x * 15.0, r, sun);
+		VERTEX.xy += NORMAL.xy * rough_skin * 0.0011 * (1.0 - UV2.x) * textureLod(look_tex, UV, 2.0).b;
+		VERTEX = at + r * vec3(VERTEX.xy, 0.0) * grown;
+		NORMAL = r * (NORMAL * vec3(1.0, 1.0, -1.0));
+		T = r * (T * vec3(1.0, 1.0, -1.0));
+	} else if (part < 29.0) {
+		// a sheet from the flank of one arm to that of the next, that sags between them
+		float w = part - 20.0;
+		int i = int(w + 0.005);
+		w = clamp((w - float(i)) / 0.96, 0.0, 1.0);
+		int j = (i + 1) % 8;
+		mat3 s;
+		float other;
+		vec3 a = on_line(i * 16, i * 16 + 15, UV2.x * 15.0, r, sun);
+		vec3 b = on_line(j * 16, j * 16 + 15, UV2.x * 15.0, s, other);
+		a += (r[0] * VERTEX.x + r[1] * VERTEX.y) * grown;
+		b += (s[1] * VERTEX.y - s[0] * VERTEX.x) * grown;
+		vec3 up = normalize(mix(r[1], s[1], w));
+		vec3 on = normalize(mix(r[2], s[2], w));
+		vec3 across = b - a;
+		vec3 n = cross(across, on);
+		n = normalize((dot(n, up) < 0.0 ? -n : n) + up * 0.004);
+		sun = mix(sun, other, w);
+		VERTEX = mix(a, b, w) - up * VERTEX.z * grown;
+		NORMAL = normalize(n * NORMAL.y + normalize(across) * NORMAL.x);
+		T = on;
+	} else {
+		vec3 at = on_line(128, 135, UV2.x * 7.0, r, sun);
+		if (part > 31.5 && part < 32.5) {
+			vec3 side = vec3(VERTEX.x < 0.0 ? -1.0 : 1.0, 1.0, 1.0);
+			mat3 q = about(EYE_LOOK * side, eye_roll * side.x);
+			VERTEX = EYE_AT * side + q * (VERTEX - EYE_AT * side);
+			NORMAL = q * NORMAL;
+			T = q * T;
+		}
+		bool bends = part < 30.5 || part > 32.5;
+		if (bends) {
+			VERTEX.xy *= 1.0 + breath * smoothstep(0.32, 0.60, UV2.x) * (1.0 - smoothstep(0.90, 1.0, UV2.x));
+			float high = part > 32.5 ? (part - 33.0) / 0.9 * 0.012 * rough_skin - 0.0020 : rough_skin * 0.0018 * textureLod(look_tex, UV, 2.0).b;
+			VERTEX.xy += (part > 32.5 ? normalize(VERTEX.xy) : NORMAL.xy) * high;
+		}
+		VERTEX = at + r * vec3(VERTEX.xy, bends ? 0.0 : -VERTEX.z) * grown;
+		NORMAL = r * (NORMAL * vec3(1.0, 1.0, -1.0));
+		T = r * (T * vec3(1.0, 1.0, -1.0));
+	}
+	day = sun;
+#else
 	float L = max(body_length, 0.01);
 	float t = clamp((VERTEX.z - z_head) / L, 0.0, 1.0);
 	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -382,6 +477,7 @@ void vertex() {
 		T = r * T;
 	}
 #endif
+#endif
 	TANGENT = normalize(T - NORMAL * dot(T, NORMAL));
 	BINORMAL = cross(NORMAL, TANGENT) * (dot(BINORMAL, BINORMAL) > 0.0 ? sign(dot(cross(NORMAL, TANGENT), BINORMAL) + 0.0001) : 1.0);
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -398,6 +494,14 @@ void fragment() {
 	vec3 n = normalize(TANGENT * nm.x + BINORMAL * nm.y + NORMAL * nm.z);
 	NORMAL = n;
 	thin = look.r;
+#ifdef ARMS
+	// every patch of its skin is as pale as the net round it lets it be
+	float dark_net = spread + cloud * (0.5 + 0.5 * sin(dot(wp, vec3(41.0, 23.0, 34.0)) - TIME * 5.5));
+	vec3 now = mix(net_tone, patch_tone, smoothstep(dark_net - 0.15, dark_net + 0.15, look.b)) * 1.6;
+	skin.rgb *= mix(vec3(1.0), now, clamp(skin.a * 2.0 - 1.0, 0.0, 1.0));
+	look.b = 0.0;
+	ALPHA = 1.0;
+#endif
 
 	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float dark = cave_dark(at);
@@ -414,7 +518,7 @@ void fragment() {
 	ROUGHNESS = clamp(mix(look.g + 0.25 * dark, 0.95, dry), 0.08, 1.0);
 	SPECULAR = wet * (1.0 - 0.6 * dark) * (1.0 - 0.75 * dry);
 	AO = 1.0 - 0.66 * dark;
-#ifdef SPINE
+#if defined(SPINE) || defined(ARMS)
 	AO *= day;
 	look.b *= day;
 #endif
@@ -440,7 +544,7 @@ void light() {
 	float lit = clamp(ndl, 0.0, 1.0);
 	float boost = LIGHT_IS_DIRECTIONAL ? 1.0 + caus * caustic_strength : 1.0;
 	vec3 e = ATTENUATION * LIGHT_COLOR;
-#ifdef SPINE
+#if defined(SPINE) || defined(ARMS)
 	e *= LIGHT_IS_DIRECTIONAL ? day : mix(0.35, 1.0, day);
 #endif
 	if (!LIGHT_IS_DIRECTIONAL) {

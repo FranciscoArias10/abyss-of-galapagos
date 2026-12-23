@@ -582,11 +582,16 @@ func _process(delta: float) -> void:
 			c = _tracked if is_instance_valid(_tracked) else c
 		if c and args.has("beside"):
 			# test: --beside=x,y,z --hover: the camera goes along with it, that far to its right, over and behind it
-			var o := String(args["beside"]).split_floats(",")
-			var at := c.global_position + Basis(Vector3.UP, c.global_rotation.y) * Vector3(o[0], o[1], o[2])
-			at.y = maxf(at.y, Seabed.ground_y(at.x, at.z) + 0.3)
-			var off := at - player.camera.global_position
-			player.global_position += off * (1.0 - exp(-2.5 * delta) if off.length() < 6.0 else 1.0)
+			# (--beside="1,0.5,1;9:0.3,0.2,0.3;11:stay": nearer from second 9 on, and still from second 11)
+			var o := PackedFloat64Array()
+			for part in String(args["beside"]).split(";"):
+				if not part.contains(":") or _t >= float(part.get_slice(":", 0)):
+					o = part.get_slice(":", part.get_slice_count(":") - 1).split_floats(",", false) if not part.ends_with("stay") else PackedFloat64Array()
+			if o.size() == 3:
+				var at := c.global_position + Basis(Vector3.UP, c.global_rotation.y) * Vector3(o[0], o[1], o[2])
+				at.y = maxf(at.y, Seabed.ground_y(at.x, at.z) + 0.3)
+				var off := at - player.camera.global_position
+				player.global_position += off * (1.0 - exp(-2.5 * delta) if off.length() < 6.0 else 1.0)
 		if c:
 			var to := c.global_position - player.camera.global_position
 			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))

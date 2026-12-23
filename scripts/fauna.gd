@@ -55,6 +55,7 @@ const SWIM := {
 	"spiny_lobster_red": {"brightness": 1.30, "amp": 0.0, "flutter": 0.0, "wet": 0.45},
 	"spiny_lobster_green": {"brightness": 1.25, "amp": 0.0, "flutter": 0.0, "wet": 0.45},
 	"zayapa": {"brightness": 0.68, "amp": 0.0, "flutter": 0.0, "wet": 0.35},
+	"octopus": {"brightness": 0.62, "wet": 0.40},
 	# the invented one, driven by vent_wraith.gd
 	"wraith": {"brightness": 1.0, "wave_len": 7.0, "amp": 0.55, "flutter": 0.055, "flutter_speed": 2.6, "wet": 0.75, "caustic_strength": 0.8,
 			"jaw_hinge": Vector3(0.0, -0.37, -0.82), "jaw_max": 0.62, "skull": -0.30},
@@ -66,7 +67,11 @@ static var _rigs := {}
 
 
 static func shader_of(id: String) -> String:
-	return "wraith" if id == "wraith" else ("eel" if id.begins_with("moray") else ("shell" if id.begins_with("spiny") or id == "zayapa" else "fauna"))
+	if id.begins_with("moray"):
+		return "eel"
+	if id.begins_with("spiny") or id == "zayapa":
+		return "shell"
+	return id if id in ["wraith", "octopus"] else "fauna"
 
 
 static func has(id: String) -> bool:
@@ -87,6 +92,15 @@ static func mesh(id: String) -> Mesh:
 	return out
 
 
+## The mesh of a model that goes with another one, without a skin of its own.
+static func bare(id: String) -> Mesh:
+	if not _meshes.has(id):
+		var scene := (load("res://assets/fauna/%s.glb" % id) as PackedScene).instantiate()
+		_meshes[id] = (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		scene.free()
+	return _meshes[id]
+
+
 static func _skin(id: String, box: AABB) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/%s.gdshader" % shader_of(id))
@@ -99,6 +113,8 @@ static func _skin(id: String, box: AABB) -> ShaderMaterial:
 		m.set_shader_parameter(k, SWIM[id][k])
 	if shader_of(id) == "shell":
 		rig_up(m, id)
+	elif id == "octopus":
+		OctopusBody.still(m)
 	return m
 
 
