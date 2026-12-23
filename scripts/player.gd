@@ -29,7 +29,7 @@ const SWIM_MIN_PITCH := -1.48 # full downward pitch while diving underwater
 const SUIT_REPAIR_COST := {"titanium": 1, "copper": 1}
 const FOOD_ITEMS := {
 	"sea_lettuce": {"name": "Alga Comestible (Ulva)", "hunger": 28.0, "health": 18.0, "desc": "Lechuga de mar verde recolectada del arrecife. Restaura +28 hambre y +18 salud."},
-	"edible_clam": {"name": "Ostra Perlera", "hunger": 42.0, "health": 32.0, "desc": "Ostra perlera del Pacífico (Pinctada mazatlanica), con nácar por dentro. Vive sujeta a las paredes de roca, hasta 35 m. Restaura +42 hambre y +32 salud."},
+	"edible_clam": {"name": "Ostra Perlera", "hunger": 42.0, "health": 32.0, "desc": "Ostra perlera del Pacífico (Pinctada mazatlanica), con nácar por dentro. Vive sujeta a las paredes de roca, hasta 38 m. Restaura +42 hambre y +32 salud."},
 	"green_urchin": {"name": "Erizo Verde", "hunger": 16.0, "health": 10.0, "desc": "Erizo verde (Lytechinus semituberculatus). Se abre en dos y se comen sus cinco lenguas de huevas. Vive en grupos sobre la roca somera. Restaura +16 hambre y +10 salud."},
 	"slipper_lobster": {"name": "Langostino de Galápagos", "hunger": 60.0, "health": 45.0, "desc": "Langosta sin pinzas (Scyllarides astori) con mucha carne en la cola. De día se esconde bajo las cornisas y en las cuevas; de noche sale a comer. Restaura +60 hambre y +45 salud."},
 }

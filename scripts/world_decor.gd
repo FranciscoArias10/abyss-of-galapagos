@@ -98,6 +98,12 @@ static func clear_flora(box: AABB) -> void:
 				mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), tr.origin))
 
 
+## A new game: the base is gone, and what grew where it stood is back.
+static func forget() -> void:
+	_cleared.clear()
+	_busy = false
+
+
 static func _is_cleared(p: Vector3) -> bool:
 	for b in _cleared:
 		if b.has_point(p):
@@ -157,7 +163,7 @@ const FOOT := {
 	"sea_star": [0.07, 0.006, 1.0, 0.04], "sea_cucumber": [0.09, 0.008, 1.0, 0.07], "garden_eel": [0.02, 0.0, 0.3, 0.38],
 	"slipper_lobster": [0.085, 0.002, 1.0, 0.06],
 	# food (SeaFood)
-	"ulva": [0.05, 0.02, 0.5, 0.36], "pearl_oyster": [0.034, 0.002, 1.0, 0.11], "green_urchin": [0.028, 0.002, 1.0, 0.05],
+	"ulva": [0.05, 0.02, 0.5, 0.20], "pearl_oyster": [0.034, 0.002, 1.0, 0.11], "green_urchin": [0.028, 0.002, 1.0, 0.05],
 }
 ## Metres round the opening of a submarine cave left to what grows on its own rock (CaveLife).
 const CAVE_RIM := 7.6

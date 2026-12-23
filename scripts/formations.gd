@@ -60,6 +60,15 @@ static func site(k: Vector2i) -> Array:
 	return _sites[k]
 
 
+## A new game: the minerals under them are there again (WorldDecor puts them in once).
+static func forget() -> void:
+	for e: Dictionary in Seabed._landmarks:
+		e.erase("stocked")
+	for k: Vector2i in _sites:
+		for e: Dictionary in _sites[k]:
+			e.erase("stocked")
+
+
 ## Finds the squares round p that nobody has asked about yet, one a call: so that
 ## they are never all looked for in the frame the diver comes near.
 static func scout(p: Vector3) -> void:

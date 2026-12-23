@@ -85,6 +85,9 @@ func _init() -> void:
 
 func _ready() -> void:
 	instance = self
+	# back from the main menu: what the game before this one left in the classes
+	for c: Script in [Caves, Formations, WorldDecor, SeaFood]:
+		c.call("forget")
 	rng.seed = 20261213
 	_parse_args()
 	setup_input()
@@ -1132,7 +1135,7 @@ func _flora_gallery(page: int) -> void:
 		if id != "mats":
 			items.append(id)
 	items.sort()
-	items.append_array(["ore:edible_clam", "ore:sea_lettuce"])
+	items.append("ore:sea_lettuce")
 	var fwd := -player.global_transform.basis.z
 	fwd.y = 0.0
 	fwd = fwd.normalized()
@@ -1367,7 +1370,7 @@ func _solid_check() -> void:
 			var c := box.get_center()
 			var by := [box.size.x, box.size.y, box.size.z]
 			by.sort()
-			if c.distance_to(player.global_position) > 45.0 or by[1] < 0.35 or by[2] > 40.0:
+			if c.distance_to(player.global_position) > (13.0 if _animal(n) else 45.0) or by[1] < 0.35 or by[2] > 40.0:
 				continue
 			var through := true
 			for d: Vector3 in [Vector3.UP, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
@@ -1384,6 +1387,15 @@ func _solid_check() -> void:
 				seen[id][2] = c
 	for id: String in seen:
 		print("[Test] solid: %-26s %4d, gone through %4d%s" % [id, seen[id][0], seen[id][1], "  e.g. at %.1f,%.1f,%.1f" % [seen[id][2].x, seen[id][2].y, seen[id][2].z] if seen[id][1] > 0 else ""])
+
+
+## Part of an animal: its body is only there for a diver within some metres (SeaCreature.wake).
+func _animal(n: Node) -> bool:
+	while n and n != self:
+		if n is SeaCreature or n is MarineIguana:
+			return true
+		n = n.get_parent()
+	return false
 
 
 func _hide_rocks_in(box: AABB) -> void:

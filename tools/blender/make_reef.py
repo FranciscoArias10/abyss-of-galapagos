@@ -779,20 +779,84 @@ def generate_pearl_oyster_texture():
     save_pbr_set("pearl_oyster", alb, h, rough, ao, nrm_strength=5.0, em_mask=em)
 
 
+ULVA_REACH = 0.47           # radius of a blade, in widths of its cell
+
+
+def _ulva_blade(k):
+    """The eight blades of sea lettuce of the sheet (cells of 1/2 x 1/4, the foot in the
+    middle below): half the angle it opens, and its outline without the ragged rim."""
+    rng = np.random.default_rng(14100 + k * 17)
+    half = rng.uniform(1.30, 1.50)
+    a, b, c = rng.uniform(0.0, math.tau, 3)
+    w3, w5, w8 = rng.uniform(0.05, 0.11), rng.uniform(0.04, 0.08), rng.uniform(0.015, 0.035)
+    narrow, tilt = rng.uniform(0.55, 0.85), rng.uniform(-0.10, 0.10)
+
+    def outline(th):
+        x = th / half
+        o = (1.0 - (1.0 - narrow) * np.abs(x) ** 1.7) * (1.0 + tilt * x)
+        o = o * (1.0 + w3 * np.sin(3.1 * th + a) + w5 * np.sin(5.3 * th + b) + w8 * np.sin(8.7 * th + c))
+        return np.minimum(o / 1.12, 1.0)
+    return half, outline
+
+
 def generate_ulva_texture():
-    """Sea lettuce sheet: soft mottling, lighter thin patches and fine
-    wrinkles, pale so the material tint sets the green."""
-    R = TEX_RES
-    u, v = _uv_grid(R)
-    n1 = tile_fbm(R, 6, 4, seed=1401)
-    n2 = tile_fbm(R, 20, 3, seed=1409)
-    _f1, edge = tile_worley(R, 30, seed=1413)
-    wrinkle = np.sin((u * 9.0 + v * 3.0 + n1 * 2.5) * math.tau) * 0.5 + 0.5
-    thin = np.clip((n1 - 0.58) * 4.0, 0.0, 1.0)
-    cells = np.clip(edge * 4.0, 0.0, 1.0)
-    g = 0.78 + 0.14 * n2 + 0.16 * thin - 0.06 * (1.0 - cells)
-    save_pbr_set("ulva", np.stack([g * 0.94, g, g * 0.86], axis=-1), 0.4 * wrinkle + 0.3 * n2 + 0.3 * cells,
-                 0.50 + 0.12 * n2, 0.85 + 0.15 * cells, nrm_strength=3.0)
+    """Sea lettuce (Ulva), eight blades laid flat: a smooth film two cells thick, olive green
+    and darker toward the foot, paler where it is thin; a rim torn into notches and little
+    points, a cleft or two, and the holes snails leave in it."""
+    R = 1024
+    yy, xx = np.mgrid[0:R, 0:R]
+    gx, gy = (xx + 0.5) / R, 1.0 - (yy + 0.5) / R
+    cloud, fine, soft = tile_fbm(R, 7, 4, seed=1401), tile_fbm(R, 48, 3, seed=1409), tile_fbm(R, 3, 3, seed=1417)
+    deep, mid, thin, rim_c = (np.array(c) / 255.0 for c in ((58, 88, 28), (98, 128, 48), (140, 158, 78), (172, 182, 116)))
+    rgb = np.ones((R, R, 3)) * mid
+    alpha, hgt = np.zeros((R, R)), np.full((R, R), 0.5)
+    for k in range(8):
+        rng = np.random.default_rng(14500 + k * 31)
+        half, outline = _ulva_blade(k)
+        cx, cy = (k % 2 + 0.5) / 2.0, (k // 2 + 0.03) / 4.0
+        px = 2.0 * (gx - cx) / ULVA_REACH                # 1 = as far as a blade reaches
+        py = 2.0 * (gy - cy) / ULVA_REACH
+        mine = (np.abs(gx - cx) < 0.25) & (gy >= k // 2 / 4.0) & (gy < (k // 2 + 1) / 4.0)
+        r, th = np.hypot(px, py), np.arctan2(px, py)
+
+        def wave(f, seed):                                # a noise along the rim
+            q = np.random.default_rng(seed).uniform(0.0, 1.0, 512)
+            t = (th + 2.0) * f
+            i = np.floor(t).astype(int)
+            u = t - i
+            u = u * u * (3.0 - 2.0 * u)
+            return q[i % 512] * (1.0 - u) + q[(i + 1) % 512] * u
+
+        rim = outline(np.clip(th, -half, half))
+        rim = rim - 0.034 * wave(9.0, 71 + k) - 0.014 * wave(26.0, 171 + k) - 0.007 * wave(70.0, 271 + k)
+        rim = rim - 0.075 * np.clip((wave(15.0, 371 + k) - 0.74) / 0.26, 0.0, 1.0) ** 1.4          # a bite here and there
+        inside = rim - r
+        for _ in range(int(rng.integers(1, 3))):         # clefts, from the rim inward
+            c, r0, w = rng.uniform(-0.8, 0.8) * half, rng.uniform(0.50, 0.78), rng.uniform(0.05, 0.13)
+            off = np.abs(th - c - 0.10 * np.sin(r * 9.0 + k)) * r
+            inside = np.minimum(inside, np.where(r > r0, off - w * (r - r0), 1.0))
+        inside = np.minimum(inside, (half - np.abs(th) + 0.05 * (wave(3.0, 471 + k) - 0.5)) * np.maximum(r, 0.05))
+        for _ in range(int(rng.integers(5, 10))):        # holes
+            c, r0 = rng.uniform(-0.85, 0.85) * half, rng.uniform(0.32, 0.86)
+            rad = 0.008 + 0.020 * rng.uniform() ** 2.5
+            d = np.hypot((px - r0 * np.sin(c)) * rng.uniform(0.7, 1.3), py - r0 * np.cos(c)) * (0.85 + 0.3 * cloud)
+            inside = np.minimum(inside, d - rad)
+        n = ULVA_REACH * R / 2.0                          # texels to a radius
+        cut = mine * np.clip(inside * n + 0.5, 0.0, 1.0)
+        fold = tile_value_noise(256, 16, 1500 + k)[(np.clip(r, 0, 1) * 40).astype(int) % 256, ((th + 2.0) * 60).astype(int) % 256]
+        fold = 0.5 + 0.5 * np.sin(th * 23.0 + 5.0 * soft + 2.0 * fold) * np.clip(r * 1.6, 0.0, 1.0)
+        c0 = deep + (mid - deep) * np.clip((r - 0.04) / 0.42, 0.0, 1.0)[..., None]
+        c0 = c0 + (thin - c0) * (0.70 * np.clip((r - 0.28) / 0.6, 0.0, 1.0) * np.clip((cloud - 0.30) * 2.0, 0.0, 1.0))[..., None]
+        c0 = c0 * (0.98 + 0.05 * (fold - 0.5) + 0.16 * (fine - 0.5) + 0.22 * (soft - 0.5))[..., None]
+        c0 = c0 + (rim_c - c0) * (0.55 * np.exp(-np.maximum(inside, 0.0) * n / 2.2) * np.clip(r * 2.0, 0.0, 1.0))[..., None]
+        near = mine & (inside * n > -6.0)
+        rgb = np.where(near[..., None], c0, rgb)
+        alpha = np.maximum(alpha, cut)
+        frill = np.sin(th * 31.0 + 3.0 * np.sin(th * 4.0 + k) + 4.0 * cloud) * np.clip((r / np.maximum(rim, 0.1) - 0.45) / 0.55, 0.0, 1.0) ** 1.6
+        hgt = np.where(near, 0.10 * fold + 0.60 * cloud + 0.10 * fine + 0.30 * frill, hgt)
+    save_png(os.path.join(TEX_OUT, "ulva_albedo.png"), np.concatenate([np.clip(rgb, 0.0, 1.0), alpha[..., None]], axis=-1))
+    save_png(os.path.join(TEX_OUT, "ulva_normal.png"), height_to_normal(hgt, 5.0))
+    print("  baked PBR set: ulva (RGBA)")
 
 
 
@@ -1981,56 +2045,72 @@ def _oyster_dish(bm, uv1, uv2, col, n, outside, inside):
                                             [(p[0], _uv(u, 0.975), p[2], p[3]) for p, u in zip(inner[0], us)]], wrap=False)
 
 
-def _ulva_sheet(bm, uv1, uv2, col, a, length, width, lean, ph, nu, nv, stalk=0.0, base=0.012):
-    """One ruffled sheet growing from the origin towards angle `a`. With `stalk`
-    it is one to see from close by: its gathered foot goes on that far under the
-    origin, and it has a blunt, uneven outline and a finely crimped margin."""
-    dxy = Vector((math.cos(a), math.sin(a), 0.0))
-    side = Vector((-dxy.y, dxy.x, 0.0))
-    p = dxy * base
+def _ulva_sheet(bm, uv1, uv2, col, rng, k, az, lean, curl, size, n_a, n_r, open_=0.66, stalk=0.0, foot=0.010):
+    """Blade k of the sheet (_ulva_blade), growing from the origin toward az. The film grows
+    faster at its rim than at its foot, and what is too long there goes into folds, small ones
+    on large ones. lean: how far from upright it starts, curl: how much farther it hangs out at
+    the rim, open_: how much of its flat angle is left. With stalk its gathered foot goes on
+    that far under the origin."""
+    half, outline = _ulva_blade(k)
+    z_up, out = Vector((0.0, 0.0, 1.0)), Vector((math.cos(az), math.sin(az), 0.0))
+    side = z_up.cross(out)
+    ph = rng.uniform(0.0, math.tau, 8)
+    f1, f2, f3 = rng.uniform(5.6, 7.2), rng.uniform(12.5, 15.0), rng.uniform(25.0, 29.0)
+    cup, shade, twist = rng.uniform(-0.10, 0.45), rng.uniform(0.86, 1.05), rng.uniform(-0.8, 0.8)
+    thetas = [half * (2.0 * i / n_a - 1.0) for i in range(n_a + 1)]
+    reach = [float(outline(t)) * 1.03 for t in thetas]
+    at = [out * foot + side * (0.35 * foot * math.sin(t)) for t in thetas]
+    ox, oy = (k % 2 + 0.5) / 2.0, (k // 2 + 0.03) / 4.0
     rows = []
-    for j in range(3 if stalk > 0.0 else 0):   # folded round the middle of the bunch
-        q = j / 3.0
-        w = width * (0.16 + 0.05 * math.sin(ph + q * 4.0))
-        rows.append([(dxy * base * (0.6 + 0.4 * q) + side * (uc * w) - dxy * (uc * uc * w * 0.9) + Vector((0.0, 0.0, stalk * (q - 1.0))),
-                      _uv((uc + 1.0) * 0.5, 0.02), (0.0, 0.0), (0.60, 0.76, 0.50, 0.0))
-                     for uc in (i / nu * 2.0 - 1.0 for i in range(nu + 1))])
-    for j in range(nv + 1):
-        t = j / nv
-        ang = lean * (0.35 + 0.95 * t)
-        d = dxy * math.sin(ang) + Vector((0.0, 0.0, math.cos(ang)))
-        if j > 0:
-            p = p + d * (length / nv)
-        nrm = side.cross(d).normalized()
-        w = width * (0.12 + 0.88 * math.sin(math.pi * min(1.0, 0.1 + 0.95 * t)) ** 0.6) * (1.0 - 0.25 * t * t)
-        if stalk > 0.0:
-            w = width * (0.40 + 0.60 * _smooth(0.0, 0.5, t)) * math.sqrt(max(0.0, 1.0 - max(0.0, (t - 0.55) / 0.45) ** 2.6))
-            w = max(w, 0.10 * width) * (1.0 + 0.12 * math.sin(t * 9.0 + ph * 3.0) + 0.05 * math.sin(t * 16.0 + ph))
-        row = []
-        for i in range(nu + 1):
-            uc = i / nu * 2.0 - 1.0
-            ruf = math.sin(t * 9.0 + ph + uc * 2.4) * abs(uc) ** 1.6 * (0.25 + 0.75 * t) * 0.32 * w
-            cup = uc * uc * 0.18 * w
-            if stalk > 0.0:
-                rim = max(abs(uc), _smooth(0.45, 1.0, t))
-                ruf += width * (0.15 * rim ** 2 * math.sin(t * 17.0 + ph * 2.0 + 5.0 * uc) + 0.08 * math.sin(t * 7.0 - ph + 4.0 * uc)) * _smooth(0.05, 0.4, t)
-            c = _mix(_mix((0.60, 0.76, 0.50), (1.0, 1.0, 1.0), _smooth(0.0, 0.45, t)), (1.0, 1.0, 0.86), max(abs(uc), t) ** 3 * 0.6)
-            row.append((p + side * (uc * w) + nrm * (ruf + cup), _uv((uc + 1.0) * 0.5, 0.02 + 0.96 * t),
-                        (t * (0.55 + 0.45 * abs(uc)), t), c + (0.0,)))
-        rows.append(row)
+
+    def row(points, r):
+        ring = []
+        for i, t in enumerate(thetas):
+            rho = r * reach[i]
+            sh = shade * (0.62 + 0.38 * _smooth(0.0, 0.55, rho))
+            ring.append((points[i], (ox + 0.5 * ULVA_REACH * rho * math.sin(t), oy + 0.5 * ULVA_REACH * rho * math.cos(t)),
+                         (0.85 * rho ** 1.3, max(rho, 0.01)), (sh, sh, sh * 0.96, 0.0)))
+        rows.append(ring)
+
+    if stalk > 0.0:                                        # gathered in the fist
+        for q in (0.0, 0.5):
+            row([out * (foot * (0.5 + 0.5 * q)) + side * (0.011 * math.sin(t) * (0.7 + 0.3 * q)) + z_up * (stalk * (q - 1.0)) for t in thetas], 0.06 + 0.04 * q)
+    r0 = 0.10 if stalk > 0.0 else 0.04
+    last = r0
+    for j in range(n_r + 1):
+        r = r0 + (1.0 - r0) * (j / n_r) ** 0.88
+        pts = []
+        for i, t in enumerate(thetas):
+            rho, a = r * reach[i], t * open_
+            hang = lean + curl * (0.5 * (r + last)) ** 1.6
+            u = z_up * math.cos(hang) + out * math.sin(hang)
+            f0 = out * math.cos(hang) - z_up * math.sin(hang)
+            f = f0 * math.cos(twist * r) - side * math.sin(twist * r)
+            d = u * math.cos(a) + (side * math.cos(twist * r) + f0 * math.sin(twist * r)) * math.sin(a)
+            at[i] = at[i] + (d - f * (cup * math.sin(a) ** 2)) * ((r - last) * reach[i] * size)
+            big = math.sin(f1 * t + ph[0] + 1.3 * rho) + 0.45 * math.sin(0.52 * f1 * t + ph[1])
+            small = math.sin(f2 * t + ph[2] + 2.0 * math.sin(2.2 * t + ph[3]) - 1.5 * rho)
+            tiny = math.sin(f3 * t + ph[4] + 2.5 * math.sin(3.1 * t + ph[5]))
+            edge = abs(t / half) ** 2.2                    # its two sides are as ruffled as its top
+            flank = math.sin(9.5 * rho + ph[6 if t < 0.0 else 7]) + 0.5 * math.sin(21.0 * rho + ph[5])
+            pts.append(at[i] + f * (size * (0.17 * rho ** 1.6 * big + 0.075 * rho ** 2.6 * small + 0.040 * r ** 5.0 * tiny + 0.085 * edge * rho ** 0.8 * flank))
+                       + d * (size * (0.045 * rho ** 2.5 * math.cos(f2 * t + ph[2]) + 0.020 * r ** 5.0 * math.cos(f3 * t + ph[4]))))
+        row(pts, r)
+        last = r
     add_quad_ring_strip(bm, uv1, uv2, col, rows, wrap=False)
 
 
 def build_ulva(variant):
-    """Sea lettuce (Ulva lactuca), the edible green alga: a rosette of thin,
-    broad, ruffled sheets from one small holdfast (it sits on a pebble in the
-    game). UV2.x = sway weight (0 at the holdfast, 1 at margins and tips)."""
+    """Sea lettuce, the green alga one eats: a tuft of broad, ruffled films thin enough for the
+    light to go through, from one small holdfast on the rock, some 35 cm across. UV2.x = sway
+    weight (0 at the holdfast, 1 at the rims)."""
     rng = np.random.default_rng(13300 + variant * 37)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"ulva_{variant}")
-    for k in range(8):
-        a = k * math.tau / 8 + rng.uniform(-0.25, 0.25)
-        _ulva_sheet(bm, uv1, uv2, col, a, rng.uniform(0.22, 0.36), rng.uniform(0.13, 0.20), rng.uniform(0.35, 0.95),
-                    rng.uniform(0.0, math.tau), 8, 14, stalk=0.02)
+    n = 9
+    for i in range(n):
+        q = i / (n - 1.0)                                  # from the heart of the tuft outwards
+        _ulva_sheet(bm, uv1, uv2, col, rng, i % 8, i * 2.39996 + rng.uniform(-0.25, 0.25), 0.10 + 0.95 * q + rng.uniform(-0.10, 0.10),
+                    rng.uniform(0.35, 0.95), rng.uniform(0.155, 0.215) * (1.0 - 0.12 * abs(q - 0.5)), 64, 10, rng.uniform(0.64, 0.92))
     finish_and_export(ob, me, bm, f"ulva_{variant}.glb")
 
 
@@ -2093,15 +2173,14 @@ def _hand_size(bm):
 
 
 def build_ulva_held(variant):
-    """A handful of sea lettuce: the sheets gathered where the fist holds them
-    (4 cm under the origin) and fanning out over it."""
+    """A handful of sea lettuce: the blades gathered where the fist holds them (4 cm under the
+    origin) and fanning out over it."""
     rng = np.random.default_rng(13900 + variant * 37)
     ob, me, bm, uv1, uv2, col = make_mesh_object(f"ulva_held_{variant}")
-    for k in range(9):
-        a = k * math.tau * 0.382 + rng.uniform(-0.2, 0.2)
-        inner = k / 9.0   # the first ones hang outwards, the last stand in the middle
-        _ulva_sheet(bm, uv1, uv2, col, a, rng.uniform(0.085, 0.115), rng.uniform(0.034, 0.046), rng.uniform(0.75, 0.95) - 0.6 * inner,
-                    rng.uniform(0.0, math.tau), 12, 24, stalk=0.045, base=0.004)
+    for i in range(8):
+        q = 1.0 - i / 7.0                                  # the first ones hang outwards, the last stand in the middle
+        _ulva_sheet(bm, uv1, uv2, col, rng, (i * 3 + 1) % 8, i * 2.39996 + rng.uniform(-0.2, 0.2), 0.12 + 0.62 * q, rng.uniform(0.25, 0.60),
+                    rng.uniform(0.088, 0.112), 56, 10, rng.uniform(0.50, 0.66), stalk=0.045, foot=0.004)
     finish_and_export(ob, me, bm, f"ulva_held_{variant}.glb")
 
 

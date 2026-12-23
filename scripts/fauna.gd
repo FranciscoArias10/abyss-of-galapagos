@@ -34,7 +34,7 @@ const SWIM := {
 	# the shellfish (fauna_shell.py) only move what is soft in them: feelers and spines
 	"slipper_lobster": {"brightness": 0.80, "amp": 0.0, "flutter": 0.006, "flutter_speed": 1.6, "wet": 0.6},
 	"green_urchin": {"brightness": 0.85, "amp": 0.0, "flutter": 0.0011, "flutter_speed": 1.1},
-	"pearl_oyster": {"brightness": 1.10, "amp": 0.0},
+	"pearl_oyster": {"brightness": 0.95, "amp": 0.0},
 	"batfish": {"amp": 0.004, "wave_len": 0.5, "flutter": 0.002, "flutter_speed": 3.0},
 	# the invented one, driven by vent_wraith.gd
 	"wraith": {"brightness": 1.0, "wave_len": 7.0, "amp": 0.55, "flutter": 0.055, "flutter_speed": 2.6, "wet": 0.75, "caustic_strength": 0.8,

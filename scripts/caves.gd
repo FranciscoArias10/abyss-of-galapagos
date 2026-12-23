@@ -400,6 +400,17 @@ static func shine(way: Vector3, strength: float) -> void:
 
 # ----------------------------------------------------------------- loading
 
+## A new game: the rock of every cave, and what was in it, went with the old one.
+static func forget() -> void:
+	for s in _sites:
+		for n: Node in s.get("wait", []):
+			n.free()
+		for k: String in ["wait", "root", "stocked"]:
+			s.erase(k)
+		if s["state"] != ASKED:
+			s["state"] = OUT
+
+
 func _ready() -> void:
 	instance = self
 	_mat = ShaderMaterial.new()

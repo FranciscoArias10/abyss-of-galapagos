@@ -135,6 +135,12 @@ static func lay_stone(home: Node3D, foot: Transform3D, v: int) -> Transform3D:
 	return foot.translated_local((s[2] as Vector3) - Vector3(0.0, 0.02, 0.0))
 
 
+## A new game: all of it is there again.
+static func forget() -> void:
+	_eaten.clear()
+	clock = 0.0
+
+
 ## Hangs from `home` what lives there, unless it was eaten not long ago.
 static func plant(home: Node3D, from: Dictionary) -> void:
 	var at := _place_of(home, from["at"])
@@ -220,7 +226,7 @@ static func within_reach(xf: Transform3D) -> bool:
 static func _size(rng: RandomNumberGenerator, mid: String) -> float:
 	match mid:
 		"ulva_0":
-			return rng.randf_range(1.0, 1.55)
+			return rng.randf_range(1.15, 1.7)
 		"pearl_oyster":
 			return rng.randf_range(0.95, 1.30)
 		"green_urchin":

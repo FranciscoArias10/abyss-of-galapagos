@@ -171,7 +171,7 @@ WASD  mover/nadar   ·   Ratón  mirar   ·   Espacio / Ctrl  subir / bajar (Ctr
 E  recolectar   ·   F  linterna   ·   G  poner/quitar máscara   ·   Q  comer comida marina   ·   R  reparar traje / casco
 B  construir hábitat (1-6 pieza, Clic colocar, X desmantelar)   ·   Tab / I  inventario 3D y especies   ·   M  mapa   ·   F9  Dev Menu
 
-[b]SUPERVIVENCIA[/b]  Sin regeneración automática de salud: recolecta y come algas u ostras marinas (Q / Inventario) para curarte y saciar el hambre.
+[b]SUPERVIVENCIA[/b]  Sin regeneración automática de salud: recolecta y come algas, ostras, erizos o langostinos (Q / Inventario) para curarte y saciar el hambre.
 Quitarse la máscara bajo el agua drena O₂ y energía muy rápido. Las mordidas del Vent Wraith dañan tu traje (repáralo con Titanio + Cobre)."""
 
 var hazard_label: Label

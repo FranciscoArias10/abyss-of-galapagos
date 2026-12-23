@@ -1017,7 +1017,9 @@ static func ore_mesh(kind: String, seed: int) -> ArrayMesh:
 				for q: Vector3 in (parts[0][0] as Mesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 					if q.y > top.y:
 						top = q
-				parts.append([ulva, xf((parts[0][1] as Transform3D) * top - Vector3(0, 0.02, 0), Vector3(0, seed * 1.7, 0), Vector3.ONE * 1.2), food_material("ulva")])
+				var film := food_material("ulva").duplicate() as ShaderMaterial
+				film.set_shader_parameter("brightness", 2.4)   # a lamp in a dark box, not the sun in the sea
+				parts.append([ulva, xf((parts[0][1] as Transform3D) * top - Vector3(0, 0.04, 0), Vector3(0, seed * 1.7, 0), Vector3.ONE * 2.3), film])
 	var out := merge(parts)
 	if kind == "sea_lettuce":
 		out = with_lods(out)
@@ -1076,14 +1078,14 @@ static func ulva_mesh() -> Mesh:
 		return m)
 
 
-## Material of the sea lettuce modelled in make_reef.py: the flora shader (sway,
-## caustics) without its surface ceiling, so the inventory and encyclopedia
-## previews, which sit above y = 0, keep their shape.
+## Material of the sea lettuce modelled in make_reef.py: the shader of the cut-out
+## algae (its rims and holes are in the texture) without its surface ceiling, so the
+## inventory and encyclopedia previews, which sit above y = 0, keep their shape.
 static func food_material(id: String) -> Material:
 	var key := "foodmat:" + id
 	if _cache.has(key):
 		return _cache[key]
-	var m := reef_material(id, Color(0.24, 0.34, 0.12), Color(0.29, 0.37, 0.13), 0.45, 0.8, 0.45, 0.22, 0.6, 1.0)
+	var m := reef_material(id, Color(0.70, 0.67, 0.56), Color(0.84, 0.75, 0.58), 0.45, 0.5, 0.34, 0.90, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.18, false, 0.45)
 	m.set_shader_parameter("water_ceiling", 1.0e6)
 	_cache[key] = m
 	return m
@@ -1115,7 +1117,7 @@ static func held_food_material(id: String) -> Material:
 	else:
 		var oyster := id.begins_with("oyster")
 		m = (reef_material("pearl_oyster", Color(1, 1, 1), Color(1, 1, 1), 0.0, 0.0, 0.5, 0.0, 1.0, 1.0, Color(0, 0, 0), 0.0, false, 0.3) if oyster
-				else reef_material("ulva", Color(0.37, 0.60, 0.23), Color(0.37, 0.60, 0.23), 0.0, 0.12, 0.3, 0.4, 0.5, 2.0))
+				else reef_material("ulva", Color(1, 1, 1), Color(1, 1, 1), 0.0, 0.12, 0.3, 0.55, 0.5, 1.0, Color(0, 0, 0), 0.0, false, 0.18, false, 0.45))
 		(m as ShaderMaterial).set_shader_parameter("water_ceiling", 1.0e6)
 		# the reef's own light is meant for metres of water in between
 		(m as ShaderMaterial).set_shader_parameter("brightness", 0.22 if oyster else 0.42)
