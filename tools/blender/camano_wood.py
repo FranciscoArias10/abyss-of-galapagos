@@ -214,8 +214,8 @@ def tufts(cut, rng, limb, every, mix_):
             cut.top(SQUARES[kind + "_top"][0], p + d * (r + size * 0.45), up, size * 1.5, rng.uniform(0.0, 6.0), 0.4, 2, (1.0, 0.8), 0.3)
 
 
-def solids(limbs, least=0.026):
-    """The thick limbs as capsules: rows (ax, ay, az, bx, by, bz, radius)."""
+def solids(limbs, least=0.011):
+    """The limbs as capsules, but for the thinnest tips: rows (ax, ay, az, bx, by, bz, radius)."""
     out = []
     for b in limbs:
         if b.r.max() < least:
@@ -225,7 +225,7 @@ def solids(limbs, least=0.026):
         q = [b.at(x) for x in f]
         for (p0, _, r0), (p1, _, r1) in zip(q[:-1], q[1:]):
             if max(r0, r1) >= 0.7 * least:
-                out.append([*p0, *p1, max(0.5 * (r0 + r1), 0.03)])
+                out.append([*p0, *p1, max(0.5 * (r0 + r1), 0.02)])
     return out
 
 

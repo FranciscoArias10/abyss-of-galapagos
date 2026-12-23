@@ -215,7 +215,7 @@ var _crawl_fwd_w := 0.0     # smoothed forward vs backward ratio at surface (-1.
 
 func _ready() -> void:
 	collision_layer = 8
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2 | 4 | WorldDecor.LIVING | SeaCreature.FLESH
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	_col_shape = CollisionShape3D.new()
 	_capsule = CapsuleShape3D.new()

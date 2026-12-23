@@ -80,6 +80,11 @@ static func push_out_of_rocks(pos: Vector3, radius := 0.7) -> Vector3:
 ## module); chunks that stream in later skip the box too.
 static func clear_flora(box: AABB) -> void:
 	_cleared.append(box.grow(1.5))
+	for body in _living:
+		if is_instance_valid(body):
+			for o in body.get_shape_owners():
+				if box.grow(1.5).has_point(body.global_transform * body.shape_owner_get_transform(o).origin):
+					body.remove_shape_owner(o)
 	for mmi in flora:
 		if not is_instance_valid(mmi) or not mmi.get_aabb().intersects(box):
 			continue
@@ -390,11 +395,100 @@ static func _emit_multimesh(parent: Node3D, mesh: Mesh, mat: Material, list: Arr
 	mmi.tree_exiting.connect(func(): flora.erase(mmi))
 
 
+# ------------------------------------------------------------------ what is hard
+
+## The physics layer of the corals and sponges (rock and ground are in layer 1): neither the
+## diver nor the animals go through them, while whoever looks for the ground does not see them.
+const LIVING := 16
+enum {SKIN, HULL, STEM}
+## The families a body cannot go through, and what stands for each: its own skin (mounds one
+## can lie on), the hull round a head of branches, or the stem of a bush whose branches give
+## way (the shaders' give). The rest is soft, or stands less out of the rock than the diver
+## keeps from it.
+const HARD := {"porites": SKIN, "reef_mound": SKIN, "sponge": SKIN, "deep_crystal": SKIN, "pocillopora": HULL, "damicornis": HULL,
+		"pavona_plate": HULL, "urchin_cluster": HULL, "black_coral": STEM}
+static var _hard := {}                        # mesh id -> its shape, null for what is soft
+static var _living: Array[StaticBody3D] = []
+
+
+## The shape that stands for a flora mesh in the physics, null when a body goes through it.
+static func hard_shape(mesh_id: String, mesh: Mesh) -> Shape3D:
+	if _hard.has(mesh_id):
+		return _hard[mesh_id]
+	_hard[mesh_id] = null
+	for fam: String in HARD:
+		if mesh_id.begins_with(fam) and mesh != null:
+			if HARD[fam] == SKIN:
+				_hard[mesh_id] = mesh.create_trimesh_shape()
+				break
+			var pts := PackedVector3Array()
+			if HARD[fam] == STEM:
+				for k in 6:
+					var d := Vector3(cos(k * TAU / 6.0), 0.0, sin(k * TAU / 6.0))
+					pts.append_array([d * 0.11 + Vector3.DOWN * 0.05, d * 0.07 + Vector3.UP * mesh.get_aabb().end.y * 0.6])
+			else:
+				# the farthest points of the skin all round; the needles of the urchins give a little
+				var skin := PackedVector3Array()
+				for si in mesh.get_surface_count():
+					skin.append_array(mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX])
+				var give := 0.8 if fam == "urchin_cluster" else 1.0
+				for k in 40:
+					var y := 1.0 - (k + 0.5) / 20.0
+					var d := Vector3(cos(k * 2.399963), 0.0, sin(k * 2.399963)) * sqrt(1.0 - y * y) + Vector3.UP * y
+					var far := skin[0]
+					for i in range(0, skin.size(), 2):
+						if skin[i].dot(d) > far.dot(d):
+							far = skin[i]
+					if not pts.has(far * give):
+						pts.append(far * give)
+			var hull := ConvexPolygonShape3D.new()
+			hull.points = pts
+			_hard[mesh_id] = hull
+			break
+	return _hard[mesh_id]
+
+
+## Gives a body to the hard ones among the flora of a chunk or a cave (bucket key ->
+## transforms). wait: lets the next frame come when this one has had its share, false when
+## there is no going on.
+static func _embody(parent: Node3D, buckets: Dictionary, meshes: Dictionary, wait: Callable) -> bool:
+	var body := StaticBody3D.new()
+	body.name = "Living"
+	body.collision_layer = LIVING
+	body.collision_mask = 0
+	var n := 0
+	for bkey: String in buckets:
+		var id := bkey.get_slice("|", 0)
+		var shape := hard_shape(id, meshes.get(id))
+		if shape == null:
+			continue
+		for xf: Transform3D in buckets[bkey]:
+			n += 1
+			if (n & 31) == 0 and not await wait.call():
+				body.free()
+				return false
+			var o := body.create_shape_owner(body)
+			body.shape_owner_set_transform(o, xf)
+			body.shape_owner_add_shape(o, shape)
+	if n == 0:
+		body.free()
+		return true
+	parent.add_child(body)       # with all its shapes: the engine puts them together once
+	_living.append(body)
+	body.tree_exiting.connect(func(): _living.erase(body))
+	return true
+
+
 static var _meshes := {}
 static var _shapes := {}
 ## tools/check_seabed.gd: keep each flora MultiMesh's transforms on the node
 ## (the headless renderer does not store MultiMesh data, so it can't read them back)
 static var keep_transforms := false
+
+
+static func _giving(far: float, m: ShaderMaterial) -> ShaderMaterial:
+	m.set_shader_parameter("give", far)
+	return m
 
 
 static func _burrowing(m: ShaderMaterial) -> ShaderMaterial:
@@ -439,6 +533,7 @@ static func _chunk_meshes() -> Dictionary:
 	for id: String in _meshes:
 		if _meshes[id] != null:
 			_measure(id, _meshes[id])
+			hard_shape(id, _meshes[id])
 	# Curated Galápagos + Subnautica-inspired PBR materials
 	_meshes["mats"] = {
 		# Galápagos Pavona / Porites broad lumpy boulder coral mounds (Photo 5!)
@@ -464,9 +559,9 @@ static func _chunk_meshes() -> Dictionary:
 		"sponge_plum": AssetFactory.reef_material("sponge", Color(0.62, 0.24, 0.42), Color(0.80, 0.44, 0.26), 0.05, 0.0, 0.78, 0.08, 1.35, 1.2),
 		# Pacifigorgia sea fans: an alpha-cut lace of fine branches in the reds, purples and
 		# golden yellows of the Galápagos walls, swaying a little as one sheet
-		"fan_red": AssetFactory.reef_material("pacifigorgia", Color(0.88, 0.26, 0.17), Color(0.94, 0.38, 0.16), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4),
-		"fan_purple": AssetFactory.reef_material("pacifigorgia", Color(0.58, 0.26, 0.64), Color(0.72, 0.28, 0.48), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4),
-		"fan_yellow": AssetFactory.reef_material("pacifigorgia", Color(0.96, 0.74, 0.24), Color(0.96, 0.60, 0.20), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4),
+		"fan_red": _giving(0.5, AssetFactory.reef_material("pacifigorgia", Color(0.88, 0.26, 0.17), Color(0.94, 0.38, 0.16), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
+		"fan_purple": _giving(0.5, AssetFactory.reef_material("pacifigorgia", Color(0.58, 0.26, 0.64), Color(0.72, 0.28, 0.48), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
+		"fan_yellow": _giving(0.5, AssetFactory.reef_material("pacifigorgia", Color(0.96, 0.74, 0.24), Color(0.96, 0.60, 0.20), 0.18, 0.0, 0.6, 0.35, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
 		# Galápagos black long-spined sea urchins (Diadema mexicanum)
 		"urchin_black": AssetFactory.reef_material("gorgonian", Color(0.10, 0.09, 0.13), Color(0.16, 0.11, 0.18), 0.04, 0.06, 0.48, 0.0, 0.7, 2.0, Color(0, 0, 0), 0.0, false, 0.35),
 		# Galápagos pencil urchins (Eucidaris galapagensis): red-brown test and thick blunt
@@ -508,8 +603,8 @@ static func _chunk_meshes() -> Dictionary:
 		"tubastraea_deep": AssetFactory.reef_material("coral_tubastraea", Color(1.0, 0.66, 0.30), Color(0.98, 0.58, 0.26), 0.0, 0.0, 0.5, 0.45, 1.0, 1.0, Color(1.0, 0.62, 0.18), 1.3, true, 0.4),
 		# Antipathes galapagensis black coral: alpha-cut pinnate sprigs, olive-cream or golden,
 		# on a black-brown trunk (all in its atlas), shading as one bushy mass
-		"black_coral": _foliage(AssetFactory.reef_material("antipathes", Color(1.0, 0.98, 0.90), Color(0.92, 0.96, 0.84), 0.12, 0.0, 0.55, 0.45, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
-		"black_coral_gold": _foliage(AssetFactory.reef_material("antipathes", Color(1.0, 0.90, 0.68), Color(0.98, 0.86, 0.62), 0.12, 0.0, 0.55, 0.45, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4)),
+		"black_coral": _giving(0.45, _foliage(AssetFactory.reef_material("antipathes", Color(1.0, 0.98, 0.90), Color(0.92, 0.96, 0.84), 0.12, 0.0, 0.55, 0.45, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4))),
+		"black_coral_gold": _giving(0.45, _foliage(AssetFactory.reef_material("antipathes", Color(1.0, 0.90, 0.68), Color(0.98, 0.86, 0.62), 0.12, 0.0, 0.55, 0.45, 0.8, 1.0, Color(0, 0, 0), 0.0, false, 0.3, false, 0.4))),
 	}
 	return _meshes
 
@@ -1295,6 +1390,11 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		crystals.append(Transform3D(Seabed.basis_up(anc["up"], rng.randf() * TAU, rng.randf_range(0.8, 2.5)), anc["pos"]))
 	var chunk: Node3D = job["chunk"]
 	_emit_multimesh(chunk, m["deep_crystal"], null, crystals, 85.0, false)
+	if not crystals.is_empty():
+		buckets["deep_crystal|"] = crystals
+	if not await _embody(chunk, buckets, m, _slice.bind(job)):
+		return
+	buckets.erase("deep_crystal|")
 
 	# --- one MultiMesh per mesh and material (visibility ranges by size; only the sea palms cast shadows)
 	for bkey: String in buckets:

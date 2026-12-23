@@ -1,0 +1,111 @@
+class_name FaunaTest
+extends RefCounted
+## Test (--life_check[=SECONDS]): watches every animal near the diver frame by frame and tells,
+## for each kind, in how many of its steps a part of its body was in the ground, in rock, in a
+## coral, in another animal or in the diver, and the jumps it made. An animal says where its
+## body is with spine(): points from the snout to the tail; and girth(): how thick it is (m).
+## With --log it prints the first of each; with --life_trace=FILE it writes down every step of
+## each animal (frame, name, kind, what it does, its spine), for a drawing of where they went.
+
+const NEAR := 60.0
+
+var _last := {}          # of each animal, where it was
+var _n := {}             # kind -> counts
+var _said := {}
+var _ray := PhysicsRayQueryParameters3D.new()
+var _log := false
+var _trace: FileAccess
+
+
+func _init(log_all := false, trace := "") -> void:
+	_log = log_all
+	if trace != "":
+		_trace = FileAccess.open(trace, FileAccess.WRITE)
+	_ray.hit_back_faces = true
+
+
+func watch(game: Game, delta: float) -> void:
+	var space := game.get_world_3d().direct_space_state
+	var diver := game.player.global_position
+	var all: Array[Node3D] = []
+	for group: String in ["sea_creatures", "iguanas", "cave_sharks", "wraiths"]:
+		for n: Node3D in game.get_tree().get_nodes_in_group(group):
+			if n.is_visible_in_tree() and n.global_position.distance_to(diver) < NEAR:
+				all.append(n)
+	var spines: Array[PackedVector3Array] = []
+	for n in all:
+		spines.append(n.call("spine"))
+	for i in all.size():
+		var n := all[i]
+		var sp := spines[i]
+		var thick: float = n.call("girth")
+		var kind: String = n.call("kind_name")
+		var c: Dictionary = _n.get_or_add(kind, {"steps": 0, "ground": 0, "deep": 0.0, "rock": 0, "coral": 0, "other": 0, "diver": 0, "jump": 0, "states": {}})
+		c["steps"] += 1
+		var st: String = n.call("doing")
+		c["states"][st] = float((c["states"] as Dictionary).get(st, 0.0)) + delta
+		if _trace:
+			var line := "%d %s %s %s" % [game.get("_frame"), n.name, kind.replace(" ", "_"), st]
+			for q in sp:
+				line += " %.3f %.3f %.3f" % [q.x, q.y, q.z]
+			_trace.store_line(line)
+		var sunk := 0.0
+		var part := 0
+		for k in sp.size():
+			var under := Seabed.ground_y(sp[k].x, sp[k].z) - sp[k].y
+			if under > sunk:
+				sunk = under
+				part = k
+		if sunk > 0.03:
+			c["ground"] += 1
+			c["deep"] = maxf(c["deep"], sunk)
+			_say(game, kind, "ground", "%.2f m at point %d, %s" % [sunk, part, st], n)
+		for k in sp.size() - 1:
+			for layer: int in [1, WorldDecor.LIVING]:
+				_ray.collision_mask = layer
+				_ray.from = sp[k]
+				_ray.to = sp[k + 1]
+				var hit := space.intersect_ray(_ray)
+				if not hit.is_empty() and not (hit["collider"] as Node).get_parent() is Terrain:
+					var what := "rock" if layer == 1 else "coral"
+					c[what] += 1
+					_say(game, kind, what, "%s, %s at %s" % [st, (hit["collider"] as Node).name, hit["position"]], n)
+		for j in all.size():
+			if j != i and all[j].global_position.distance_to(n.global_position) < 5.0:
+				var near := 9.0
+				for a in sp.size() - 1:
+					for b in spines[j].size() - 1:
+						var g := Geometry3D.get_closest_points_between_segments(sp[a], sp[a + 1], spines[j][b], spines[j][b + 1])
+						near = minf(near, g[0].distance_to(g[1]))
+				if near < (thick + float(all[j].call("girth"))) * 0.7:
+					c["other"] += 1
+					_say(game, kind, "other", "%s with %s (%s), %.2f m" % [st, all[j].call("kind_name"), all[j].call("doing"), near], n)
+		var body := 9.0
+		for a in sp.size() - 1:
+			var g := Geometry3D.get_closest_points_between_segments(sp[a], sp[a + 1], diver + Vector3.DOWN * 0.45, diver + Vector3.UP * 0.45)
+			body = minf(body, g[0].distance_to(g[1]))
+		if body < 0.28 + thick * 0.7:
+			c["diver"] += 1
+			_say(game, kind, "diver", "%s, %.2f m" % [st, body], n)
+		var id := n.get_instance_id()
+		if _last.has(id) and (_last[id] as Vector3).distance_to(sp[0]) > maxf(7.0 * delta, 0.12):
+			c["jump"] += 1
+			_say(game, kind, "jump", "%.2f m, %s" % [(_last[id] as Vector3).distance_to(sp[0]), st], n)
+		_last[id] = sp[0]
+
+
+func _say(game: Game, kind: String, what: String, text: String, n: Node3D) -> void:
+	var key := kind + what
+	_said[key] = int(_said.get(key, 0)) + 1
+	if _log and int(_said[key]) in [1, 2, 3, 60, 300]:
+		print("[Test] life: %s %s: %s at %s, frame %d, %s" % [kind, what, text, n.global_position.snapped(Vector3.ONE * 0.01), game.get("_frame"), n.name])
+
+
+func report() -> void:
+	for kind: String in _n:
+		var c: Dictionary = _n[kind]
+		var st := ""
+		for s: String in c["states"]:
+			st += " %s %.0f s" % [s, c["states"][s]]
+		print("[Test] life: %-10s %6d steps, in the ground %d (%.2f m), in rock %d, in coral %d, in another %d, in the diver %d, jumps %d |%s" % [
+			kind, c["steps"], c["ground"], c["deep"], c["rock"], c["coral"], c["other"], c["diver"], c["jump"], st])

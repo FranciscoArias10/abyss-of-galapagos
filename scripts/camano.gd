@@ -150,7 +150,7 @@ static func animals(root: Node3D, rng: RandomNumberGenerator) -> void:
 	for i in 2:
 		WorldDecor._creature(root, rng, "sea_lion", MIDDLE + Vector2(14.0 - 16.0 * i, -6.0), 22.0)
 	WorldDecor._creature(root, rng, "turtle", MIDDLE + Vector2(-12.0, 4.0), 24.0)
-	MarineIguana.colony(root, 1959, 5, 7)
+	MarineIguana.colony(root, 1959, 7, 5)
 	WorldDecor._school(root, rng, Fauna.mesh("salema"), MIDDLE + Vector2(6.0, -2.0), 40, 40, Vector3(2.8, 1.0, 2.8), 0.5, 0.42)
 	WorldDecor._school(root, rng, Fauna.mesh("angelfish"), MIDDLE + Vector2(-6.0, 1.0), 4, 4, Vector3(2.0, 0.6, 2.0), 0.3, 0.16)
 	WorldDecor._school(root, rng, Fauna.mesh("snapper"), MIDDLE + Vector2(10.0, 6.0), 16, 16, Vector3(2.2, 0.8, 2.2), 0.3, 0.2)
@@ -421,6 +421,26 @@ func _pad(now: bool) -> void:
 			mi.visibility_range_end = 38.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Settings.quality >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_root.add_child(mi)
+			# one lies on it as on a mattress: a little into the clumps, never through to the
+			# ground underneath
+			var bed := StaticBody3D.new()
+			bed.name = "Bed"
+			bed.collision_layer = WorldDecor.LIVING
+			bed.collision_mask = 0
+			var shape := HeightMapShape3D.new()
+			shape.map_width = m
+			shape.map_depth = m
+			var soft := PackedFloat32Array()
+			soft.resize(m * m)
+			for k in m * m:
+				soft[k] = at[k].y - 0.08
+			shape.map_data = soft
+			var cs := CollisionShape3D.new()
+			cs.shape = shape
+			bed.add_child(cs)
+			bed.transform = Transform3D(Basis.from_scale(Vector3(_fine, 1.0, _fine)),
+					Vector3(RECT.position.x + (cx + 0.5) * SIDE * _fine, 0.0, RECT.position.y + (cz + 0.5) * SIDE * _fine))
+			_root.add_child(bed)
 			await _breath(now)
 
 

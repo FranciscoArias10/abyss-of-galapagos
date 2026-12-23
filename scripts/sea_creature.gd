@@ -19,6 +19,7 @@ const SIZES := {"shark": Vector2(0.85, 1.15), "ray": Vector2(0.8, 1.2), "turtle"
 const ROOM := {"grouper": 0.6, "sea_lion": 0.85}     # metres it keeps from the rocks; the others 1.45
 const SUPPLE := {"grouper": 0.7, "sea_lion": 1.25}   # radians their body bends at most into a turn
 enum {ROAM, VISIT, BREATHE}
+const FLESH := 32            # the physics layer of the bodies of the animals: the diver bumps into them
 
 var kind := "shark"
 var home := Vector3.ZERO
@@ -50,6 +51,29 @@ var _curl := Vector2.ZERO     # how the body is bent (to its right and up)
 var _was_fwd := Vector3.ZERO
 
 
+## Gives an animal a body of this shape, `at` its middle, that goes where it goes.
+static func flesh(of: Node3D, shape: Shape3D, at := Vector3.ZERO) -> AnimatableBody3D:
+	var body := AnimatableBody3D.new()
+	body.name = "Flesh"
+	body.sync_to_physics = false
+	body.collision_layer = FLESH
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	cs.position = at
+	body.add_child(cs)
+	of.add_child(body)
+	body.process_mode = Node.PROCESS_MODE_DISABLED
+	return body
+
+
+## Out of the diver's reach a body is no part of the physics.
+static func wake(body: AnimatableBody3D, near: bool) -> void:
+	var mode := Node.PROCESS_MODE_INHERIT if near else Node.PROCESS_MODE_DISABLED
+	if body.process_mode != mode:
+		body.process_mode = mode
+
+
 func setup(k: String, home_pos: Vector3, seed_v: int, area := 60.0) -> void:
 	kind = k
 	home = home_pos
@@ -58,7 +82,7 @@ func setup(k: String, home_pos: Vector3, seed_v: int, area := 60.0) -> void:
 	_cfg = KINDS[kind]
 	position = home_pos
 	_phase = _rng.randf() * TAU
-	_ray.collision_mask = 1
+	_ray.collision_mask = 1 | WorldDecor.LIVING
 	_ray.hit_back_faces = false   # from inside a rock (spawned there) it can swim out
 
 
@@ -345,3 +369,26 @@ func _roll_over(delta: float) -> void:
 	_spin_v = lerpf(_spin_v, clampf((_spin_to - _spin) * 3.5, -4.6, 4.6), 1.0 - exp(-7.0 * delta))
 	_spin += _spin_v * delta
 	_body.rotation.z = _spin
+
+
+# ----------------------------------------------------------------- for FaunaTest
+
+## Where its body is, from the snout to the tail, how thick it is and what it is up to.
+func spine() -> PackedVector3Array:
+	var box := _body.mesh.get_aabb()
+	var pts := PackedVector3Array()
+	for k in 4:
+		pts.append(global_transform * Vector3(0.0, 0.0, lerpf(box.position.z, box.end.z * 0.85, k / 3.0)))
+	return pts
+
+
+func girth() -> float:
+	return _body.mesh.get_aabb().size.y * 0.35 * scale.x
+
+
+func kind_name() -> String:
+	return kind
+
+
+func doing() -> String:
+	return ["roam", "visit", "breathe"][_mood]

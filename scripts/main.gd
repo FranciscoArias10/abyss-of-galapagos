@@ -518,6 +518,14 @@ func _process(delta: float) -> void:
 		print("[Test] frame %d pos %s" % [_frame, player.global_position])
 	if args.has("fauna_check") and player and _frame > 20:
 		_fauna_check()
+	if args.has("life_check") and player and _frame > 40:
+		if _life == null:
+			_life = FaunaTest.new(args.has("log"), args.get("life_trace", ""))
+		_life.watch(self, delta)
+		if _frame == int(args.get("frames", "0")) - 3:
+			_life.report()
+	if args.has("solid_check") and player and _frame == int(args.get("frames", "0")) - 3:
+		_solid_check()
 	if args.has("hitch") and player and _frame > 150 and delta * 1000.0 > float(args["hitch"]):
 		# test: --hitch=MS prints every frame slower than that, with where the diver is
 		var by := Caves.near(player.global_position, 230.0)
@@ -560,6 +568,16 @@ func _process(delta: float) -> void:
 		for n: Node3D in all:
 			if c == null or n.global_position.distance_to(player.global_position) < c.global_position.distance_to(player.global_position):
 				c = n
+		if args.has("which"):              # always the same one, by its number
+			all = MarineIguana.all if args["track"] == "iguana" else all
+			c = all[int(args["which"]) % all.size()]
+		if c and args.has("beside"):
+			# test: --beside=x,y,z --hover: the camera goes along with it, that far to its right, over and behind it
+			var o := String(args["beside"]).split_floats(",")
+			var at := c.global_position + Basis(Vector3.UP, c.global_rotation.y) * Vector3(o[0], o[1], o[2])
+			at.y = maxf(at.y, Seabed.ground_y(at.x, at.z) + 0.3)
+			var off := at - player.camera.global_position
+			player.global_position += off * (1.0 - exp(-2.5 * delta) if off.length() < 6.0 else 1.0)
 		if c:
 			var to := c.global_position - player.camera.global_position
 			player.set_look(atan2(-to.x, -to.z), asin(clampf(to.normalized().y, -1.0, 1.0)))
@@ -1185,6 +1203,7 @@ func _place_protos(spec: String) -> void:
 ## and fish schools loose round that point (the check point; else the diver).
 ## Also counts the fish in the sand (their centre within 0.3 m of the drawn
 ## ground) and out of the water. Prints the totals two frames before --frames.
+var _life: FaunaTest
 var _fauna_ray: PhysicsRayQueryParameters3D
 var _fauna_nodes: Array = []
 var _fauna_last := {}
@@ -1266,6 +1285,54 @@ func _fauna_check() -> void:
 	if _frame == int(args.get("frames", "0")) - 2:
 		print("[Test] fauna: %d creature and school steps, %d crossing rock; %d fish steps, %d crossing rock; %d fish in the sand, %d out of the water" % (_fauna_n + _fauna_bad))
 		print("[Test] fauna crossings by rock: ", _fauna_where)
+
+
+## --solid_check: of every sort of thing within 45 m of the diver, more than 35 cm large two
+## ways, how many there are and how many he would go through (needs a window).
+func _solid_check() -> void:
+	var space := get_world_3d().direct_space_state
+	var ray := PhysicsRayQueryParameters3D.new()
+	ray.collision_mask = player.collision_mask
+	ray.hit_from_inside = true
+	var seen := {}
+	for n: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		if not n.is_visible_in_tree() or player.is_ancestor_of(n) or n is GPUParticles3D or n is FishSchool:
+			continue
+		var mesh: Mesh
+		var all: Array[Transform3D] = []
+		if n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh:
+			var mm := (n as MultiMeshInstance3D).multimesh
+			mesh = mm.mesh
+			for i in mm.instance_count:
+				all.append(n.global_transform * mm.get_instance_transform(i))
+		elif n is MeshInstance3D:
+			mesh = (n as MeshInstance3D).mesh
+			all.append(n.global_transform)
+		if mesh == null:
+			continue
+		var id := mesh.resource_name if mesh.resource_name != "" else (mesh.resource_path.get_file() if mesh.resource_path != "" else String(n.name))
+		for xf in all:
+			var box := xf * mesh.get_aabb()
+			var c := box.get_center()
+			var by := [box.size.x, box.size.y, box.size.z]
+			by.sort()
+			if c.distance_to(player.global_position) > 45.0 or by[1] < 0.35 or by[2] > 40.0:
+				continue
+			var through := true
+			for d: Vector3 in [Vector3.UP, Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+				ray.from = c + d * (box.size * 0.5 + Vector3.ONE * 0.2)
+				ray.to = c - d * box.size * 0.1
+				if not space.intersect_ray(ray).is_empty():
+					through = false
+					break
+			if not seen.has(id):
+				seen[id] = [0, 0, Vector3.ZERO]
+			seen[id][0] += 1
+			if through:
+				seen[id][1] += 1
+				seen[id][2] = c
+	for id: String in seen:
+		print("[Test] solid: %-26s %4d, gone through %4d%s" % [id, seen[id][0], seen[id][1], "  e.g. at %.1f,%.1f,%.1f" % [seen[id][2].x, seen[id][2].y, seen[id][2].z] if seen[id][1] > 0 else ""])
 
 
 func _hide_rocks_in(box: AABB) -> void:

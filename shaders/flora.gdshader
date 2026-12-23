@@ -26,6 +26,7 @@ uniform float translucency = 0.25;
 uniform float sheen = 0.25;
 uniform float brightness = 1.38;
 uniform float caustic_strength = 1.85;
+uniform float give = 0.0;                  // how far (m) it leans out of the way of the diver's body: fans, black coral
 uniform float water_ceiling = -0.35;       // fronds bend flat below this world Y
 uniform float burrow = 0.0;                // garden eels: metres they slip back into the sand when the diver comes near
 
@@ -75,6 +76,14 @@ void vertex() {
 	float dist = length(d);
 	float near = 1.0 - smoothstep(0.45, 2.3, dist);
 	push += normalize(d + vec3(0.0001)) * vec3(1.0, 0.25, 1.0) * near * 0.95 * sway * clamp(bend * 0.75, 0.0, 1.0) * tip_w;
+	if (give > 0.0) {
+		// his body is a column: what it touches leans away from it as a whole, and lies down under it
+		vec2 off = origin_w.xz - player_pos.xz;
+		float away = length(vec3(d.x, d.y - clamp(d.y, -0.45, 0.45), d.z));
+		float hit = (1.0 - smoothstep(0.30, 1.05, away)) * give * clamp(bend, 0.0, 1.4);
+		push += vec3(off.x, 0.0, off.y) / max(length(off), 0.25) * hit;
+		push.y -= hit * 0.55;
+	}
 
 	// hydrodynamic surface ceiling: fronds approaching the water surface arch
 	// horizontally with the current so no plant ever protrudes into open air

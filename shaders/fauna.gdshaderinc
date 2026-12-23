@@ -46,6 +46,7 @@ uniform vec3 tuck_fore_b = vec3(0.0);  // the body (axis x radians, see fold)
 uniform vec3 tuck_hind_a = vec3(0.0);
 uniform vec3 tuck_hind_b = vec3(0.0);
 uniform vec2 neck = vec2(0.0);         // a head that turns (see nod): z where its neck begins, how long it is
+uniform float hip = 0.0;               // >0: z where a tail begins that trails on the ground (see tail)
 
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 #include "res://shaders/cave.gdshaderinc"
@@ -60,6 +61,7 @@ instance uniform float stride = 1.0;   // how much its limbs beat, next to the r
 instance uniform float fold = 0.0;     // 1: its limbs lie along the body, to swim
 instance uniform float dry = 0.0;         // out of the water: dull and darker
 instance uniform vec2 nod = vec2(0.0); // the head turned up and to its left, radians
+instance uniform vec2 tail = vec2(0.0);   // the end of the tail swung to its right and up (m)
 #ifdef WRAITH
 uniform vec3 jaw_hinge = vec3(0.0, -0.34, -0.60);
 uniform float jaw_max = 0.62;          // radians
@@ -151,6 +153,12 @@ void vertex() {
 		T = r * T;
 	} else {
 		VERTEX += NORMAL * UV2.x * flutter * sin(TIME * flutter_speed + own - part * 6.2831853);
+		if (hip > 0.0) {
+			float l = z_head + L - hip;
+			float k = clamp((VERTEX.z - hip) / l, 0.0, 1.0);
+			VERTEX.xy += tail * k * k;
+			NORMAL = normalize(vec3(NORMAL.xy, NORMAL.z - dot(NORMAL.xy, tail) * 2.0 * k / l));
+		}
 		if (neck.y > 0.0) {
 			float k = smoothstep(neck.x, neck.x - neck.y, VERTEX.z);
 			vec3 nape = vec3(0.0, 0.0, neck.x - 0.35 * neck.y);

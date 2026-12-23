@@ -113,7 +113,7 @@ func _check(caves: Caves, s: Dictionary) -> void:
 	ball.radius = BODY
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = ball
-	q.collision_mask = 1
+	q.collision_mask = 1 | WorldDecor.LIVING
 	for w: Array in d["way"]:
 		q.transform = Transform3D(Basis(), xf * Vector3(w[0], w[1], w[2]))
 		if not space.intersect_shape(q, 1).is_empty():

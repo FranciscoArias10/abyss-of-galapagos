@@ -57,7 +57,7 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_t = rng.randf() * 100.0
 	_sense_t = rng.randf() * 0.3
-	_ray.collision_mask = 1
+	_ray.collision_mask = 1 | WorldDecor.LIVING
 	_ray.hit_back_faces = false
 	if _dirs.is_empty():
 		for x in range(-1, 2):

@@ -113,6 +113,8 @@ static func _growth(job: Dictionary, d: Dictionary) -> bool:
 		_grow(job, rng, Vector3(w[0], w[1], w[2]), Vector3(w[3], w[4], w[5]).normalized(), w[6], w[7], w[8], w[9])
 	var mats: Dictionary = m["mats"]
 	for c: Vector2i in job["cells"]:
+		if not await WorldDecor._embody(job["root"], job["cells"][c], m, _slice.bind(job)):
+			return false
 		for bkey: String in job["cells"][c]:
 			if not await _slice(job):
 				return false
