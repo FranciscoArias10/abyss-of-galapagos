@@ -13,6 +13,7 @@ const SERGEANT := [0.30, 2.0, 13.0]
 const GOLDEN := 0.14         # how many of the puffers are in their golden phase
 const YELLOW := 0.25         # and of the trumpetfish in their yellow one
 const GREEN := 0.25          # how many of the ledges have green spiny lobsters instead of red ones
+const GREEN_AT := Vector2i(-1, 0)     # and the ledge of this chunk: so there are some of both near the start
 const CRABS := 0.9           # zayapas to each large rock out of the water
 const OCTOPUSES := 0.75      # how many of the round holes have an octopus in them
 ## Who lives in the tunnels of Seabed.DENS, and how many of each ten
@@ -151,7 +152,7 @@ func _fill_dens(rocks: Array, key: Vector2i) -> void:
 			_house(m)
 		elif e["id"] == "lava_den_1":
 			# spiny lobsters side by side under the ledge, nearly always the red ones
-			var kind := "spiny_lobster_green" if rng.randf() < GREEN else "spiny_lobster_red"
+			var kind := "spiny_lobster_green" if rng.randf() < GREEN or key == GREEN_AT else "spiny_lobster_red"
 			var beds: Array = d["beds"]
 			var none := rng.randi() % beds.size()
 			for i in beds.size():
@@ -160,8 +161,6 @@ func _fill_dens(rocks: Array, key: Vector2i) -> void:
 					var l := SpinyLobster.new()
 					l.setup(kind, xf * (beds[i][0] as Vector3), xf.basis.z.normalized(), roll[0])
 					_house(l)
-
-
 		elif e["id"] == "lava_den_2" and rng.randf() < OCTOPUSES:
 			var o := Octopus.new()
 			o.setup(xf * (d["line"] as PackedVector3Array), (d["doors"] as Vector2i).x, rng.randi())

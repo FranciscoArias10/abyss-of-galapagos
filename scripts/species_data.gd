@@ -213,7 +213,7 @@ const ENTRIES := [
 		"badge": "EN VEDA · NO COMER",
 		"edible_text": "Ahora no — Está en veda. En las islas solo se pesca en temporada, con cupo y talla mínima.",
 		"depth": "0 – 18 m (Grietas y cornisas)",
-		"desc": "Verde azulada, con una banda blanca en el borde de cada anillo de la cola. Comparte cornisa con la roja y, como ella, no tiene pinzas: se defiende con las espinas y las antenas. Es nocturna.",
+		"desc": "Verde azulada, con una banda blanca en el borde de cada anillo de la cola. Vive como la roja, bajo las cornisas, y tampoco tiene pinzas: se defiende con las espinas y las antenas. Es nocturna.",
 	},
 	{
 		"id": "moray_green",
