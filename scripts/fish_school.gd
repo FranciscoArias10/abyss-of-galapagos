@@ -1,206 +1,456 @@
 class_name FishSchool
 extends MultiMeshInstance3D
-## Ambient school of passive "lantern-scale" fish. Cheap: one MultiMesh,
-## transforms updated each frame. The school scatters away from the player.
-## Out of sight (past 120 m) only its centre moves on, four times a second;
-## in sight its fish ask for the waves only near the surface, for the rock
-## footprints only with rock round the school, for the habitat only near it.
+## A school of fish of the reef, with the day its kind has in Galápagos (HABITS):
+## - salemas and snappers rest by day, close together over the rocks and facing the current,
+##   and at night spread over the sand to feed, each on its own;
+## - creolefish hang higher up and dart at the plankton the current brings them;
+## - surgeonfish and parrotfish rove from rock to rock and go down to crop the algae, nose to
+##   the stone; angelfish and Moorish idols pick at it now and then;
+## - these sleep at night, close to the foot of the rocks.
+## A school opens before the diver or a large animal and closes again behind. It is one
+## MultiMesh whose fish this script moves: every frame near the diver, every second or fourth
+## one farther off; past 120 m only its middle moves on.
+
+enum {SCATTER, SLEEP}
+const HABITS := {
+	# its pace m/s, how far from its anchor it goes (m), seconds it stays at a place, metres
+	# over the ground there, how close together (1: as set up), how much of the time each
+	# fish is down at the rocks to feed while the school stays, and what it does at night
+	"salema": [0.25, 9.0, Vector2(30.0, 90.0), Vector2(1.6, 3.6), 0.85, 0.0, SCATTER],
+	"snapper": [0.25, 9.0, Vector2(30.0, 90.0), Vector2(1.3, 3.0), 0.95, 0.0, SCATTER],
+	"creolefish": [0.35, 10.0, Vector2(20.0, 50.0), Vector2(2.6, 5.5), 1.1, 0.0, SLEEP],
+	"surgeonfish": [0.75, 22.0, Vector2(14.0, 34.0), Vector2(1.0, 1.9), 1.0, 0.8, SLEEP],
+	"angelfish": [0.35, 9.0, Vector2(10.0, 26.0), Vector2(0.8, 1.6), 1.0, 0.35, SLEEP],
+	"moorish_idol": [0.45, 12.0, Vector2(8.0, 20.0), Vector2(0.8, 1.6), 1.0, 0.4, SLEEP],
+	"parrotfish": [0.5, 16.0, Vector2(12.0, 28.0), Vector2(0.8, 1.6), 1.0, 0.65, SLEEP],
+}
+## How far they keep from the large animals (m), and from the diver when he keeps still
+const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "turtle": 0.9, "ray": 1.1}
+const FROM_DIVER := 1.15
+const ASLEEP := 1.0e6
+
+static var all: Array[FishSchool] = []
 
 var anchor := Vector3.ZERO
 var count := 25
-var offsets: Array[Vector3] = []
-var phases: PackedFloat32Array
-var _t := 0.0
-var _seed := 0
-var _scatter := 0.0
-var _center := Vector3.ZERO
-var _prev_center := Vector3.ZERO
-var _orbit := 1.0
+var habit: Array
+var _roam := 9.0
 var _spread := Vector3(3, 1.2, 3)
-var _ray := PhysicsRayQueryParameters3D.new()   # sensor against the rocks and the seabed (layer 1)
-var _walls: Array[Plane] = []                     # the rock faces round the school (_sense)
-var _sense_t := 0.0
-var _by_landmark := false   # the orbit can reach a landmark (out_of_landmarks)
+var _darts := false
+var _rng := RandomNumberGenerator.new()
+var _clock := 0.0
+var _center := Vector3.ZERO
+var _cvel := Vector3.ZERO       # how its middle moves
+var _aim := Vector3.FORWARD     # the way it faces: where it goes or, staying, up the current
+var _goal := Vector3.ZERO
+var _moving := false
+var _stay := 0.0
+var _over := 2.0
+var _by_landmark := false       # it can come to a landmark (Seabed.out_of_landmarks)
 var _by_cave := false
-var _reach := 0.0           # the farthest fish from the centre, at rest
-var _idle_t := 0.0          # time since an unseen school last moved
-static var _dirs: Array[Vector3] = []             # the axes and the edge diagonals of a cube
+var _reach := 0.0               # the farthest fish from the middle, at rest
+var _dt := 0.0                  # time since it last moved
+var _frame := 0
+var _step := 0
+var _seen := false              # its fish are where they belong
+var _checked := false           # ...and none of them is in a rock
+var _nose := 0.15               # from the middle of a fish to its snout
+# of each fish: its place in the school, where it is, how it moves, the way it faces...
+var _slot := PackedVector3Array()
+var _at := PackedVector3Array()
+var _go := PackedVector3Array()
+var _face := PackedVector3Array()
+var _own := PackedFloat32Array()
+# ...the place at the rocks where it feeds or sleeps, how it is turned there, for how long
+var _spot := PackedVector3Array()
+var _pose := PackedVector3Array()
+var _left := PackedFloat32Array()
+# ...and the face of rock before it, if there is one: no fish passes it
+var _wall := PackedVector3Array()
+var _back := PackedFloat32Array()
+var _ray := PhysicsRayQueryParameters3D.new()
+var _big: Array[SeaCreature] = []        # the large animals about
+var _big_t := 0.0
 
 
-func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), orbit := 1.0) -> void:
-	_orbit = orbit
+## roam: how far from its anchor it goes, when that is not what its kind does.
+func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), roam := -1.0) -> void:
+	habit = HABITS.get(mesh.resource_name, HABITS["snapper"])
+	_darts = mesh.resource_name == "creolefish"
+	_rng.seed = seed_v
+	_roam = roam if roam >= 0.0 else float(habit[1])
 	_spread = spread
-	anchor_pos = Seabed.out_of_landmarks(anchor_pos, maxf(spread.x, spread.z) + 1.5)
-	# the orbit swings the target up to 23 m * orbit off the anchor (_process),
-	# and the rock columns can push it 3 m more
-	_by_landmark = Seabed.near_landmarks(anchor_pos, 23.0 * orbit + 3.0 + maxf(spread.x, spread.z) + 1.5)
-	_by_cave = Caves.rim_distance(anchor_pos.x, anchor_pos.z) < 23.0 * orbit + 20.0
-	var ag := Terrain.height_at(anchor_pos.x, anchor_pos.z)
-	anchor_pos.y = clampf(anchor_pos.y, ag + 1.4, minf(-1.2, maxf(ag + 1.4, -1.5)))
-	anchor = anchor_pos
-	_center = anchor
-	_prev_center = anchor
 	count = n
-	_seed = seed_v
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_v
-	phases = PackedFloat32Array()
+	_nose = -mesh.get_aabb().position.z
+	var wide := maxf(spread.x, spread.z)
+	_by_cave = Caves.rim_distance(anchor_pos.x, anchor_pos.z) < _roam + 20.0
+	_over = _between(habit[3])
+	anchor = anchor_pos
+	anchor.y = _height(anchor.x, anchor.z, _over)
+	anchor = Seabed.out_of_landmarks(anchor, wide + 1.5)
+	_by_landmark = Seabed.near_landmarks(anchor, _roam + wide + 5.0)
+	anchor.y = maxf(anchor.y, _height(anchor.x, anchor.z, _over))
+	_center = anchor
+	_goal = anchor
+	_clock = _rng.randf() * 100.0
+	_stay = _rng.randf() * (habit[2] as Vector2).y
+	# their places, in a ball, no two of them at the same one
+	var gap := 0.8 * pow(4.2 * spread.x * spread.y * spread.z / n, 1.0 / 3.0)
 	for i in n:
-		offsets.append(Vector3(rng.randf_range(-spread.x, spread.x), rng.randf_range(-spread.y, spread.y), rng.randf_range(-spread.z, spread.z)))
-		phases.append(rng.randf() * TAU)
-		_reach = maxf(_reach, offsets[i].length())
+		var o := Vector3.ZERO
+		for _try in 8:
+			o = Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()).normalized() * pow(_rng.randf(), 1.0 / 3.0) * spread
+			var free := true
+			for q in _slot:
+				if q.distance_squared_to(o) < gap * gap:
+					free = false
+					break
+			if free:
+				break
+		_slot.append(o)
+		_own.append(_rng.randf() * TAU)
+		_reach = maxf(_reach, o.length())
+	for list: PackedVector3Array in [_at, _go, _face, _spot, _pose, _wall]:
+		list.resize(n)
+	_left.resize(n)
+	_back.resize(n)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
 	mm.instance_count = n
 	multimesh = mm
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_t = rng.randf() * 100.0
-	_sense_t = rng.randf() * 0.3
-	_ray.collision_mask = 1 | WorldDecor.LIVING
+	_ray.collision_mask = 1 | 2 | WorldDecor.LIVING
 	_ray.hit_back_faces = false
-	if _dirs.is_empty():
-		for x in range(-1, 2):
-			for y in range(-1, 2):
-				for z in range(-1, 2):
-					if absi(x) + absi(y) + absi(z) in [1, 2]:
-						_dirs.append(Vector3(x, y, z).normalized())
+
+
+func _enter_tree() -> void:
+	all.append(self)
+
+
+func _exit_tree() -> void:
+	all.erase(self)
+
+
+## The school whose middle is nearest to p, within r; null if there is none.
+static func nearest(p: Vector3, r: float) -> FishSchool:
+	var best: FishSchool = null
+	for s in all:
+		var d := s._center.distance_to(p)
+		if d < r:
+			r = d
+			best = s
+	return best
+
+
+func middle() -> Vector3:
+	return _center
+
+
+## For the tests: what its fish are at, and where the nearest one to p is.
+func doing(p: Vector3) -> String:
+	var asleep := 0
+	var down := 0
+	var high := 0.0
+	var next := _at[0]
+	for i in count:
+		if _left[i] > 1000.0:
+			asleep += 1
+		elif _left[i] > 0.0:
+			down += 1
+		high += (_at[i].y - _ground(_at[i].x, _at[i].z)) / count
+		if _at[i].distance_squared_to(p) < next.distance_squared_to(p):
+			next = _at[i]
+	return "%d fish: %d asleep, %d down at the rocks; %.1f m over the ground; middle %s, nearest %s" % [count, asleep, down, high, _center.snappedf(0.1), next.snappedf(0.1)]
+
+
+func _between(v: Vector2) -> float:
+	return _rng.randf_range(v.x, v.y)
+
+
+## The height of the seabed under a point, with the lava crust round the opening of a cave.
+func _ground(x: float, z: float) -> float:
+	return Terrain.height_fast(x, z) + (Caves.crust(x, z) if _by_cave else 0.0)
+
+
+## So high its middle is, `over` the ground, under the waves.
+func _height(x: float, z: float, over: float) -> float:
+	var g := _ground(x, z)
+	return clampf(g + over, g + 0.8, maxf(g + 0.8, Water.lowest_surface() - 0.8 - _spread.y * float(habit[4])))
 
 
 func _process(delta: float) -> void:
-	_t += delta * 0.25
 	var pl: Player = Game.instance.player if Game.instance else null
 	var d := pl.global_position.distance_to(_center) if pl else 0.0
+	_dt += delta
 	if d > 120.0:
-		# out of sight: the centre keeps to its orbit, four times a second
 		visible = false
-		_idle_t += delta
-		if _idle_t >= 0.25:
-			_steer(_idle_t)
-			_idle_t = 0.0
+		_seen = false
+		if _dt >= 0.25:
+			_lead(_dt, null)
+			_dt = 0.0
 		return
-	_steer(delta + _idle_t)
-	_idle_t = 0.0
 	visible = true
-	var base: Base = Game.instance.base if Game.instance else null
-	var scatter_target := 0.0
-	var away := Vector3.ZERO
-	if pl:
-		_sense(delta, d < 70.0)
-		if d < 9.0:
-			scatter_target = 1.0
-			away = (_center - pl.global_position).normalized()
-	_scatter = lerpf(_scatter, scatter_target, 1.0 - exp(-3.0 * delta))
-	var vel := (_center - _prev_center)
-	var fwd := vel.normalized() if vel.length() > 0.0001 else Vector3.FORWARD
-	if _scatter > 0.1:
-		fwd = fwd.lerp(away, _scatter).normalized()
-	var basis := Basis.looking_at(fwd if absf(fwd.y) < 0.98 else Vector3.FORWARD, Vector3.UP)
-	# what this frame's fish can meet, round the centre as far as they reach
-	var reach := _reach * (1.0 + _scatter * 1.6) + 0.5 + _scatter * 3.5
-	var rocks := WorldDecor.near_obstacles(_center, reach + 1.0)
-	var at_base := base != null and base.nearest_module_distance(_center) < reach + 12.0
-	var low := Water.lowest_surface() - 0.7
-	for i in count:
-		var ph := phases[i]
-		var o := offsets[i] * (1.0 + _scatter * 1.6)
-		var wob := Vector3(sin(_t * 9.0 + ph) * 0.3, sin(_t * 7.0 + ph) * 0.2, cos(_t * 8.0 + ph) * 0.3)
-		var wp := _center + o + wob + away * _scatter * 3.5
-		# Hard per-fish solid rock, habitat, seafloor & water-surface containment!
-		if rocks:
-			wp = WorldDecor.push_out_of_rocks(wp, 0.65)
-		if at_base and base.is_point_inside(wp):
-			wp = wp.lerp(_center, 0.85)
-		var fg := _ground(wp)
-		if maxf(wp.y, fg + 0.85) > low:
-			# near the surface, or over ground too shallow for the school: the waves
-			var fsurf := Water.wave_height(wp.x, wp.z) - 0.65
-			if fg > fsurf - 0.85:
-				wp = wp.lerp(_center, 0.78)
-				if rocks:
-					wp = WorldDecor.push_out_of_rocks(wp, 0.65)
-				fg = _ground(wp)
-				fsurf = Water.wave_height(wp.x, wp.z) - 0.65
-			wp.y = clampf(wp.y, fg + 0.75, maxf(fg + 0.75, fsurf))
-		else:
-			wp.y = maxf(wp.y, fg + 0.75)
-		# never in the rock round the school: in front of every face _sense found
-		# (in a tunnel or a crevice the school closes up)
-		for w in _walls:
-			var dd := w.distance_to(wp)
-			if dd < 0.45:
-				wp += w.normal * (0.45 - dd)
-		var p := wp - global_position
-		var b := basis.rotated(Vector3.UP, sin(_t * 11.0 + ph) * 0.04)
-		multimesh.set_instance_transform(i, Transform3D(b, p))
+	_frame += 1
+	if _seen and _frame % (1 if d < 24.0 else (2 if d < 45.0 else 4)) != 0:
+		return
+	var dt := minf(_dt, 0.2)
+	_dt = 0.0
+	var space := get_world_3d().direct_space_state if d < 60.0 else null
+	_lead(dt, space)
+	if not _seen:
+		_seen = true
+		_checked = false
+		for i in count:
+			var p := _center + _slot[i] * float(habit[4])
+			p.y = maxf(p.y, _ground(p.x, p.z) + 0.4)
+			_at[i] = p
+			_go[i] = Vector3.ZERO
+			_face[i] = _aim
+			_left[i] = 0.0
+			_wall[i] = Vector3.ZERO
+	if space == null:
+		_checked = false
+	elif not _checked:
+		# the rocks are there now: nobody starts behind the face of one
+		_checked = true
+		for i in count:
+			_ray.from = _center
+			_ray.to = _at[i]
+			var h := space.intersect_ray(_ray)
+			if not h.is_empty():
+				_at[i] = _center.lerp(h["position"], 0.8)
+	_swim(dt, pl, space)
 
 
-## The height of the seabed under p, with the lava crust round the opening of a cave.
-func _ground(p: Vector3) -> float:
-	return Terrain.height_fast(p.x, p.z) + (Caves.crust(p.x, p.z) if _by_cave else 0.0)
-
-
-## The centre follows its orbit round the anchor over swimmable water, out of
-## the rock footprints and round the landmarks (dt: since it last moved).
-func _steer(dt: float) -> void:
-	_prev_center = _center
-	var target_c := anchor + Vector3(sin(_t) * 18.0 * _orbit, sin(_t * 1.7) * 2.0, sin(_t * 0.8 + 1.0) * 14.0 * _orbit)
-	# Keep the school strictly over swimmable water (never orbit through sandbanks or islands!)
-	var cg := _ground(target_c)
-	if cg > -2.5:
-		# Smoothly pull the orbit radius inward toward the safe deep-water anchor
-		var k := clampf((cg + 2.5) / 2.2, 0.25, 0.92)
-		target_c = target_c.lerp(anchor, k)
-		cg = _ground(target_c)
-	if maxf(target_c.y, cg + 1.25) > Water.lowest_surface() - 1.0:
-		target_c.y = clampf(target_c.y, cg + 1.25, maxf(cg + 1.25, Water.wave_height(target_c.x, target_c.z) - 1.0))
-	else:
-		target_c.y = maxf(target_c.y, cg + 1.25)
-	target_c = WorldDecor.push_out_of_rocks(target_c, 1.2)
-	# round the formations and over them, never into their tunnels and crevices
+## The middle of the school goes from place to place about its anchor, over water deep enough,
+## and stays a while at each.
+func _lead(dt: float, space: PhysicsDirectSpaceState3D) -> void:
+	_clock += dt
+	_stay -= dt
+	var out := smoothstep(0.35, 0.9, SeaCreature._night())
+	if _moving:
+		if Vector2(_goal.x - _center.x, _goal.z - _center.z).length() < 0.7 or _stay < -40.0:
+			_moving = false
+			_stay = _between(habit[2])
+	elif _stay <= 0.0 and (out < 0.5 or int(habit[6]) == SCATTER):
+		_goal = _next_place()
+		_over = _between(habit[3])
+		_moving = true
+		_stay = 0.0
+	var to := Vector3(_goal.x - _center.x, 0.0, _goal.z - _center.z)
+	_cvel = _cvel.lerp(to.limit_length(1.0) * float(habit[0]) if _moving else Vector3.ZERO, 1.0 - exp(-0.8 * dt))
+	var next := _center + _cvel * dt
+	if _ground(next.x, next.z) > -2.4:
+		next = _center
+		_cvel = Vector3.ZERO
+		_moving = false
+		_stay = 2.0
+	next.y = move_toward(_center.y, _height(next.x, next.z, lerpf(_over, 1.0, out)), (0.3 + float(habit[0])) * dt)
+	next.y = maxf(next.y, _ground(next.x, next.z) + 0.6)
+	next = WorldDecor.push_out_of_rocks(next, 0.7)
 	if _by_landmark:
-		target_c = Seabed.out_of_landmarks(target_c, maxf(_spread.x, _spread.z) + 1.5)
-	_center = _center.lerp(target_c, 1.0 - exp(-4.0 * dt))
-	_center = WorldDecor.push_out_of_rocks(_center, 0.9)
-
-
-## Ray sensors against the real collision of the rocks: the centre never moves
-## through a rock face (it stops against it and slides on), and near the diver
-## every 0.3 s eighteen rays from it find the faces round the school, kept as
-## world planes (still true while the school moves on) that no fish may pass.
-func _sense(delta: float, near: bool) -> void:
-	var space := get_world_3d().direct_space_state
-	var step := _center - _prev_center
-	if step.length_squared() > 0.000001:
-		_ray.from = _prev_center
-		_ray.to = _center + step.normalized() * 0.9
-		var hit := space.intersect_ray(_ray)
-		if not hit.is_empty():
-			_center = (hit["position"] as Vector3) + (hit["normal"] as Vector3) * 0.9
-	# a face the centre got behind (round a corner) no longer bounds the school
-	for i in range(_walls.size() - 1, -1, -1):
-		if _walls[i].distance_to(_center) < 0.45:
-			_walls.remove_at(i)
-	_sense_t -= delta
-	if _sense_t > 0.0:
-		return
-	_sense_t = 0.3
-	_walls.clear()
-	if not near:
-		return
-	var reach := maxf(_spread.x, _spread.z) * (1.0 + 1.6 * _scatter) + 1.0 + 3.5 * _scatter
-	for dv in _dirs:
+		# round the formations and over them, never into their tunnels and crevices
+		next = Seabed.out_of_landmarks(next, maxf(_spread.x, _spread.z) + 1.0)
+	if space and next.distance_squared_to(_center) > 0.000001:
 		_ray.from = _center
-		_ray.to = _center + dv * reach
+		_ray.to = next + (next - _center).normalized() * 0.6
 		var h := space.intersect_ray(_ray)
-		if h.is_empty():
+		if not h.is_empty():
+			next = (h["position"] as Vector3) + (h["normal"] as Vector3) * 0.6
+			_cvel = _cvel.slide(h["normal"])
+	_center = next
+	# the sea current (Water.current_at), without the waves
+	var a := 0.7 + sin(Water.time() * 0.021 + _center.x * 0.004) * 0.6 + cos(_center.z * 0.006) * 0.3
+	var aim := _cvel.normalized() if _cvel.length() > 0.12 else Vector3(-cos(a), 0.0, -sin(a))
+	_aim = (_aim + aim * minf(1.0, 1.2 * dt)).normalized()
+
+
+## Another place about its anchor: rather one with rocks, whose algae they feed on.
+func _next_place() -> Vector3:
+	var best := anchor
+	var most := -INF
+	for i in 8:
+		var q := anchor + Vector3.RIGHT.rotated(Vector3.UP, _rng.randf() * TAU) * sqrt(_rng.randf()) * _roam
+		if _ground(q.x, q.z) > -3.0:
 			continue
-		var w := Plane(h["normal"], h["position"])
-		# two rays on one face give one plane: each fish tests every plane
-		var dup := false
-		for o in _walls:
-			if o.normal.dot(w.normal) > 0.96 and absf(o.d - w.d) < 0.3:
-				dup = true
-				break
-		if not dup:
-			_walls.append(w)
+		var score := _rng.randf() + 0.5 * minf(q.distance_to(_center) / maxf(_roam, 1.0), 1.0)
+		if WorldDecor.near_obstacles(q, 1.5):
+			score += 1.0
+		score += 0.8 * Terrain.lava_field(q.x, q.z)
+		if score > most:
+			most = score
+			best = q
+	return best
+
+
+## Every fish: to its place in the school, or to the rocks to feed or to sleep; out of the way
+## of whoever comes; never through a face of rock.
+func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
+	_step += 1
+	var out := smoothstep(0.35, 0.9, SeaCreature._night())
+	var sleeper := int(habit[6]) == SLEEP
+	var loose := lerpf(habit[4], 1.0 if sleeper else 2.7, out)
+	var flat := lerpf(habit[4], 0.6 if sleeper else 0.4, out)
+	var top := 0.5 + 1.3 * float(habit[0])
+	var share: float = habit[5]
+	var feeding := space != null and share > 0.0 and not _moving and out < 0.3
+	var hungry := dt * share / (7.5 * (1.0 - share)) if feeding else 0.0
+	var to_bed := sleeper and space != null and out > 0.4
+	var darts := _darts and out < 0.4
+	var low := Water.lowest_surface() - 0.45
+	var asks := 3                     # rays for places at the rocks, this time
+	# whom they give way to: from where to where it is, and how far they keep from it
+	var a := PackedVector3Array()
+	var b := PackedVector3Array()
+	var r := PackedFloat32Array()
+	if space:
+		var reach := _reach * loose + 3.0
+		if pl and pl.global_position.distance_to(_center) < reach + 4.0:
+			a.append(pl.global_position + Vector3.DOWN * 0.4)
+			b.append(pl.global_position + Vector3.UP * 0.5)
+			r.append((FROM_DIVER + 0.45 * minf(pl.velocity.length(), 4.0)) * lerpf(1.0, 0.7, out))
+		_big_t -= dt
+		if _big_t <= 0.0:
+			_big_t = 0.5
+			_big.clear()
+			for c in SeaCreature.all:
+				if c._mood != SeaCreature.ASHORE and c.global_position.distance_to(_center) < reach + 6.0:
+					_big.append(c)
+		for c in _big:
+			var line := c._lines(c.global_position)
+			a.append(line[0])
+			b.append(line[1])
+			r.append((float(GIVE_WAY[c.kind]) + 0.3 * minf(c.vel.length(), 4.0)) * c.size)
+	var ease := 1.0 - exp(-2.4 * dt)
+	var hurry := 1.0 - exp(-8.0 * dt)
+	var turn := minf(1.0, 4.5 * dt)
+	var stir := 0.0
+	for i in count:
+		var p := _at[i]
+		var v := _go[i]
+		var own := _own[i]
+		var want := Vector3.ZERO
+		var face := _aim
+		var ahead := false            # it looks where it goes
+		var quick := ease
+		var limit := top
+		var down := _left[i] > 0.0
+		if down:
+			var off := _spot[i] - p
+			var d := off.length()
+			want = off * minf(1.8, top / maxf(d, 0.01))
+			_left[i] -= dt
+			if d < 0.35:
+				face = _pose[i]
+				if _left[i] < 1000.0:
+					want += face * 0.16 * sin(_clock * 6.0 + own)      # it bites, and bites again
+			elif d > 0.6:
+				ahead = true
+			if (_moving if _left[i] < 1000.0 else out < 0.25):
+				_left[i] = 0.0
+		else:
+			var o := _slot[i]
+			var to := _center - p
+			to.x += o.x * loose + 0.22 * sin(_clock * 0.61 + own)
+			to.y += o.y * flat + 0.13 * sin(_clock * 0.47 + own * 1.7)
+			to.z += o.z * loose + 0.22 * sin(_clock * 0.53 + own * 1.3)
+			want = _cvel + to * 0.9
+			if out > 0.5 and not sleeper:
+				face = Vector3(sin(own * 5.0 + _clock * 0.11), 0.0, cos(own * 5.0 + _clock * 0.11))
+			else:
+				ahead = v.length_squared() > 0.035
+			if darts:
+				var k := _clock * 0.15 + own * 1.9
+				if k - floorf(k) < 0.055:
+					var g := floorf(k) * 2.4 + own
+					want += Vector3(cos(g), 0.5 * sin(g * 3.1), sin(g)) * 1.5
+					quick = hurry
+					limit = 2.0
+			if asks > 0 and ((feeding and _rng.randf() < hungry) or (to_bed and out > 0.4 + 0.08 * own)):
+				asks -= 1
+				_go_down(i, p, to_bed, space)
+		for k in r.size():
+			var off := p - Geometry3D.get_closest_point_to_segment(p, a[k], b[k])
+			var d := off.length()
+			if d < r[k]:
+				var f := 1.0 - d / r[k]
+				want += off / maxf(d, 0.05) * (0.3 + 6.0 * f) * f
+				quick = maxf(quick, hurry * minf(1.0, 3.0 * f))
+				limit = 3.6
+				if f > 0.25:
+					_left[i] = 0.0
+					down = false
+					ahead = true
+		var l := want.length()
+		if l > limit:
+			want *= limit / l
+		v = v.lerp(want, quick)
+		if space and not down and (i + _step) % 6 == 0 and l > 0.02:
+			_ray.from = p
+			_ray.to = p + want.normalized() * (v.length() * dt * 9.0 + 0.45)
+			var h := space.intersect_ray(_ray)
+			if h.is_empty():
+				_wall[i] = Vector3.ZERO
+			else:
+				var n: Vector3 = h["normal"]
+				_wall[i] = n
+				_back[i] = n.dot(h["position"]) + 0.16
+		p += v * dt
+		if not down:
+			var n := _wall[i]
+			if n != Vector3.ZERO:
+				var over := n.dot(p) - _back[i]
+				if over < 0.0:
+					p -= n * maxf(over, -2.0 * dt)
+					v -= n * minf(n.dot(v), 0.0)
+		var g := _ground(p.x, p.z) + (0.05 if down else 0.3)
+		if p.y < g:
+			p.y = minf(g, p.y + 2.0 * dt) if g - p.y < 0.25 else g
+			v.y = maxf(v.y, 0.0)
+		elif p.y > low:
+			p.y = maxf(g, minf(p.y, Water.wave_height(p.x, p.z) - 0.3))
+		if space == null:
+			p = WorldDecor.push_out_of_rocks(p, 0.3)
+		_at[i] = p
+		_go[i] = v
+		stir += v.length_squared()
+		if ahead:
+			face = v
+			face.y *= 0.55
+		var fl := face.length()
+		if fl > 0.01:
+			_face[i] = (_face[i] + face * (turn * (1.0 if quick == ease else 2.5) / fl)).normalized()
+		multimesh.set_instance_transform(i, Transform3D(Basis.looking_at(_face[i], Vector3.UP), p))
+	# at rest they hardly stir their tails; asleep not at all
+	set_instance_shader_parameter("swim_amount", clampf(lerpf(0.55, 0.12, out if sleeper else 0.0) + 0.9 * sqrt(stir / count), 0.1, 1.5))
+
+
+## Finds the fish a place under it, in a straight line through open water: on rock with its
+## algae to feed on, nose to the stone, or on the ground by a rock to sleep.
+func _go_down(i: int, p: Vector3, to_sleep: bool, space: PhysicsDirectSpaceState3D) -> void:
+	var wide := 1.4 if to_sleep else 0.9
+	_ray.from = p
+	_ray.to = p + Vector3(_rng.randf_range(-wide, wide), -1.0, _rng.randf_range(-wide, wide)).normalized() * (9.0 if to_sleep else 5.0)
+	var h := space.intersect_ray(_ray)
+	if h.is_empty():
+		return
+	var at: Vector3 = h["position"]
+	var n: Vector3 = h["normal"]
+	for k in count:
+		if _left[k] > 0.0 and k != i and _spot[k].distance_squared_to(at) < 6.0 * _nose * _nose:
+			return      # there is one already
+	var ground := _ground(at.x, at.z)
+	var along := Vector3.RIGHT.rotated(Vector3.UP, _rng.randf() * TAU).slide(n).normalized()
+	if to_sleep:
+		if n.y < 0.6 or at.y > ground + 0.9 or (not WorldDecor.near_obstacles(at, 0.5) and _rng.randf() < 0.85):
+			return
+		_pose[i] = along
+		_spot[i] = at + n * _nose * 0.6
+		_left[i] = ASLEEP
+		return
+	if n.y < 0.12 or (at.y < ground + 0.1 and Terrain.lava_field(at.x, at.z) < 0.15):
+		return       # bare sand has nothing for them
+	_pose[i] = (along * 0.75 - n * 0.65).normalized()
+	_spot[i] = at + n * 0.035 - _pose[i] * _nose
+	_left[i] = _rng.randf_range(4.0, 11.0)

@@ -1,19 +1,23 @@
 class_name CaveShark
 extends Node3D
-## A whitetip reef shark of a sea cave (WorldDecor._cave_fauna). By day it lies on the
-## sand of the cave, breathing. Now and then, or as soon as the diver comes close, it
-## lifts off, swims out along the middle of the cave (Formations.SHELTERS "way", Caves), goes
-## round a few times in the open water before the mouth and comes back to its place.
+## A whitetip reef shark of a sea cave (WorldDecor._resting_sharks, CaveLife). By day it lies
+## on the sand of the cave, breathing, for minutes on end; at night, when it hunts, it is out
+## most of the time. Then, or as soon as the diver comes close, it lifts off, swims out along
+## the middle of the cave (Formations.SHELTERS "way", Caves), goes round in the open water
+## before the mouth and comes back to its place. One does not swim through it.
 
 const WAKE := 2.7          # metres from the diver
 const SPEED := 1.35
 const LOOP := 4.2          # radius of its rounds outside (m)
+const TRUNK := [-0.62, 0.62, 0.105]    # its solid part: from z to z, how thick (SeaCreature.trunk)
 
 var _bed := Transform3D()
 var _out := Curve3D.new()      # from its bed to the round
 var _round := Curve3D.new()    # closed, before the mouth
 var _home := Curve3D.new()     # from the far side of the round back to its bed
 var _mesh: MeshInstance3D
+var _flesh: AnimatableBody3D
+var _size := 1.0
 var _leg := 0                  # 0 lying, 1 on its way out, 2 going round, 3 on its way back
 var _s := 0.0                  # metres along the leg
 var _wait := 0.0               # seconds to lie still, or rounds left to swim
@@ -21,6 +25,7 @@ var _speed := 0.0
 var _phase := 0.0
 var _turn := 0.0
 var _rng := RandomNumberGenerator.new()
+var _left := false
 
 
 ## way: the middle of the cave from the open water inwards, in the world; [] when the
@@ -29,13 +34,27 @@ var _rng := RandomNumberGenerator.new()
 func setup(mesh: Mesh, bed: Transform3D, way: Array, rng_seed: int, cruising := false, hub := Vector4.ZERO) -> void:
 	_rng.seed = rng_seed
 	_bed = bed.orthonormalized()
-	_wait = _rng.randf_range(25.0, 120.0)
+	_wait = _pause() * _rng.randf()
+	_size = bed.basis.get_scale().x
 	_mesh = MeshInstance3D.new()
 	_mesh.mesh = mesh
-	_mesh.scale = Vector3.ONE * bed.basis.get_scale().x
+	_mesh.scale = Vector3.ONE * _size
+	_flesh = SeaCreature.flesh(self, SeaCreature.trunk(TRUNK[0] * _size, TRUNK[1] * _size, TRUNK[2] * _size))
+	add_to_group("cave_sharks")
 	_mesh.visibility_range_end = 55.0
 	_mesh.custom_aabb = AABB(Vector3(-1.0, -0.6, -1.3), Vector3(2.0, 1.2, 2.6))
 	add_child(_mesh)
+	position = _bed.origin
+	basis = _bed.basis
+	chart(way, cruising, hub)
+
+
+## Lays out its way from the bed to its round and back. Before a ledge in the open there are
+## several to try (`other` 0 .. 7: to one side or the other, wider or closer, higher up).
+func chart(way: Array, cruising := false, hub := Vector4.ZERO, other := 0) -> void:
+	for curve: Curve3D in [_out, _round, _home]:
+		curve.clear_points()
+	_leg = 0
 	position = _bed.origin
 	basis = _bed.basis
 	if way.size() < 2:
@@ -56,9 +75,11 @@ func setup(mesh: Mesh, bed: Transform3D, way: Array, rng_seed: int, cruising := 
 	var ahead := gate - (way[1] as Vector3)
 	ahead.y = 0.0
 	ahead = ahead.normalized()
-	var side := ahead.cross(Vector3.UP) * (1.0 if _rng.randf() < 0.5 else -1.0)
-	var c := gate + ahead * 2.5 + side * LOOP
-	var loop := LOOP
+	if other % 2 == 0:
+		_left = _rng.randf() < 0.5
+	var side := ahead.cross(Vector3.UP) * (1.0 if _left == (other % 2 == 0) else -1.0)
+	var loop: float = [LOOP, LOOP, 3.0, 2.6][other / 2]
+	var c := gate + ahead * 2.5 + side * loop + Vector3.UP * float([0.0, 2.0, 0.6, 3.0][other / 2])
 	if hub.w > 0.0:
 		# round the middle of the hall: it joins where the round goes on the way it comes
 		c = Vector3(hub.x, hub.y, hub.z)
@@ -92,6 +113,24 @@ func setup(mesh: Mesh, bed: Transform3D, way: Array, rng_seed: int, cruising := 
 		_wait = _rng.randi_range(3, 7)
 		position = _round.sample_baked(_s, true)
 		basis = Basis.looking_at((_round.sample_baked(fposmod(_s + 0.7, _round.get_baked_length()), true) - position).normalized(), Vector3.UP)
+
+
+## Points about a metre apart along each part of its way, but for the first ones over its bed.
+func legs() -> Array[PackedVector3Array]:
+	var out: Array[PackedVector3Array] = []
+	for leg: Array in [[_out, 1.1, 0.0], [_round, 0.0, 0.0], [_home, 0.0, 1.1]]:
+		var pts := PackedVector3Array()
+		var l := (leg[0] as Curve3D).get_baked_length() - float(leg[1]) - float(leg[2])
+		var n := maxi(ceili(l), 1)
+		for i in n + 1:
+			pts.append((leg[0] as Curve3D).sample_baked(float(leg[1]) + l * i / n))
+		out.append(pts)
+	return out
+
+
+## Seconds it lies still between two outings: long by day, short at night.
+func _pause() -> float:
+	return _rng.randf_range(12.0, 40.0) if SeaCreature._night() > 0.5 else _rng.randf_range(120.0, 360.0)
 
 
 ## Where its way comes nearer than r to rock (layer 1); INF when it keeps clear of it.
@@ -132,6 +171,7 @@ func _process(delta: float) -> void:
 	if pl == null:
 		return
 	var d := pl.global_position.distance_to(global_position)
+	SeaCreature.wake(_flesh, d < 14.0)
 	if d > 70.0:
 		return
 	var from_bed := pl.global_position.distance_to(_bed.origin)
@@ -147,7 +187,7 @@ func _process(delta: float) -> void:
 			if _along(_out, delta, SPEED * (1.5 if from_bed < 5.0 else 1.0)):
 				_leg = 2
 				_s = 0.0
-				_wait = _rng.randi_range(1, 4)
+				_wait = _rng.randi_range(1, 3) + (4 if SeaCreature._night() > 0.5 else 0)
 		2:
 			_along(_round, delta, SPEED, true)
 			if _s > _round.get_baked_length() * (_wait + 0.5):
@@ -159,7 +199,7 @@ func _process(delta: float) -> void:
 		3:
 			if _along(_home, delta, SPEED if _home.get_baked_length() - _s > 1.6 else 0.45):
 				_leg = 0
-				_wait = _rng.randf_range(50.0, 150.0)
+				_wait = _pause()
 	var target := _bed.basis
 	if _leg == 0:
 		position = position.lerp(_bed.origin, 1.0 - exp(-2.0 * delta))
@@ -186,7 +226,31 @@ func _along(curve: Curve3D, delta: float, want: float, closed := false) -> bool:
 		dir.y = clampf(dir.y, -0.5, 0.5)
 		var now := basis.get_rotation_quaternion()
 		var to := Basis.looking_at(dir, Vector3.UP).get_rotation_quaternion()
+		if not closed:
+			# it lifts off and comes down level with its bed, or its tail would go into the sand
+			to = _bed.basis.get_rotation_quaternion().slerp(to, smoothstep(0.25, 1.1, position.distance_to(_bed.origin)))
 		var yaw := wrapf(to.get_euler().y - now.get_euler().y, -PI, PI)
 		_turn = lerpf(_turn, clampf(yaw * -1.6, -1.0, 1.0), 1.0 - exp(-3.0 * delta))
 		basis = Basis(now.slerp(to, 1.0 - exp(-2.6 * delta)))
 	return not closed and _s >= full
+
+
+# ----------------------------------------------------------------- for FaunaTest
+
+func spine() -> PackedVector3Array:
+	var pts := PackedVector3Array()
+	for k in 4:
+		pts.append(global_transform * Vector3(0.0, 0.0, lerpf(TRUNK[0], TRUNK[1], k / 3.0) * _size))
+	return pts
+
+
+func girth() -> float:
+	return float(TRUNK[2]) * _size
+
+
+func kind_name() -> String:
+	return "whitetip"
+
+
+func doing() -> String:
+	return ["lies", "out", "rounds", "home"][_leg]

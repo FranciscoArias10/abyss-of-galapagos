@@ -9,7 +9,8 @@ extends RefCounted
 
 const NEAR := 60.0
 
-var _last := {}          # of each animal, where it was
+var _last := {}          # of each animal, where it was, and when
+var _now := 0.0
 var _n := {}             # kind -> counts
 var _said := {}
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -25,6 +26,7 @@ func _init(log_all := false, trace := "") -> void:
 
 
 func watch(game: Game, delta: float) -> void:
+	_now += delta
 	var space := game.get_world_3d().direct_space_state
 	var diver := game.player.global_position
 	var all: Array[Node3D] = []
@@ -56,7 +58,7 @@ func watch(game: Game, delta: float) -> void:
 			if under > sunk:
 				sunk = under
 				part = k
-		if sunk > 0.03:
+		if sunk > 0.03 and Caves.near(sp[part], 0.5).is_empty():      # (a cave lies under the seabed)
 			c["ground"] += 1
 			c["deep"] = maxf(c["deep"], sunk)
 			_say(game, kind, "ground", "%.2f m at point %d, %s" % [sunk, part, st], n)
@@ -88,10 +90,14 @@ func watch(game: Game, delta: float) -> void:
 			c["diver"] += 1
 			_say(game, kind, "diver", "%s, %.2f m" % [st, body], n)
 		var id := n.get_instance_id()
-		if _last.has(id) and (_last[id] as Vector3).distance_to(sp[0]) > maxf(7.0 * delta, 0.12):
+		# (some way off they move every second frame, or fourth)
+		var was: Array = _last.get_or_add(id, [sp[0], _now])
+		var gone := (was[0] as Vector3).distance_to(sp[0])
+		if gone > maxf(7.0 * (_now - float(was[1])), 0.12):
 			c["jump"] += 1
-			_say(game, kind, "jump", "%.2f m, %s" % [(_last[id] as Vector3).distance_to(sp[0]), st], n)
-		_last[id] = sp[0]
+			_say(game, kind, "jump", "%.2f m, %s" % [gone, st], n)
+		if gone > 0.0001 or _now - float(was[1]) > 0.3:
+			_last[id] = [sp[0], _now]
 
 
 func _say(game: Game, kind: String, what: String, text: String, n: Node3D) -> void:
@@ -102,6 +108,16 @@ func _say(game: Game, kind: String, what: String, text: String, n: Node3D) -> vo
 
 
 func report() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var space := tree.root.get_world_3d().direct_space_state
+	var clear := 0
+	for s: CaveShark in tree.get_nodes_in_group("cave_sharks"):
+		var at := s.scrape(space)
+		if at == Vector3.INF:
+			clear += 1
+		else:
+			print("[Test] life: the way of a whitetip touches rock at ", at.snappedf(0.1))
+	print("[Test] life: %d whitetips with a clear way, or none" % clear)
 	for kind: String in _n:
 		var c: Dictionary = _n[kind]
 		var st := ""

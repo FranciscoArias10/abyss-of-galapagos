@@ -28,10 +28,11 @@ uniform float brightness = 1.38;
 uniform float caustic_strength = 1.85;
 uniform float give = 0.0;                  // how far (m) it leans out of the way of the diver's body: fans, black coral
 uniform float water_ceiling = -0.35;       // fronds bend flat below this world Y
-uniform float burrow = 0.0;                // garden eels: metres they slip back into the sand when the diver comes near
+uniform float burrow = 0.0;                // garden eels: metres they slip back into the sand when the diver comes near, and at night
 
 #include "res://shaders/cave.gdshaderinc"
 global uniform vec3 water_current;
+global uniform vec3 fish_clock;
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
 
 varying vec3 wp;
@@ -99,7 +100,7 @@ void vertex() {
 	if (burrow > 0.0) {
 		// each eel has its own idea of how near is too near
 		float away = length(origin_w - player_pos) - colony_var * 1.3;
-		VERTEX.y -= burrow * (1.0 - smoothstep(1.5, 3.6, away));
+		VERTEX.y -= burrow * max(1.0 - smoothstep(1.5, 3.6, away), smoothstep(0.45 + 0.3 * colony_var, 0.70 + 0.3 * colony_var, fish_clock.z));
 	}
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);

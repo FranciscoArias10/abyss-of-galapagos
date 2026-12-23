@@ -3,7 +3,7 @@ extends RefCounted
 ## The animals of tools/blender/make_fauna.py: assets/fauna/<id>.glb and its painted
 ## textures, in the skin of shaders/fauna.gdshader. SWIM says how each one moves; the fish of
 ## the schools animate by themselves (time_freq), whoever drives a larger one sets the
-## instance uniforms swim_phase, swim_amount and turn.
+## instance uniforms swim_phase, swim_amount and turn (and nod, those with a neck).
 
 ## wave_len: metres of one bend of the body, amp: how far the tail swings (m), still: how much
 ## of that the head keeps, flutter: how far the edges of the fins ripple (m)
@@ -16,14 +16,14 @@ const SWIM := {
 	"surgeonfish": {"wave_len": 0.54, "amp": 0.022, "time_freq": 7.5, "flutter": 0.006},
 	"moorish_idol": {"wave_len": 0.45, "amp": 0.012, "time_freq": 6.5, "flutter": 0.007, "flutter_speed": 4.0},
 	"parrotfish": {"wave_len": 0.75, "amp": 0.020, "time_freq": 5.0, "flutter": 0.010},
-	"soldierfish": {"wave_len": 0.30, "amp": 0.013, "time_freq": 5.0, "flutter": 0.005},
+	"soldierfish": {"nocturnal": 1.0, "wave_len": 0.30, "amp": 0.013, "time_freq": 5.0, "flutter": 0.005},
 	"grouper": {"wave_len": 1.0, "amp": 0.050, "flutter": 0.014, "flutter_speed": 4.0},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
 	"eagle_ray": {"flap": 0.42, "wing_span": 1.0, "amp": 0.0, "flutter": 0.0},
-	"turtle": {"amp": 0.0, "flutter": 0.0, "limb_fore": Vector3(0.19, 0.0, -0.25), "beat_fore": Vector4(0.62, 0.30, 0.45, 1.3),
+	"turtle": {"amp": 0.0, "flutter": 0.0, "neck": Vector2(-0.36, 0.11), "limb_fore": Vector3(0.19, 0.0, -0.25), "beat_fore": Vector4(0.62, 0.30, 0.45, 1.3),
 			"limb_hind": Vector3(0.08, -0.003, 0.40), "beat_hind": Vector4(0.12, 0.26, 0.10, 1.0)},
-	"sea_lion": {"upright": 1.0, "wave_len": 2.5, "amp": 0.055, "still": 0.12, "flutter": 0.0, "wet": 0.8, "limb_fore": Vector3(0.145, -0.09, -0.17),
+	"sea_lion": {"upright": 1.0, "wave_len": 2.5, "amp": 0.055, "still": 0.12, "flutter": 0.0, "wet": 0.8, "neck": Vector2(-0.30, 0.30), "limb_fore": Vector3(0.145, -0.09, -0.17),
 			"beat_fore": Vector4(0.55, 0.30, 0.45, 1.0), "limb_hind": Vector3(0.03, 0.003, 0.80), "beat_hind": Vector4(0.20, 0.12, 0.10, 1.5)},
 	"seahorse": {"brightness": 1.0, "amp": 0.0, "flutter": 0.0028, "flutter_speed": 26.0},
 	"iguana": {"brightness": 1.0, "amp": 0.085, "wave_len": 0.85, "still": 0.05, "flutter": 0.0, "wet": 0.6, "gait": 1.0, "neck": Vector2(-0.125, 0.12), "hip": 0.16,

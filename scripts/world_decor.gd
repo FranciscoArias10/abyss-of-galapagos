@@ -479,6 +479,21 @@ static func _embody(parent: Node3D, buckets: Dictionary, meshes: Dictionary, wai
 	return true
 
 
+## Where those are: [what brings a point into the space of its mesh, its bounds there].
+static func _solid_boxes(buckets: Dictionary, meshes: Dictionary) -> Array[Array]:
+	var out: Array[Array] = []
+	for bkey: String in buckets:
+		var id := bkey.get_slice("|", 0)
+		if hard_shape(id, meshes.get(id)) == null:
+			continue
+		var box: AABB = (meshes[id] as Mesh).get_aabb()
+		if id.begins_with("black_coral"):
+			box = AABB(Vector3(-0.15, 0.0, -0.15), Vector3(0.3, box.end.y * 0.6, 0.3))
+		for xf: Transform3D in buckets[bkey]:
+			out.append([xf.affine_inverse(), box])
+	return out
+
+
 static var _meshes := {}
 static var _shapes := {}
 ## tools/check_seabed.gd: keep each flora MultiMesh's transforms on the node
@@ -1394,6 +1409,7 @@ static func _populate_reef_flora(job: Dictionary, m: Dictionary, rng: RandomNumb
 		buckets["deep_crystal|"] = crystals
 	if not await _embody(chunk, buckets, m, _slice.bind(job)):
 		return
+	job["corals"] = _solid_boxes(buckets, m)
 	buckets.erase("deep_crystal|")
 
 	# --- one MultiMesh per mesh and material (visibility ranges by size; only the sea palms cast shadows)
@@ -1556,7 +1572,7 @@ static func _resident_fish(job: Dictionary, rng: RandomNumberGenerator, rocks: A
 		var top := Seabed.rock_below(c.x, c.z, under + 14.0, under)
 		var y := maxf(under, (top["position"] as Vector3).y if not top.is_empty() else under)
 		c.y = y + rng.randf_range(k[5], k[6])
-		if c.y > -1.6 or not _round_free(c, r) or Formations.shade(c) > 0.3:
+		if c.y > -1.6 or not _round_free(c, r, job.get("corals", [])) or Formations.shade(c) > 0.3:
 			continue
 		if not groups.has(ki):
 			groups[ki] = [[], []]
@@ -1622,7 +1638,7 @@ static func _shelter_fauna(job: Dictionary, rng: RandomNumberGenerator, rocks: A
 			if roof < 0.0:
 				continue
 			at.y = under + lerpf(0.9, maxf(roof * 8.0 - 0.6, 0.9), rng.randf_range(0.2, 0.75))
-			if Formations.shade_in(e, at) > 0.35 and _round_free(at, r):
+			if Formations.shade_in(e, at) > 0.35 and _round_free(at, r, job.get("corals", [])):
 				_ring_of_fish(shoal, rng, at, r, rng.randi_range(5, 11), 0.22)
 				groups -= 1
 		if not (shoal[0] as Array).is_empty():
@@ -1683,17 +1699,62 @@ static func _resting_sharks(job: Dictionary, rng: RandomNumberGenerator, e: Dict
 		beds.append(at)
 		var shark := CaveShark.new()
 		(job["chunk"] as Node3D).add_child(shark)
-		shark.setup(Fauna.mesh("whitetip"), bed, way, rng.randi(), beds.size() == 3 or (beds.size() == 1 and rng.randf() < 0.3))
+		var cruising := beds.size() == 3 or (beds.size() == 1 and rng.randf() < 0.3)
+		shark.setup(Fauna.mesh("whitetip"), bed, [], rng.randi())
+		for other in 9:
+			if not await _slice(job):
+				return false
+			# without a way out clear of the boulders and corals before the ledge it stays where it is
+			shark.chart(way if other < 8 else [], cruising, Vector4.ZERO, other)
+			if other == 8 or _way_clear(shark, job.get("corals", [])):
+				break
 	return true
 
 
-## Water all along a fish's round of radius r about c (its oval, 24% wider at most).
-static func _round_free(c: Vector3, r: float) -> bool:
+## Whether a whitetip gets along its whole way without touching rock or coral.
+static func _way_clear(shark: CaveShark, corals: Array) -> bool:
+	for leg in shark.legs():
+		var near := corals.filter(func(e: Array) -> bool:
+			var own: Transform3D = e[0]
+			var reach := (e[1] as AABB).get_longest_axis_size() + 0.8 * own.basis.get_scale().x
+			for i in range(0, leg.size(), 2):
+				if (own * leg[i]).length() < reach + 1.1 * own.basis.get_scale().x:
+					return true
+			return false)
+		for i in range(1, leg.size()):
+			var a := leg[i - 1]
+			var b := leg[i]
+			var side := (b - a).cross(Vector3.UP).normalized() * 0.32
+			for o: Vector3 in [Vector3.ZERO, side, -side, Vector3.DOWN * 0.3, Vector3.UP * 0.25]:
+				if Seabed.first_hit(a + o, b + o) >= 0.0:
+					return false
+			for e: Array in near:
+				var own: Transform3D = e[0]
+				if (e[1] as AABB).grow(0.25 * own.basis.get_scale().x).intersects_segment(own * a, own * b):
+					return false
+	return true
+
+
+## Water all along a fish's round of radius r about c (its oval, 24% wider at most), with
+## none of the corals (_solid_boxes) in the way.
+static func _round_free(c: Vector3, r: float, corals: Array) -> bool:
+	var pts := PackedVector3Array()
 	for i in 10:
 		var a := i * TAU / 10.0
 		var d := Vector3(cos(a), 0.0, sin(a) * 0.8)
-		for q: Vector3 in [c + d * r * 1.35, c + d * r * 0.8 + Vector3.DOWN * 0.45]:
-			if q.y > -1.0 or Seabed.solid(q):
+		pts.append_array([c + d * r * 1.35, c + d * r * 0.8 + Vector3.DOWN * 0.45])
+	for q in pts:
+		if q.y > -1.0 or Seabed.solid(q):
+			return false
+	for e: Array in corals:
+		var own: Transform3D = e[0]
+		var box: AABB = e[1]
+		var k := own.basis.get_scale().x         # 1 / its size
+		if box.get_center().distance_to(own * c) > 0.5 * box.size.length() + (r * 1.35 + 0.5) * k:
+			continue
+		box = box.grow(0.12 * k)
+		for q in pts:
+			if box.has_point(own * q):
 				return false
 	return true
 
@@ -1738,59 +1799,75 @@ static func sea_point(rng: RandomNumberGenerator, center: Vector2, r: float, min
 	return center
 
 
+## A place for a school of the reef: of a dozen round center, the one with most life and lava
+## about it, in water no deeper than `deepest`, and not where another school is at home.
+static func reef_point(rng: RandomNumberGenerator, center: Vector2, r: float, deepest: float) -> Vector2:
+	var best := center
+	var most := -INF
+	for i in 12:
+		var p := sea_point(rng, center, r, 5.0)
+		var h := Terrain.height_at(p.x, p.y)
+		var score := Seabed.eco_field(p.x, p.y) + 0.6 * Terrain.lava_field(p.x, p.y) + 0.4 * rng.randf() - maxf(0.0, -h - deepest) * 0.15
+		for s in FishSchool.all:
+			score -= 0.6 * maxf(0.0, 1.0 - Vector2(s.anchor.x - p.x, s.anchor.z - p.y).length() / 24.0)
+		if score > most:
+			most = score
+			best = p
+	return best
+
+
+## The schools of the reef: [kind, how many fish (min, max), how far it reaches from its
+## middle (m), how many there are at the dive site, the deepest water it lives in (m)]
+const SCHOOLS := {
+	"surgeonfish": [30, 60, Vector3(3.4, 0.8, 3.4), 5, 22.0],
+	"angelfish": [2, 5, Vector3(1.8, 0.5, 1.8), 8, 30.0],
+	"moorish_idol": [2, 6, Vector3(1.6, 0.5, 1.6), 7, 30.0],
+	"parrotfish": [3, 8, Vector3(2.4, 0.6, 2.4), 6, 22.0],
+	"snapper": [22, 45, Vector3(2.4, 0.9, 2.4), 9, 28.0],
+	"salema": [80, 130, Vector3(2.6, 1.0, 2.6), 6, 20.0],
+	"creolefish": [25, 45, Vector3(3.8, 1.3, 3.8), 6, 40.0],
+}
+
+
 static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
-	var snapper := Fauna.mesh("snapper")
-	var salema := Fauna.mesh("salema")
-	var creole := Fauna.mesh("creolefish")
-	var angel := Fauna.mesh("angelfish")
-	var surgeon := Fauna.mesh("surgeonfish")
-	var idol := Fauna.mesh("moorish_idol")
-	var parrot := Fauna.mesh("parrotfish")
-	# real Galápagos reef fish: surgeonfish rove in big schools, the others
-	# keep near the bottom in small groups
-	for i in 5:
-		_school(root, rng, surgeon, sea_point(rng, Vector2.ZERO, 160.0), 30, 60, Vector3(4, 1.2, 4), 0.6, -1.0)
-	for i in 8:
-		_school(root, rng, angel, sea_point(rng, Vector2.ZERO, 150.0), 2, 5, Vector3(2.5, 0.8, 2.5), 0.25, -1.0)
-	for i in 7:
-		_school(root, rng, idol, sea_point(rng, Vector2.ZERO, 150.0), 2, 6, Vector3(2, 0.7, 2), 0.25, -1.0)
-	for i in 6:
-		_school(root, rng, parrot, sea_point(rng, Vector2.ZERO, 160.0), 3, 8, Vector3(3, 0.8, 3), 0.3, -1.0)
 	# the dive site: rich and busy
-	for i in 9:
-		_school(root, rng, snapper, sea_point(rng, Vector2.ZERO, 150.0), 18, 40, Vector3(3, 1.2, 3), 1.0, 0.45)
-	for i in 6:
-		_school(root, rng, salema, sea_point(rng, Vector2.ZERO, 170.0), 60, 90, Vector3(3.5, 1.4, 3.5), 0.7, 0.5)
-	for i in 6:
-		_school(root, rng, creole, sea_point(rng, Vector2.ZERO, 170.0), 25, 45, Vector3(5, 1.5, 5), 0.5, -1.0)
-	for i in 3:
-		_sharks(root, rng, sea_point(rng, Vector2.ZERO, 160.0, 25.0))
-	for i in 7:
-		_creature(root, rng, "ray", sea_point(rng, Vector2.ZERO, 170.0), 45.0)
+	for kind: String in SCHOOLS:
+		for i in int(SCHOOLS[kind][3]):
+			_school(root, rng, kind, reef_point(rng, Vector2.ZERO, 160.0, SCHOOLS[kind][4]))
+	var schools: Array[Vector2] = []
+	for n: int in [9, 6]:
+		# the hammerheads by the deep water, one school well away from the other
+		var at := sea_point(rng, Vector2.ZERO, 170.0, 25.0)
+		for i in 20:
+			if not schools.any(func(q: Vector2) -> bool: return q.distance_to(at) < 130.0):
+				break
+			at = sea_point(rng, Vector2.ZERO, 170.0, 25.0)
+		schools.append(at)
+		_company(root, rng, "shark", at, n, 70.0)
+	for n: int in [3, 2, 1, 1]:
+		_company(root, rng, "ray", sea_point(rng, Vector2.ZERO, 150.0), n, 45.0)
 	for i in 6:
 		_creature(root, rng, "turtle", sea_point(rng, Vector2.ZERO, 120.0), 35.0)
 	# every island's coast has its own life
-	var kinds := [salema, creole, snapper]
-	var reef := [surgeon, angel, idol, parrot]
+	var open_water: Array[String] = ["salema", "creolefish", "snapper"]
+	var reef: Array[String] = ["surgeonfish", "angelfish", "moorish_idol", "parrotfish"]
 	for isl: Dictionary in Terrain.meta.get("islands", []):
 		var spots: Array = isl.get("spots", [])
 		for si in spots.size():
-			var s: Array = spots[si]
-			var c := Vector2(s[0], s[1])
+			var c := Vector2(spots[si][0], spots[si][1])
 			if c.length() < 220.0:
 				continue   # the dive site is already populated
-			var k := (si + rng.randi()) % 3
-			_school(root, rng, kinds[k], sea_point(rng, c, 20.0), 30 if k == 0 else 20, 70 if k == 0 else 40,
-				Vector3(3.5, 1.4, 3.5) if k == 0 else Vector3(4, 1.4, 4), 0.6, 0.5 if k != 1 else -1.0)
-			var rk: Mesh = reef[(si + rng.randi()) % reef.size()]
-			_school(root, rng, rk, sea_point(rng, c, 18.0), 25 if rk == surgeon else 2, 50 if rk == surgeon else 6,
-				Vector3(3, 1.0, 3), 0.3, -1.0)
+			for kind: String in [open_water[(si + rng.randi()) % 3], reef[(si + rng.randi()) % 4]]:
+				_school(root, rng, kind, reef_point(rng, c, 20.0, SCHOOLS[kind][4]))
 			if si % 2 == 0:
-				_creature(root, rng, ["turtle", "ray", "turtle"][rng.randi() % 3], sea_point(rng, c, 20.0), 35.0)
+				if rng.randf() < 0.6:
+					_creature(root, rng, "turtle", sea_point(rng, c, 20.0), 35.0)
+				else:
+					_company(root, rng, "ray", sea_point(rng, c, 20.0), rng.randi_range(1, 3), 35.0)
 		if isl.get("kind", "") == "island" and spots.size() > 2:
 			var c2 := Vector2(spots[1][0], spots[1][1])
 			if c2.length() > 220.0:
-				_sharks(root, rng, sea_point(rng, c2, 40.0, 25.0))
+				_company(root, rng, "shark", sea_point(rng, c2, 40.0, 25.0), rng.randi_range(5, 9), 70.0)
 	# groupers and sea lions all along the coasts, and the garden of Camaño has its own
 	rng = RandomNumberGenerator.new()
 	rng.seed = 1535
@@ -1810,24 +1887,20 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 	Camano.animals(root, rng)
 
 
-static func _school(root: Node3D, rng: RandomNumberGenerator, mesh: Mesh, p: Vector2, nmin: int, nmax: int,
-		spread: Vector3, orbit: float, up: float) -> void:
-	var h := Terrain.height_at(p.x, p.y)
-	var y := lerpf(h, -3.0, up) if up >= 0.0 else h + rng.randf_range(2.5, 5.0)
+## A school of one of the SCHOOLS at p; n: how many fish, roam: how far it goes, if not as usual.
+static func _school(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, n := 0, roam := -1.0) -> void:
+	var k: Array = SCHOOLS[kind]
 	var school := FishSchool.new()
-	school.setup(mesh, Vector3(p.x, minf(y, -2.5), p.y), rng.randi_range(nmin, nmax), rng.randi(), spread, orbit)
+	school.setup(Fauna.mesh(kind), Vector3(p.x, 0.0, p.y), n if n > 0 else rng.randi_range(k[0], k[1]), rng.randi(), k[2], roam)
 	root.add_child(school)
 
 
-static func _creature(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, area: float) -> void:
+static func _creature(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, area: float) -> SeaCreature:
 	var s := SeaCreature.new()
 	s.setup(kind, Vector3(p.x, minf(Terrain.height_at(p.x, p.y) + 3.0, -3.0), p.y), rng.randi(), area)
 	root.add_child(s)
+	return s
 
 
-static func _sharks(root: Node3D, rng: RandomNumberGenerator, p: Vector2) -> void:
-	var c := Vector3(p.x, maxf(-20.0, Terrain.height_at(p.x, p.y) + 6.0), p.y)
-	for j in rng.randi_range(3, 5):
-		var s := SeaCreature.new()
-		s.setup("shark", c + Vector3(rng.randf_range(-8, 8), 0, rng.randf_range(-8, 8)), rng.randi(), 70.0)
-		root.add_child(s)
+static func _company(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, n: int, area: float) -> void:
+	SeaCreature.company(root, rng, kind, Vector3(p.x, minf(maxf(-20.0, Terrain.height_at(p.x, p.y) + 5.0), -3.0), p.y), n, area)

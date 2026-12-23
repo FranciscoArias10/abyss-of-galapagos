@@ -30,6 +30,7 @@ uniform float still = 0.06;            // how much of the wave the head keeps
 uniform float upright = 0.0;           // 1: the body bends up and down (sea lions), not sideways
 uniform float time_freq = 0.0;         // >0: animate from TIME (multimesh fish)
 uniform float roam = 0.0;              // 1: a resident fish (WorldDecor), see vertex()
+uniform float nocturnal = 0.0;         // 1: it is out at night and rests by day, not the other way round
 uniform float flap = 0.0;              // >0: ray wing beat amplitude (m at the tip)
 uniform float wing_span = 1.0;
 uniform float flutter = 0.006;         // how far the edges of the fins ripple (m)
@@ -49,6 +50,7 @@ uniform vec2 neck = vec2(0.0);         // a head that turns (see nod): z where i
 uniform float hip = 0.0;               // >0: z where a tail begins that trails on the ground (see tail)
 
 global uniform sampler2D caustics_tex : filter_linear_mipmap, repeat_enable;
+global uniform vec3 fish_clock;        // seconds of the fish of the day, of those of the night, how dark it is
 #include "res://shaders/cave.gdshaderinc"
 
 instance uniform float swim_phase = 0.0;
@@ -110,6 +112,8 @@ void vertex() {
 	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float own = o.x * 1.7 + o.z * 2.3;
 	float phase = swim_phase + TIME * time_freq + own * step(0.001, time_freq);
+	float asleep = roam * (1.0 - nocturnal) * smoothstep(0.35, 0.9, fish_clock.z);
+	float effort = swim_amount * (1.0 - 0.8 * asleep);
 	vec3 T = TANGENT;
 	float part = 1.0 - UV2.y;
 #ifdef WRAITH
@@ -178,7 +182,7 @@ void vertex() {
 		VERTEX.x += sin(phase * 0.5 - VERTEX.z * 2.0) * 0.04 * t * t * L * step(u, 0.12);
 	} else {
 		float k = 6.2831853 / wave_len;
-		float a = amp * swim_amount;
+		float a = amp * effort;
 		float env = still + t * t;
 		float ph = phase - VERTEX.z * k;
 		float bend = sin(ph) * a * env;
@@ -223,15 +227,19 @@ void vertex() {
 		// a fish of a small group that lives round one rock: it swims a wandering
 		// oval round its instance's origin, all on the GPU, and gives way to the
 		// diver. INSTANCE_CUSTOM: radius (m), speed (m/s, signed), place on the
-		// round (0..1), how far it rises and sinks (m)
+		// round (0..1), how far it rises and sinks (m). It goes by fits and starts,
+		// and hangs close over the rock when it sleeps
 		float r = max(INSTANCE_CUSTOM.x, 0.1);
 		float seed = INSTANCE_CUSTOM.z;
-		float a = seed * 6.2831853 + TIME * INSTANCE_CUSTOM.y / r;
+		float u = mix(fish_clock.x, fish_clock.y, nocturnal) * INSTANCE_CUSTOM.y / r;
+		float a = seed * 6.2831853 + u + 0.27 * sin(u * 3.0 + seed * 40.0);
+		r *= 1.0 - 0.35 * asleep;
 		float da = 0.03 * sign(INSTANCE_CUSTOM.y);
 		vec3 at = roam_path(a, r, INSTANCE_CUSTOM.w, seed);
 		vec3 fwd = normalize(roam_path(a + da, r, INSTANCE_CUSTOM.w, seed) - at);
 		vec3 side = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
 		mat3 rot = mat3(side, cross(side, fwd), -fwd);
+		at.y -= 0.28 * asleep;
 		vec3 off = o + at - player_pos;
 		float near = length(off);
 		at += normalize(off * vec3(1.0, 0.35, 1.0) + vec3(0.0001)) * max(0.0, 2.0 - near) * 0.8;

@@ -35,6 +35,7 @@ const SUN := 0.62            # what is left of the sun under it
 
 static var instance: Camano
 static var _stones: Array[Array] = []
+static var _hauls: Array[Transform3D] = []
 static var _known := false           # the fish know of its trunks (WorldDecor.add_obstacle)
 
 var holds: Array[Array] = []         # of each tree, the twigs a seahorse can sit on: [where, which way it runs]
@@ -125,6 +126,57 @@ static func stones() -> Array[Array]:
 	return _stones
 
 
+## Where the sea lions lie on the lava, near one another: the most level places clear of the
+## stones, a step above the waves. +y is up from the ground, their heads are to -z.
+static func hauls() -> Array[Transform3D]:
+	if not _hauls.is_empty():
+		return _hauls
+	stones()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 616
+	var found: Array[Array] = []        # [how good, bed]
+	for _i in 1600:
+		var a := rng.randf() * TAU
+		var c := ISLET + Vector2(cos(a) * 13.0, sin(a) * 8.0) * rng.randf_range(0.0, 1.0)
+		var d := Vector2.from_angle(rng.randf() * TAU)        # to its tail
+		var s := Vector2(d.y, -d.x)
+		var y := Seabed.ground_y(c.x, c.y)
+		if y < 0.45 or y > 2.7 or cropped(c.x, c.y, 0.7):
+			continue
+		var fits := true
+		for k: float in [0.2, -0.3, 0.7, -0.75, 1.2]:
+			fits = fits and not on_stone(c.x + d.x * k, c.y + d.y * k, 0.42 if k < 0.5 else 0.2, true)
+		if not fits:
+			continue
+		# the plane of the ground under it, and how far the ground is from it
+		var lie := (Seabed.ground_y(c.x + d.x * 1.0, c.y + d.y * 1.0) - Seabed.ground_y(c.x - d.x * 0.6, c.y - d.y * 0.6)) / 1.6
+		var roll := (Seabed.ground_y(c.x + s.x * 0.4, c.y + s.y * 0.4) - Seabed.ground_y(c.x - s.x * 0.4, c.y - s.y * 0.4)) / 0.8
+		var off := 0.0
+		for k: float in [-0.7, -0.35, 0.35, 0.7, 1.1]:
+			off = maxf(off, absf(Seabed.ground_y(c.x + d.x * k, c.y + d.y * k) - y - lie * k))
+		if absf(lie) > 0.42 or absf(roll) > 0.32 or off > 0.13:
+			continue
+		var tail := Vector3(d.x, lie, d.y).normalized()
+		var up := tail.cross(Vector3(s.x, roll, s.y)).normalized()
+		found.append([-1.5 * absf(lie) - 2.5 * absf(roll) - 6.0 * off, Transform3D(Basis(up.cross(tail), up, tail), Vector3(c.x, y, c.y))])
+	while _hauls.size() < 5:
+		var most := -INF
+		var best := Transform3D()
+		for f in found:
+			var bed: Transform3D = f[1]
+			var score: float = f[0]
+			for b in _hauls:
+				var gap := b.origin.distance_to(bed.origin)
+				score -= 0.09 * gap if gap > 1.75 else INF
+			if score > most:
+				most = score
+				best = bed
+		if most == -INF:
+			break
+		_hauls.append(best)
+	return _hauls
+
+
 ## Whether something r wide at (x, z) would touch one of the larger of them, or any with `small`.
 static func on_stone(x: float, z: float, r: float, small := false) -> bool:
 	for e in _stones:
@@ -147,13 +199,18 @@ static func water(p: Vector3) -> float:
 static func animals(root: Node3D, rng: RandomNumberGenerator) -> void:
 	for p: Vector2 in [Vector2(1229.0, 640.0), Vector2(1247.0, 637.0)]:
 		WorldDecor._creature(root, rng, "grouper", p, 9.0)
-	for i in 2:
-		WorldDecor._creature(root, rng, "sea_lion", MIDDLE + Vector2(14.0 - 16.0 * i, -6.0), 22.0)
+	# of the colony two swim about the garden by day, the others doze on the lava
+	var own := RandomNumberGenerator.new()
+	own.seed = 23
+	for i in hauls().size():
+		var lion := WorldDecor._creature(root, rng if i < 2 else own, "sea_lion", MIDDLE + Vector2(14.0 - 16.0 * (i % 2), -6.0 - 2.0 * (i / 2)), 22.0)
+		lion.bed = hauls()[i]
+		lion.idle = i > 1
 	WorldDecor._creature(root, rng, "turtle", MIDDLE + Vector2(-12.0, 4.0), 24.0)
 	MarineIguana.colony(root, 1959, 7, 5)
-	WorldDecor._school(root, rng, Fauna.mesh("salema"), MIDDLE + Vector2(6.0, -2.0), 40, 40, Vector3(2.8, 1.0, 2.8), 0.5, 0.42)
-	WorldDecor._school(root, rng, Fauna.mesh("angelfish"), MIDDLE + Vector2(-6.0, 1.0), 4, 4, Vector3(2.0, 0.6, 2.0), 0.3, 0.16)
-	WorldDecor._school(root, rng, Fauna.mesh("snapper"), MIDDLE + Vector2(10.0, 6.0), 16, 16, Vector3(2.2, 0.8, 2.2), 0.3, 0.2)
+	WorldDecor._school(root, rng, "salema", MIDDLE + Vector2(6.0, -2.0), 70, 8.0)
+	WorldDecor._school(root, rng, "angelfish", MIDDLE + Vector2(-6.0, 1.0), 4, 7.0)
+	WorldDecor._school(root, rng, "snapper", MIDDLE + Vector2(10.0, 6.0), 18, 6.0)
 
 
 static func facts() -> Dictionary:

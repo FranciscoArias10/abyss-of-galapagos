@@ -35,6 +35,10 @@ water_current={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+fish_clock={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 cave_a={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

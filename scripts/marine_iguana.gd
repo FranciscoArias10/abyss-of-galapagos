@@ -80,6 +80,7 @@ var _flat := 0.0             # how flat it lies, 0 .. 1
 var _drag := Vector2.INF     # where the end of its tail lies
 var _tail := Vector2.ZERO    # how it is swung for that: to its right and up (m)
 var _line := PackedVector2Array()        # its body seen from above (_outline)
+var _lean := 1.0             # how much shorter the slope makes it, seen from above
 var _from := Transform3D()   # its last pose in the water, as it comes to stand on the ground
 var _ease := 1.0
 var _unseen := 99.0          # seconds since it was last near the diver
@@ -153,6 +154,12 @@ static func _chart() -> void:
 			for i in range(maxi(floori((c.x - r) / CELL), 0), mini(floori((c.x + r) / CELL) + 1, w)):
 				if c.distance_to(Vector2(i + 0.5, j + 0.5) * CELL) < r:
 					_stone[j * w + i] = 1
+	for bed in Camano.hauls():      # the sea lions' places are theirs
+		for j in h:
+			for i in w:
+				var p := bed.affine_inverse() * Vector3(LAND.position.x + (i + 0.5) * CELL, bed.origin.y, LAND.position.y + (j + 0.5) * CELL)
+				if absf(p.x) < (0.62 if p.z < 0.5 else 0.35) and p.z > -0.95 and p.z < 1.4:
+					_stone[j * w + i] = 1
 	_grid = AStarGrid2D.new()
 	_grid.region = Rect2i(0, 0, w, h)
 	_grid.cell_size = Vector2.ONE * CELL
@@ -208,6 +215,15 @@ static func _on_stone(p: Vector2) -> bool:
 		return false
 	var c := _cell(p)
 	return _stone[c.y * _grid.region.size.x + c.x] == 1
+
+
+## How deep a point is in one of the stones, seen from above (m); 0: in none.
+static func _depth(p: Vector2) -> float:
+	var deep := 0.0
+	if _on_stone(p):
+		for e: Array in Camano.stones():
+			deep = maxf(deep, float(Seabed.info(e[0]).get("foot", 1.0)) * float(e[2]) * 0.85 - p.distance_to(e[1]))
+	return deep
 
 
 ## The way along the surface from a to b, either of them open water or a landing; empty: none.
@@ -486,11 +502,12 @@ func _lie(delta: float) -> Transform3D:
 		var q := p + b.z * z * s
 		rise = maxf(rise, Seabed.ground_y(q.x, q.z) + (FEET - 0.018) * s - q.y)
 	p.y += rise
+	_lean = sqrt(maxf(1.0 - b.z.y * b.z.y, 0.2))
 	if _drag == Vector2.INF:
-		_drag = _at - f * TAIL * s + r * _rng.randf_range(-0.2, 0.2) * s
-	_drag = _trail(_at, _yaw)
-	_line = _outline(_at, _yaw)
-	var want := Vector2((_drag - _at).dot(r) / s, -0.22)
+		_drag = _at - f * TAIL * _lean * s + r * _rng.randf_range(-0.2, 0.2) * s
+	var want := Vector2(_trail(_at, _yaw), -0.22)
+	_line = _outline(_at, _yaw, want.x)
+	_drag = _line[4]
 	for z: float in [0.42, 0.54, 0.69, TAIL, TAIL]:
 		var k := ((z - 0.16) / (TAIL - 0.16)) ** 2
 		var q := p + (b.z * z + b.x * want.x * k + b.y * want.y * k) * s
@@ -502,19 +519,39 @@ func _lie(delta: float) -> Transform3D:
 	return Transform3D(b, p)
 
 
-## Where the end of its tail comes to lie when it stands at `at`: pulled along like a trailer.
-func _trail(at: Vector2, yaw: float) -> Vector2:
+## How far to its right the end of its tail lies when it stands at `at` (at size 1): pulled
+## along like a trailer, round the stones and not through them.
+func _trail(at: Vector2, yaw: float) -> float:
 	var back := Vector2(sin(yaw), cos(yaw))
-	var hip := at + back * 0.16 * size
-	return hip + back.rotated(clampf(wrapf(back.angle_to(_drag - hip), -PI, PI), -0.62, 0.62)) * (TAIL - 0.16) * size
+	var off := (_drag - at) / size - back * 0.16 * _lean
+	var swing := clampf(atan2(off.dot(Vector2(back.y, -back.x)), maxf(off.dot(back) / _lean, 0.05)), -0.56, 0.56)
+	var best := tan(swing)
+	var least := INF
+	for k in 13:
+		var a := swing + 0.11 * ((k + 1) / 2) * (1.0 if k % 2 == 0 else -1.0)
+		if absf(a) > 0.66:
+			continue
+		var line := _outline(at, yaw, tan(a) * (TAIL - 0.16))
+		var deep := _in_stone(line)
+		if deep < least:
+			least = deep
+			best = tan(a)
+			if deep <= 0.0:
+				break
+	return best * (TAIL - 0.16)
 
 
-## Its body seen from above at that place: snout, hips, middle and end of the tail.
-func _outline(at: Vector2, yaw: float) -> PackedVector2Array:
-	var back := Vector2(sin(yaw), cos(yaw))
-	var end := _trail(at, yaw)
-	var aside := (end - at) - back * (end - at).dot(back)
-	return PackedVector2Array([at + back * NOSE * size, at + back * 0.16 * size, at + back * 0.52 * size + aside * 0.28, end])
+## Its body seen from above at that place, its tail swung that far: snout, hips, tail.
+func _outline(at: Vector2, yaw: float, tail: float) -> PackedVector2Array:
+	var back := Vector2(sin(yaw), cos(yaw)) * size
+	var right := Vector2(back.y, -back.x) * tail
+	back *= _lean
+	return PackedVector2Array([at + back * NOSE, at + back * 0.16, at + back * 0.44 + right * 0.17, at + back * 0.66 + right * 0.54, at + back * TAIL + right])
+
+
+## How deep its tail is in a stone.
+static func _in_stone(line: PackedVector2Array) -> float:
+	return maxf(_depth(line[2]), maxf(_depth(line[3]), _depth(line[4])))
 
 
 ## How near two such lines come to each other.
@@ -527,14 +564,16 @@ static func _gap(a: PackedVector2Array, b: PackedVector2Array) -> float:
 	return sqrt(least)
 
 
-## Whether a step to there would bring any part of it too near another iguana, or nearer still.
+## Whether a step to there would bring any part of it too near another iguana, or nearer
+## still, or its tail into a stone or over to its other side.
 func _brushes(at: Vector2, yaw: float) -> bool:
-	var line := PackedVector2Array()
+	var line := _outline(at, yaw, _trail(at, yaw))
+	var deep := _in_stone(line)
+	if line[4].distance_to(_line[4]) > 0.16 or (deep > 0.0 and deep > _in_stone(_line) + 0.0005):
+		return true
 	for g in all:
 		if g == self or g.state > GRAZE or g._line.is_empty() or g._at.distance_to(at) > 2.2:
 			continue
-		if line.is_empty():
-			line = _outline(at, yaw)
 		var gap := _gap(line, g._line)
 		if gap < 0.13 * (size + g.size) and gap < _gap(_line, g._line):
 			return true

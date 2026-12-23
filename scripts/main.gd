@@ -75,6 +75,7 @@ var sky_mat: ShaderMaterial
 var sun_dir := Vector3.UP       # towards the sun
 var moon_dir := Vector3.DOWN
 var daylight := 1.0             # 0 night .. 1 full day
+var _fish_clock := Vector3.ZERO  # seconds of the fish of the day and of those of the night, and how dark it is
 var _light_energy := 1.3        # sun / moon light before depth attenuation
 
 
@@ -518,6 +519,8 @@ func _process(delta: float) -> void:
 		print("[Test] frame %d pos %s" % [_frame, player.global_position])
 	if args.has("fauna_check") and player and _frame > 20:
 		_fauna_check()
+	if _watched and args.has("log") and _frame % 60 == 0:
+		print("[Test] school at %.1f s: %s" % [_t, _watched.doing(player.global_position)])
 	if args.has("life_check") and player and _frame > 40:
 		if _life == null:
 			_life = FaunaTest.new(args.has("log"), args.get("life_trace", ""))
@@ -625,6 +628,10 @@ func _update_daylight(delta: float) -> void:
 	sun_dir = Vector3(cos(a), sin(a), 0.32 * sin(a) + 0.2).normalized()
 	moon_dir = Vector3(-cos(a) * 0.9, -sin(a), -0.25).normalized()
 	daylight = smoothstep(-0.12, 0.22, sun_dir.y)
+	# the fish that live round the rocks (fauna.gdshader, roam) sleep at night, the soldierfish by day
+	_fish_clock += Vector3(lerpf(0.07, 1.0, daylight), lerpf(1.0, 0.35, daylight), 0.0) * delta
+	_fish_clock.z = 1.0 - daylight
+	RenderingServer.global_shader_parameter_set("fish_clock", _fish_clock)
 	var dusk := clampf(1.0 - absf(sun_dir.y - 0.02) / 0.22, 0.0, 1.0)
 	var sun_up := smoothstep(-0.03, 0.12, sun_dir.y)
 	var moon_up := smoothstep(-0.02, 0.15, moon_dir.y) * (1.0 - daylight)
@@ -961,12 +968,19 @@ func _apply_test_args() -> void:
 		var schools := find_children("*", "MultiMeshInstance3D", true, false).filter(func(n): return n is FishSchool)
 		print("[Test] fish schools: ", schools.size())
 		if not schools.is_empty():
-			var sc: MultiMeshInstance3D = schools[int(args["fish"]) if args["fish"] != "" else 2]
-			var ft: float = sc.get("_t")
-			var ob: float = sc.get("_orbit")
-			var fp: Vector3 = sc.anchor + Vector3(sin(ft) * 18.0 * ob, sin(ft * 1.7) * 2.0, sin(ft * 0.8 + 1.0) * 14.0 * ob)
-			player.global_position = fp + Vector3(0, 0.3, 3.5)
-			player.set_look(0.0, deg_to_rad(-4.0))
+			var sc: FishSchool = schools[2]
+			var want := (args["fish"] as String).split(",")
+			if Fauna.has(want[0]):      # --fish=salema,1: the second nearest school of its kind
+				var of_kind := schools.filter(func(s: FishSchool) -> bool: return s.multimesh.mesh.resource_name == want[0])
+				of_kind.sort_custom(func(a: FishSchool, b: FishSchool) -> bool: return a.middle().distance_to(SPAWN) < b.middle().distance_to(SPAWN))
+				sc = of_kind[int(want[1]) if want.size() > 1 else 0]
+			elif args["fish"] != "":
+				sc = schools[int(want[0])]
+			_watched = sc
+			player.global_position = sc.middle() + Vector3(0, 0.3, float(args.get("fishdist", "3.5")))
+			if not args.has("look"):
+				player.set_look(0.0, deg_to_rad(-4.0))
+			print("[Test] beside a school of ", sc.count, " ", sc.multimesh.mesh.resource_name, " at ", sc.middle())
 	if args.has("school"):
 		var fm := Fauna.mesh(args["school"])
 		var sc := FishSchool.new()
@@ -1201,9 +1215,10 @@ func _place_protos(spec: String) -> void:
 ## point) was a frame ago to where it is now, back faces included (the seabed's
 ## own collision is left out). --fauna_at=x,z first lets turtles, rays, sharks
 ## and fish schools loose round that point (the check point; else the diver).
-## Also counts the fish in the sand (their centre within 0.3 m of the drawn
+## Also counts the fish in the sand (their centre under the drawn
 ## ground) and out of the water. Prints the totals two frames before --frames.
 var _life: FaunaTest
+var _watched: FishSchool        # test: --fish with --log tells what this school is at
 var _fauna_ray: PhysicsRayQueryParameters3D
 var _fauna_nodes: Array = []
 var _fauna_last := {}
@@ -1224,15 +1239,12 @@ func _fauna_check() -> void:
 			_fauna_at = Vector3(c.x, Terrain.height_at(c.x, c.y), c.y)
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 4242
-			var surgeon := Fauna.mesh("surgeonfish")
-			var salema := Fauna.mesh("salema")
 			for i in 4:
 				WorldDecor._creature(self, rng, "turtle", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 26.0)
 				WorldDecor._creature(self, rng, "ray", c + Vector2(rng.randf_range(-12, 12), rng.randf_range(-12, 12)), 30.0)
-			WorldDecor._sharks(self, rng, c)
+			WorldDecor._company(self, rng, "shark", c, 4, 70.0)
 			for i in 3:
-				WorldDecor._school(self, rng, surgeon if i < 2 else salema, c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)),
-						30, 50, Vector3(4, 1.2, 4), 0.6, -1.0)
+				WorldDecor._school(self, rng, "surgeonfish" if i < 2 else "salema", c + Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)), 40)
 		_fauna_nodes = find_children("*", "Node3D", true, false).filter(func(n): return n is SeaCreature or n is FishSchool)
 		print("[Test] fauna check: %d creatures and schools" % _fauna_nodes.size())
 	var at := _fauna_at if _fauna_at != Vector3.INF else player.global_position
@@ -1249,9 +1261,7 @@ func _fauna_check() -> void:
 				_fauna_last.erase(n.get_instance_id())
 				continue
 			pts.append(c)
-			var mm := (n as FishSchool).multimesh
-			for i in mm.instance_count:
-				pts.append(n.global_position + mm.get_instance_transform(i).origin)
+			pts.append_array((n as FishSchool)._at)
 		var last: Array = _fauna_last.get(n.get_instance_id(), [])
 		if last.size() == pts.size():
 			for k in pts.size():
@@ -1266,7 +1276,7 @@ func _fauna_check() -> void:
 				_fauna_n[slot] += 1
 				if slot == 2:
 					var q: Vector3 = pts[k]
-					if q.y < Terrain.height_fast(q.x, q.z) + 0.3:
+					if q.y < Terrain.height_fast(q.x, q.z) + 0.02:      # (they feed and sleep right over it)
 						_fauna_bad[0] += 1
 					elif q.y > Water.wave_height(q.x, q.z) - 0.2:
 						_fauna_bad[1] += 1
