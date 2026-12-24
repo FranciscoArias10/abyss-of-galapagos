@@ -53,7 +53,15 @@ documentación**. Estado a 2026-12-24. Si algo no cuadra con el código o con
   arrimas) y pez vela (`sailfish.gd`: caza por turnos). Los sitúa
   `WorldDecor._open_sea`. Desde la salida: la torre a 90 m (−74, −13, −52), los peces
   luna a ~180 m (−176, −15, −6) y la bola de salemas a ~215 m (−214, −7, −29).
-- **Especies marinas: 73 en el juego, 47 pendientes** en `galapagos_species.md`
+- **Cinco rayas y el tiburón cornudo** (2026-12-24; el usuario: «Sí, sigue»): mobula de
+  Munk y raya dorada en cardúmenes (`ray_school.gd`: van en fila tras la primera, giran en
+  rueda, escarban y saltan), mobula chilena (`sicklefin_ray.gd`), raya látigo y raya
+  marmórea (`stingray.gd`: enterradas o posadas; pican) y el tiburón cornudo
+  (`bullhead.gd`: sus repisas). Los sitúa `WorldDecor._bays_and_banks`. Desde la salida:
+  la marmórea a 14 m (−5, −13), el cornudo a 33 m (14, −30), la látigo a 39 m (1, 39), los
+  bancos de doradas (40, 57) y de mobulas (−57, −42) a 70 m y las chilenas a 246 m (−246, 3).
+  De paso se quitaron los tirones de los animales entre rocas (hasta 137 ms de una vez).
+- **Especies marinas: 79 en el juego, 41 pendientes** en `galapagos_species.md`
   (al final, por dónde seguir). Añadir más está hablado, no pedido.
 - Desde eb165d1 todo está solo en local. El usuario pidió un push una vez; no
   es permiso para los siguientes.
@@ -77,8 +85,9 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 | `scripts/camano.gd`, `marine_iguana.gd` | 24, 43 | el islote: `level`, `clear`, `stones`, `animals`; las iguanas |
 | `tools/blender/fauna_common.py`, `fauna_*.py` | 22, 19–91 | el taller de los animales y cada especie |
 | `scripts/sea_food.gd` | 15 | la comida: `sow`, `Bed`, `tend`, `KINDS` |
-| `scripts/sea_creature.gd`, `fish_school.gd` | 47, 47 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`; `_whirls`, `_prowls`, `_grazes`, `_ranges`: jureles, barracudas, lisas y atunes) |
-| `scripts/wahoo.gd`, `galapagos_shark.gd`, `sailfish.gd`, `manta.gd`, `dog_snapper.gd`, `sunfish.gd` | 4–13 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
+| `scripts/sea_creature.gd`, `fish_school.gd` | 51, 48 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`; `_whirls`, `_prowls`, `_grazes`, `_ranges`: jureles, barracudas, lisas y atunes) |
+| `scripts/wahoo.gd`, `galapagos_shark.gd`, `sailfish.gd`, `manta.gd`, `sicklefin_ray.gd`, `bullhead.gd`, `dog_snapper.gd`, `sunfish.gd` | 4–13 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
+| `scripts/ray_school.gd`, `stingray.gd` | 30, 23 | las rayas en fila (mobula de Munk, dorada) y las del fondo (látigo, marmórea) |
 | `scripts/penguin.gd`, `rookery.gd` | 38, 21 | el pingüino en el agua y en tierra; sus colonias (`COLONIES`, `chart`) |
 | `scripts/reef_life.gd`, `reef_fish.gd` | 18, 62 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta, pez erizo, pez cofre; los que viven posados (`SITS`, `_perched`): pez halcón, blenio, pez escorpión, pez lagarto |
 | `scripts/moray.gd`, `octopus.gd` + `octopus_body.gd` | 21, 30 + 12 | los que viven en un hueco de la lava |
@@ -107,7 +116,7 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
   `MORAYS`, `HAWKFISH`, `BOXFISH`, `PORCUPINEFISH`…), `Rookery.COLONIES`,
   `WorldDecor._fish` (tiburones y mantas), `_wrasses_and_barbers`, `SCHOOLS` (cuántos
   por cardumen; el remolino de jureles son 180–230 y la torre de barracudas, 190–235),
-  `_slopes_and_beaches`, `_open_sea`, `TOWERS` y `SUNFISH`.
+  `_slopes_and_beaches`, `_open_sea`, `_bays_and_banks`, `TOWERS` y `SUNFISH`.
 
 ## Valores de referencia (2026-12-24)
 - `check_caves --every`: 25 cuevas, 0 fallos. `scout_caves --check`: todas caben.
@@ -119,9 +128,9 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 - `check_food`: mediana de 12–17 m a la comida más cercana, 0 mal puestas.
 - `--gputime` a 1080p, GPU / scripts en ms: salida 10,6 / 6,6; salas de las
   cuevas 12–13 / 4–7; cámaras profundas 6,4 / 7,1.
-- En Ultra (lo que usa el usuario): salida 23–24,5 ms de GPU; jardín de Camaño
+- En Ultra (lo que usa el usuario): salida 24–25,5 ms de GPU y 12 de scripts; jardín de Camaño
   21–29; colonias de pingüinos 14–15; ladera de las iguanas 20–21; fumarolas con el
-  Wraith 17,5. Scripts, de 5 a 9 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
+  Wraith 17,5. Scripts en los demás sitios, de 6 a 14 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
 - Presupuesto en triángulos: matas 400, corales y plantas de cerca 1.500–2.900, formaciones 14.000,
   peces 2.500, animales grandes 4.500–11.500, langostas espinosas 14.300, el
   Wraith 18.000, el pulpo 27.500 (42.000 con ventosas, solo de cerca).
@@ -199,6 +208,13 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --site=cav
   (`Moray._free`).
 - `hit_back_faces = false` y una forma convexa esconden un choque según el sentido
   del rayo: `--life_check` mira ya en los dos, y así salieron roces que no se veían.
+- **`cast_motion` (barrer una forma) entre las rocas cóncavas cuesta hasta 8 ms cada
+  vez**; un rayo, 0,01, e `intersect_shape`, 0,005. Para saber si un camino está libre,
+  varios rayos en paralelo (`SeaCreature._open_way`), y si hay que probar muchos sitios, uno
+  por fotograma (`Bullhead._scout`). Los otros animales, por `SeaCreature.about()` (los que
+  están a menos de 180 m del buzo), no por `all`, que son un millar.
+- `Caves.near` prueba la caja entera de una cueva, que está **debajo** del fondo: para un
+  sitio sobre el suelo usa `Caves.rim_distance` (lo que falta hasta una boca).
 - Un pez que salta (`ReefFish._hop_clear`) ensaya antes todo el salto con el cuerpo
   como lo llevará en cada momento. Comprobar solo el camino del centro no basta.
 - En los registros busca también `WARNING` y `ERROR`, no solo `SCRIPT ERROR`: un

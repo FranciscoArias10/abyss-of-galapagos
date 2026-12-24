@@ -1086,6 +1086,7 @@ class _ModelSlot3D extends SubViewportContainer:
 	const FILL := 0.88
 	var _pivot: Node3D
 	var _model: Node3D
+	var _tilt := 0.0
 	var _aabb: AABB
 	var _speed := 0.85
 	static var _env: Environment
@@ -1146,9 +1147,11 @@ class _ModelSlot3D extends SubViewportContainer:
 		cam.transform = Transform3D(Basis.looking_at(-cam_pos.normalized(), Vector3.UP), cam_pos)
 		vp.add_child(cam)
 
+		var stand := Node3D.new()
+		vp.add_child(stand)
 		_pivot = Node3D.new()
 		_pivot.rotation.y = 0.6
-		vp.add_child(_pivot)
+		stand.add_child(_pivot)
 		var model := Node3D.new()
 		for p: Array in parts:
 			var m: Mesh = p[0]
@@ -1163,11 +1166,13 @@ class _ModelSlot3D extends SubViewportContainer:
 				mi.set_surface_override_material(0, how["skin"])
 			for k: String in how.get("show", {}):
 				mi.set_instance_shader_parameter(k, how["show"][k])
+			_tilt = maxf(_tilt, how.get("tilt", 0.0))
 			model.add_child(mi)
 			var b: AABB = xf * (how.get("box", m.get_aabb()) as AABB)
 			_aabb = b if _model == null else _aabb.merge(b)
 			_model = model
 		_pivot.add_child(model)
+		stand.rotation.x = _tilt
 		_fit()
 
 	## Scale so that the model's height and the radius it sweeps around the
@@ -1178,6 +1183,7 @@ class _ModelSlot3D extends SubViewportContainer:
 		var aspect := size.x / size.y if size.y > 1.0 else 1.8
 		var half_h := maxf(_aabb.size.y * 0.5, 0.001)
 		var rad := maxf(0.5 * Vector2(_aabb.size.x, _aabb.size.z).length(), 0.001)
+		half_h = half_h * cos(_tilt) + rad * sin(_tilt)
 		var kv := tan(deg_to_rad(FOV * 0.5)) * FILL
 		var kh := kv * aspect
 		var s := minf(kv * DIST / (half_h + kv * rad), kh * DIST / (rad * sqrt(1.0 + kh * kh)))

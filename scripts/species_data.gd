@@ -236,6 +236,26 @@ const ENTRIES := [
 		"desc": "Hasta 7 m de punta a punta, sin aguijón: solo filtra plancton. Por la mañana y al caer la tarde come cerca de la superficie con la boca abierta; en las horas de sol visita a los peces ángel para que la limpien. Quédate quieto y pasará por encima de ti.",
 	},
 	{
+		"id": "devil_ray",
+		"name": "Mobula de Munk (Raya Diablo)",
+		"sci": "Mobula munkiana",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Vulnerable y protegida en Ecuador.",
+		"depth": "0 – 30 m (De día arriba, de noche junto al fondo)",
+		"desc": "Mide un metro y no tiene aguijón. De día nadan decenas juntas cerca de la superficie; a veces giran en rueda, siempre en el sentido del reloj, y saltan para caer de plano con un golpe que se oye lejos. De noche bajan a comer plancton.",
+	},
+	{
+		"id": "sicklefin_ray",
+		"name": "Mobula Chilena",
+		"sci": "Mobula tarapacana",
+		"status": "endangered",
+		"badge": "EN PELIGRO · NO COMER",
+		"edible_text": "PROHIBIDO — En peligro crítico y protegida.",
+		"depth": "0 – 1900 m (Mar abierto, junto a las islas)",
+		"desc": "Más de dos metros de ancho y lomo oliva dorado. Va en grupos pequeños y toma el sol bajo la superficie antes y después de bajar a comer a casi dos kilómetros. También salta. Si te quedas quieto, puede pasar a mirarte.",
+	},
+	{
 		"id": "sunfish",
 		"name": "Pez Luna Gigante",
 		"sci": "Mola alexandrini",
@@ -306,6 +326,36 @@ const ENTRIES := [
 		"desc": "Raya elegante de dorso negro moteado de blanco que planea en grupos silenciosos sobre la arena. Muy tímida ante los buzos.",
 	},
 	{
+		"id": "cownose_ray",
+		"name": "Raya Dorada",
+		"sci": "Rhinoptera steindachneri",
+		"status": "protected",
+		"badge": "NO COMESTIBLE · PROTEGIDO",
+		"edible_text": "No comestible — Especie casi amenazada.",
+		"depth": "0 – 65 m (Bahías de arena tranquilas)",
+		"desc": "Va en bancos por las bahías poco profundas, aleteando casi a ras del fondo. Escarba con el hocico y aspira: deja hoyos de hasta 40 cm y la arena le sale por las branquias. Con sus dientes planos tritura almejas y cangrejos. Cerca de la superficie, alguna salta entera fuera del agua.",
+	},
+	{
+		"id": "stingray",
+		"name": "Raya Látigo",
+		"sci": "Hypanus dipterurus",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Especie vulnerable y con aguijón.",
+		"depth": "1 – 30 m (Arena, a menudo junto a una roca)",
+		"desc": "De día está enterrada y solo asoman los ojos. Si la tocas te clava el aguijón (−15 salud); si solo te acercas, sale disparada entre una nube de arena. De noche busca almejas y cangrejos sacudiendo el disco, y los peces pequeños la siguen.",
+	},
+	{
+		"id": "marbled_ray",
+		"name": "Raya Marmórea",
+		"sci": "Taeniurops meyeni",
+		"status": "vulnerable",
+		"badge": "VULNERABLE · NO COMER",
+		"edible_text": "PROHIBIDO — Especie vulnerable y con aguijón.",
+		"depth": "3 – 60 m (Arena al pie de las rocas)",
+		"desc": "Casi redonda y de hasta 1,8 m de ancho. De día descansa al pie de las rocas y deja que te acerques; si levanta la cola sobre el lomo, vete: pica (−15 salud). De noche caza en la arena y a veces da una vuelta alrededor del buzo para mirarlo.",
+	},
+	{
 		"id": "galapagos_shark",
 		"name": "Tiburón de Galápagos",
 		"sci": "Carcharhinus galapagensis",
@@ -314,6 +364,16 @@ const ENTRIES := [
 		"edible_text": "PROHIBIDO — En la reserva no se pescan tiburones.",
 		"depth": "3 – 180 m (Laderas con corriente)",
 		"desc": "Gris bronce, de hasta 3 m. Es curioso: viene a verte y da vueltas a tu alrededor. Si lo persigues te avisa: arquea el lomo, baja las aletas y nada tieso. Apártate entonces, porque si insistes muerde. De noche va más lejos y más deprisa, a cazar.",
+	},
+	{
+		"id": "bullhead",
+		"name": "Tiburón Cornudo de Galápagos",
+		"sci": "Heterodontus quoyi",
+		"status": "protected",
+		"badge": "PROTEGIDO · NO COMER",
+		"edible_text": "PROHIBIDO — Tiburón protegido en la reserva.",
+		"depth": "3 – 40 m (Repisas de roca, más en el oeste)",
+		"desc": "Tiene manchas, una cresta sobre cada ojo y una espina en cada aleta del lomo. De día duerme en sus repisas y no se mueve aunque lo mires de cerca. De noche recorre el fondo y tritura erizos y cangrejos. Sus huevos parecen tornillos.",
 	},
 	{
 		"id": "octopus",
@@ -613,7 +673,8 @@ static func status_color(status: String) -> Color:
 
 
 ## The model as its card shows it, for _ModelSlot3D.setup_parts: [mesh, how it is turned, {"show":
-## instance parameters of its shader, "skin": a material of its own, "box": the room it takes}].
+## instance parameters of its shader, "skin": a material of its own, "box": the room it takes,
+## "tilt": how far its back is turned to who looks at it (radians)}].
 static func preview(kind: String) -> Array:
 	var mesh := preview_mesh(kind)
 	if kind == "penguin":
@@ -630,6 +691,12 @@ static func preview(kind: String) -> Array:
 		return [[mesh, Transform3D.IDENTITY, {"box": OctopusBody.still(mesh.surface_get_material(0))}]]
 	if kind.begins_with("moray"):
 		return [[mesh, Transform3D.IDENTITY, Moray.still(mesh)]]
+	if kind == "manta" or kind.ends_with("ray"):
+		# flat as they are, there is little to see of them from the side; and the end of a whip of a
+		# tail may leave the picture
+		var room := mesh.get_aabb()
+		room.size.z = minf(room.size.z, room.size.x * 1.75)
+		return [[mesh, Transform3D.IDENTITY, {"tilt": 0.50, "box": room}]]
 	return [[mesh, Transform3D.IDENTITY]]
 
 

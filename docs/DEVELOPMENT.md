@@ -168,7 +168,8 @@ nada.
   comportamiento copiado del vivo, y que ninguno atraviese nada). Antes de
   tocar uno, lee la cabecera de su script y mira qué hace la especie.
   - `sea_creature.gd` (`KINDS`: martillo, raya águila, tortuga, bacalao, lobo
-    marino, tiburón de Galápagos, manta, pingüino, pargo negro, pez luna, wahoo y pez vela). Cada uno pasa por estados
+    marino, tiburón de Galápagos, manta, pingüino, pargo negro, pez luna, wahoo, pez vela, mobula
+    chilena, raya látigo, raya marmórea y tiburón cornudo). Cada uno pasa por estados
     (`MOODS`): deambular, visitar al buzo, respirar, comer, descansar, atacar o
     estar en tierra, entre otros. Los martillos van en
     grupo de día (`company()`) y se dispersan de noche; la raya baja a la arena
@@ -182,7 +183,10 @@ nada.
     Un animal con vida propia es una subclase que cambia `_mind` (cómo quiere nadar
     ahora) y, si hace falta, `_wary` (si guarda distancia con el buzo), `_draught` (a
     cuánto se queda de la superficie) y `_pace`; de no chocar se sigue encargando
-    `SeaCreature`:
+    `SeaCreature`. Lo que hay hecho para todos: `_hug` (nadar a ras del fondo, subiendo y
+    bajando con él), `_come_round` (girar sin pasar de tantos radianes por segundo; sin ese
+    tope un martillo que rozaba una roca daba media vuelta de golpe), `_open_way` (cuántos
+    metros de agua libre hay hasta un punto) y `about()`:
     - `galapagos_shark.gd`: curioso, da vueltas al buzo; a quien va a por él lo avisa
       (`WARN`: lomo arqueado, aletas abajo), huye, y solo si se insiste muerde una vez.
       De noche caza.
@@ -191,6 +195,22 @@ nada.
       limpiarla (`CLEAN`), y pasa por encima del buzo que se está quieto. Los martillos
       también: uno del banco cada vez deja a los demás y da vueltas despacio sobre los
       barberos (`SeaCreature._keep_company`, `CLEANED`, `spot`: dónde pica cada uno).
+    - `sicklefin_ray.gd` (hereda de `manta.gd`): la mobula chilena. De tres a cinco siguen a
+      la primera (`pack`, `_first`): toman el sol casi quietas bajo la superficie (`BASK`),
+      bajan a lo hondo (`_find_deep`, `_go_down`), pasan a mirar al buzo quieto y muy de vez
+      en cuando una salta (`_try_leap`, `_shoot`).
+    - `stingray.gd`: la raya látigo y la marmórea, con las medidas de cada una en las tablas
+      del principio (`RADIUS`, `TAIL`, `COVER`…). `_find_place` busca arena llana donde
+      quepan el disco y la cola (`_even`, `_tail_free`); se posan con la forma del suelo
+      (`_pose`, `_lay_down`) y se cubren de arena sacudiendo el borde (`_settle`: `sunk` en
+      `disc.gdshader`, con el color del fondo de allí). `_bothered`: cuándo se hartan del
+      buzo; la marmórea levanta antes la cola. `_slip`: por dónde salen disparadas, medido
+      antes. De noche escarban (`_dig`) y ofrecen las migas a los peces
+      (`ReefLife.offer`). Tocarlas pica (`STING`, 15 de salud).
+    - `bullhead.gd`: el tiburón cornudo. `_scout` busca repisas en las rocas de alrededor
+      (`_ledge`: un hueco para su barriga y un sitio por donde entrar, `_door`), un sitio
+      por fotograma, y se queda con las cuatro mejores (`PLACES`); de día duerme en una y
+      solo se levanta si lo tocan. Entra y sale por `_door`, sin rozar la roca.
     - `dog_snapper.gd`: el pargo negro. De día busca hasta seis sitios (`_scout`, `_good`:
       bajo el techo de una formación o pegado a una roca más alta que él, con agua libre
       alrededor y entrada recta; si no hay, se muda, `_move`) y se queda en uno; a menos de
@@ -258,6 +278,15 @@ nada.
     costado; de miedo, de cabeza). Las gotas: `AssetFactory.throw_drops`, también para los
     pingüinos. Un cardumen con `open` vive en agua abierta, a esa profundidad.
     `WorldDecor._open_sea` coloca a todos los del mar abierto.
+  - `ray_school.gd` (`RaySchool`, hereda de `FishSchool`): la mobula de Munk y la raya dorada.
+    Cada una tiene su sitio en una fila que sigue el camino de la primera (`_trail`,
+    `_along`, `_place`; separaciones en `SHAPE`), así que doblan una esquina o cierran una
+    rueda sin cruzarse. `_lead` elige el rumbo (`ON`, `ROUND`, `AWAY`) y mira el agua libre
+    que hay delante (`_steer`, `_free_way`); `_raised` pasa la fila por encima de una roca
+    baja. Las mobulas giran siempre en el sentido del reloj; las doradas dan vueltas
+    mientras unas cuantas escarban (`_dig`). Saltos: `_leap_now`, `_up_from`, `_aloft` y
+    `_slap` (sonido `slap`, gotas de `AssetFactory.splash`). `WorldDecor._bays_and_banks`
+    coloca a las rayas y al tiburón cornudo.
   - `cave_shark.gd`: los puntas blancas descansan de día en cuevas y bajo las
     formaciones (`WorldDecor._resting_sharks`) y salen de ronda de noche.
   - `marine_iguana.gd` (las iguanas de Camaño), `garden_life.gd` (caballitos y
@@ -279,7 +308,11 @@ nada.
   su centro tampoco cruza caras, y cada 0,3 s 18 rayos guardan las caras de
   roca de alrededor como planos que ningún pez pasa. Un rayo que empieza dentro
   de una roca no la ve (`hit_back_faces = false`): si importa, prueba los dos
-  sentidos. Para que cuesten poco, los bancos a más de 120 m y las criaturas a más
+  sentidos. **No barras formas (`cast_motion`) entre las rocas**: son cóncavas y cada
+  vez cuesta hasta 8 ms; varios rayos en paralelo dicen lo mismo por 0,01 ms cada uno
+  (`SeaCreature._open_way`), e `intersect_shape` cuesta 0,005. Si hay que probar cientos
+  de sitios, uno por fotograma. Y para mirar a los demás animales, `SeaCreature.about()`:
+  los que están a menos de 180 m del buzo, y no los mil de `all`. Para que cuesten poco, los bancos a más de 120 m y las criaturas a más
   de 160 m se ocultan y duermen en `FarOff` (`far_off.gd`), una cola que los
   despierta una vez por segundo para que sigan con su día: son un millar, y
   preguntar en cada fotograma si seguían lejos costaba 1 ms. Cada pez comprueba las
@@ -482,7 +515,8 @@ depósito Mk2 para ver el fondo y volver).
   `ui_style.gd` (estilo de menús),
   `species_data.gd` (catálogo de especies marinas con estado de peligro y comestibilidad;
   `preview(id)` da el modelo del juego en su postura natural: el pingüino de pie, la
-  morena ondulando, la langosta con las antenas en alto),
+  morena ondulando, la langosta con las antenas en alto, las rayas con el lomo vuelto
+  hacia quien mira: `tilt`),
   `inventory_ui.gd` (`InventoryUI`: proyección holográfica del ordenador de
   muñeca con paneles de esquinas cortadas (`StyleBoxFlat` con
   `corner_detail = 1`), pestañas con icono y tecla, tarjetas con nombre,
@@ -528,7 +562,8 @@ dejan pasar la luz, flancos que reflejan el agua, cuerpo que ondula, aletas y
 patas que se articulan; la usan `fauna` y, con bloques propios, los que tienen algo
 más: `eel`, un cuerpo a lo largo de una línea; `shell`, patas; `octopus`, brazos y
 colores que cambian; `manta`, lóbulos que se enrollan; `penguin`, que se pone de pie;
-`wraith`, mandíbula y luces),
+`disc`, las rayas del fondo: la onda que corre por el borde (`disc`), la cola (`whip`) y la
+arena que las cubre; `wraith`, mandíbula y luces),
 `carpet`, `wood` y `garden.gdshaderinc` (las algas y los mangles de Camaño), `ore` (cristales
 facetados), `cave_rock` (la roca de las cuevas: por dentro del tubo no manda la
 gravedad sino el flujo de la lava; costras de esponja en la penumbra, limo en el
@@ -606,7 +641,9 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   las púas del pez erizo las levanta `porcupine.gdshader`; las espinas y las aletas del pez
   escorpión, `crest` y `tuck_fore_a` con `fold`: vistas `foldside`, `foldface` y `foldtop`
   del visor), `fauna_big.py` (tiburones,
-  raya, tortuga, lobo marino), `fauna_eel.py` (las cuatro morenas), `fauna_crab.py`
+  raya águila, tortuga, lobo marino), `fauna_rays.py` (las dos mobulas, que llevan la piel de
+  la manta, la raya dorada y las dos rayas del fondo: cada una es un `Disc`, con el contorno
+  medido en fotos), `fauna_eel.py` (las cuatro morenas), `fauna_crab.py`
   (langostas espinosas y zayapa, con un `<id>_rig.json` que dice dónde están sus
   patas), `fauna_octopus.py`, `fauna_manta.py`, `fauna_penguin.py`,
   `fauna_garden.py` (caballito, murciélago), `fauna_shell.py`
@@ -618,8 +655,9 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   pata, 6 pinza, 7 antena, 8 cola, 9..10 lóbulo de la manta, 10..33 pulpo (en el pez luna,
   2 son los remos; en el pez vela, 3,0..3,9 es la vela). El pulpo
   y la manta van sin LOD (`CARDS` en `texture_imports.py`): el pulpo guarda los ocho
-  brazos en el mismo sitio y el simplificador los cosería; los lóbulos de la manta,
-  modelados planos, los hacía astillas. Para verlo sin abrir el juego ni importar:
+  brazos en el mismo sitio y el simplificador los cosería; los lóbulos de la manta (y de la
+  mobula chilena), modelados planos, los hacía astillas; y a las rayas del fondo, tan
+  delgadas, les asomaba la barriga por el lomo. Para verlo sin abrir el juego ni importar:
   `godot --path . -s tools/fauna_viewer.gd -- iguana --view=side,head --out=C:/ruta/a.png`
   (con `FAUNA_DRAFT=0.5`, texturas a la mitad, tarda segundos). Después:
   importar, `python tools/texture_imports.py` e importar otra vez.
@@ -916,7 +954,7 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
   ms): salida 10,6 / 6,6; junto a la boca de la cueva del canal 10,7 / 10,0;
   dentro del pozo 12,8 / 9,0; en las salas 12–13 / 4–7; en las cámaras
   profundas, sin sol ni terreno, 6,4 / 7,1. El límite para 60 FPS es 16,6.
-  En Ultra (`--quality=3`, lo que usa el usuario): salida 22–24 / 8; jardín de Camaño
+  En Ultra (`--quality=3`, lo que usa el usuario): salida 24–25,5 / 12; jardín de Camaño
   21–27 / 6; colonias de pingüinos 14–15 / 6–8; ladera de las iguanas 20,5; fumarolas
   con el Wraith 17,5.
   El tiempo de GPU cambia hasta 5 ms
