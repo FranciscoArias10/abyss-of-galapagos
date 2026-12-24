@@ -208,16 +208,17 @@ class Fish:
         tip = foot - sink - tall if below else foot + sink + tall
         self.fin(name, np.column_stack([q, s, foot]), np.column_stack([q, s + lean, tip]), painter, px, columns=columns, **kw)
 
-    def paired_fin(self, name, s, h, foot, rays, painter, px, open_=0.6, tilt=0.0, nr=4, cup=0.15, flutter=1.0, phase=0.0, turn=0.0, row=False, sweep=0.0):
+    def paired_fin(self, name, s, h, foot, rays, painter, px, open_=0.6, tilt=0.0, nr=4, cup=0.15, flutter=1.0, phase=0.0, turn=0.0, row=False, sweep=0.0, sink=0.006):
         """A pair of fins on the flanks. Its foot is a line of the skin through (s, h) by foot =
         (ds, dh) from the first ray to the last. rays: [q, length, angle] with the angle in the
         plane of the fin, 0 straight back, positive up. open_: how far it stands off the flank
         (radians), tilt: how far that plane leans out at the top, turn: about its foot. row: the
         fish rows with them (limb 1 of fauna.gdshader): prints the place they turn about. sweep:
-        how far the rays bend up on their way out (radians), as the sickles of the jacks do."""
+        how far the rays bend up on their way out (radians), as the sickles of the jacks do. sink:
+        how deep in the flesh its foot is."""
         q = np.linspace(0.0, 1.0, 9)
         r = np.linspace(0.0, 1.0, nr)
-        P0, N0 = self.skin(s + (q - 0.5) * foot[0], h + (q - 0.5) * foot[1], -0.006)
+        P0, N0 = self.skin(s + (q - 0.5) * foot[0], h + (q - 0.5) * foot[1], -sink)
         out = unit(N0.mean(axis=0))
         back = np.array([0.0, -1.0, 0.0])
         back = unit(back - out * np.dot(back, out))
@@ -241,10 +242,11 @@ class Fish:
         patch = Patch(name, P, px, sway=sway, phase=part, q=Q, r=R, rayl=np.repeat(length[:, None], nr, 1))
         self.model.sheet(patch, painter, mirror=True)
 
-    def blade(self, name, root, tips, painter, px, thick, nr=7, columns=11, flutter=0.0, beat=6.0, bend=None):
+    def blade(self, name, root, tips, painter, px, thick, nr=7, columns=11, flutter=0.0, beat=6.0, bend=None, limb=0.0):
         """An unpaired fin with flesh in it (sharks): fin() with two sides, `thick` lengths
         through at its root and sharp all round its edge. bend: [r, how far its rays lean back
-        beyond the straight line, in lengths]."""
+        beyond the straight line, in lengths], and one more number for the last of them. limb: it is one that turns, this one
+        (fauna.gdshader), and not a fin that ripples."""
         q = 0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, columns))
         r = np.linspace(0.0, 1.0, nr) ** 0.85
         A, B = curve(root, q), curve(tips, q)
@@ -252,12 +254,13 @@ class Fish:
         S = A[:, None, 0] * (1 - R) + B[:, None, 0] * R
         H = A[:, None, 1] * (1 - R) + B[:, None, 1] * R
         if bend is not None:
-            S = S + curve(bend, R) * np.sin(math.pi * np.minimum(R, 1.0))
+            k = curve(bend, R)
+            S = S + (k if k.ndim == 2 else k[..., 0] * (1.0 - Q) + k[..., 1] * Q) * np.sin(math.pi * np.minimum(R, 1.0))
         body = np.sqrt(np.maximum(Q, 0.0)) * (1.0 - Q) * 2.6 * np.sqrt(np.maximum(1.0 - R, 0.0)) ** 0.8
         P = self.place(thick * 0.5 * np.maximum(body, 0.0), S, H)
         N = grid_normals(P)
         N = N if np.mean(N[..., 0]) > 0.0 else -N
-        patch = Patch(name, P, px, u=q, v=r, N=N, sway=R ** 2 * flutter, phase=Q * beat / TAU, q=Q, r=R, s=S, h=H)
+        patch = Patch(name, P, px, u=q, v=r, N=N, sway=R if limb else R ** 2 * flutter, phase=np.full_like(Q, limb) if limb else Q * beat / TAU, q=Q, r=R, s=S, h=H)
         self.model.sheet(patch, painter, mirror=True)
 
     def foil(self, name, lead, trail, thick, top, under, px, nr=12, nc=9, sway=None, limb=0.0, curl=0.0, mirror=True, up=(0.0, 0.0, 1.0)):

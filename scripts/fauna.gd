@@ -50,6 +50,12 @@ const SWIM := {
 	"dog_snapper": {"wave_len": 1.05, "amp": 0.060, "flutter": 0.012, "flutter_speed": 4.0},
 	"trevally": {"brightness": 0.62, "wave_len": 0.90, "amp": 0.040, "still": 0.03, "time_freq": 7.0, "flutter": 0.004},
 	"black_jack": {"wave_len": 1.05, "amp": 0.046, "still": 0.03, "time_freq": 6.0, "flutter": 0.005},
+	# the fish of fauna_ocean.py: barracudas and tunas in schools; the others are SeaCreatures
+	"barracuda": {"brightness": 0.62, "wave_len": 0.95, "amp": 0.036, "still": 0.03, "time_freq": 4.6, "flutter": 0.003},
+	"tuna": {"brightness": 0.62, "wave_len": 1.7, "amp": 0.075, "still": 0.02, "stiff": 3.4, "time_freq": 9.0, "flutter": 0.003},
+	"wahoo": {"brightness": 0.62, "wave_len": 1.7, "amp": 0.085, "still": 0.03, "stiff": 2.7, "flutter": 0.003},
+	"sunfish": {"brightness": 1.05, "amp": 0.0, "flutter": 0.0, "wet": 0.35, "limb_fore": Vector3(0.2, 0.02, -0.37), "beat_fore": Vector4(0.10, 0.42, 0.25, 1.6)},
+	"sailfish": {"brightness": 0.62, "neck": Vector2(-0.46, 0.36), "wave_len": 3.1, "amp": 0.120, "still": 0.03, "stiff": 2.7, "flutter": 0.004},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
 	"galapagos_shark": {"brightness": 0.62, "wave_len": 2.2, "amp": 0.13, "still": 0.08, "flutter": 0.0, "neck": Vector2(-0.42, 0.50),
@@ -102,7 +108,7 @@ static func shader_of(id: String) -> String:
 		return "shell"
 	if id == "porcupinefish":
 		return "porcupine"
-	return id if id in ["wraith", "octopus", "manta", "penguin"] else "fauna"
+	return id if id in ["wraith", "octopus", "manta", "penguin", "sunfish", "sailfish"] else "fauna"
 
 
 static func has(id: String) -> bool:

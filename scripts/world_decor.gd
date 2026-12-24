@@ -1928,7 +1928,12 @@ const SCHOOLS := {
 	"mullet": [26, 46, Vector3(2.8, 0.45, 2.8), 0, 6.0],
 	"trevally": [180, 230, Vector3(3.6, 2.1, 3.6), 0, 30.0],
 	"black_jack": [3, 6, Vector3(2.4, 0.8, 2.4), 0, 80.0],
+	"barracuda": [190, 235, Vector3(2.2, 3.4, 2.2), 0, 40.0],
+	"tuna": [9, 17, Vector3(3.0, 1.2, 3.0), 0, 255.0],
 }
+## The islands with towers of barracudas, and those of the cold west where the giant sunfish are
+const TOWERS := ["Roca Redonda", "Bartolomé", "Darwin", "Wolf", "Santa Cruz", "Floreana", "Española", "Marchena"]
+const SUNFISH := {"Isabela": [2, 3], "Fernandina": [2, 3], "Floreana": [3], "Pinta": [2]}        # at which of their spots
 
 
 static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
@@ -2018,6 +2023,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 	_wrasses_and_barbers(root)
 	_snappers_and_grunts(root)
 	_slopes_and_beaches(root)
+	_open_sea(root)
 	Rookery.people(root)
 
 
@@ -2102,6 +2108,88 @@ static func _slopes_and_beaches(root: Node3D) -> void:
 				_creature(root, rng, "dog_snapper", p, 22.0)
 
 
+## The fish of fauna_ocean.py, that live where it goes down: towers of barracudas over the edge of the
+## shelf; farther out tunas, wahoos, and sailfish about a shoal of salemas; and in the cold west the
+## giant sunfish, by the rocks where they are cleaned. The first of each is off to the west of the start,
+## to the south of where the two Vent Wraiths go their rounds.
+static func _open_sea(root: Node3D) -> void:
+	ReefLife.groomed.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1788
+	_school_at(root, rng, "barracuda", lie_point(rng, Vector2(-88.0, -92.0), 42.0, -19.0, -34.0))
+	_hunting_ground(root, rng, Vector2(-203.0, -12.0), 18.0, 3, true, -22.5)
+	_band(root, rng, "wahoo", lie_point(rng, Vector2(-196.0, 0.0), 22.0, -19.0, -40.0, 0.0), 2, 60.0)
+	_sunfish_at(root, rng, Vector2(-157.0, 0.0), 22.0)
+	var n := 0
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		var name_: String = isl.get("name", "")
+		var island: bool = isl.get("kind", "") == "island"
+		n += 1
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if si in SUNFISH.get(name_, []):
+				_sunfish_at(root, rng, c, 60.0)
+			if c.length() < 220.0:
+				continue
+			if name_ in TOWERS and si == 0:
+				_school_at(root, rng, "barracuda", lie_point(rng, c, 85.0, -18.0, -36.0))
+			if island and si == 1:
+				_hunting_ground(root, rng, c, 170.0, rng.randi_range(2, 4) if n % 2 == 1 else 0, rng.randf() < 0.7 or n % 2 == 0)
+			if (island and si == 4) or (not island and si == 1 and n % 3 == 0):
+				_band(root, rng, "wahoo", lie_point(rng, c, 130.0, -20.0, -80.0, 0.0), rng.randi_range(1, 3), 75.0)
+
+
+## Open water off a coast: a shoal of salemas close under the surface, so many sailfish, and tunas.
+static func _hunting_ground(root: Node3D, rng: RandomNumberGenerator, c: Vector2, r: float, sailfish: int, tunas: bool, top := -25.0) -> void:
+	var p := lie_point(rng, c, r, top, -95.0, 0.0)
+	if not p.is_finite() or FishSchool.all.any(func(s: FishSchool) -> bool: return s._open != Vector2.ZERO and Vector2(s.anchor.x - p.x, s.anchor.z - p.y).length() < 160.0):
+		return
+	var bait := FishSchool.new()
+	var many := rng.randi_range(200, 260)
+	bait.setup(Fauna.mesh("salema"), Vector3(p.x, 0.0, p.y), many, rng.randi(), Vector3(2.5, 1.25, 2.5), 26.0, Vector2(4.5, 8.5))
+	root.add_child(bait)
+	if sailfish > 0:
+		_band(root, rng, "sailfish", p, sailfish, 60.0)
+	if tunas:
+		_school(root, rng, "tuna", p)
+
+
+## A few of a kind that know each other, about p.
+static func _band(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, n: int, area: float) -> void:
+	if not p.is_finite():
+		return
+	var them: Array[SeaCreature] = []
+	for i in n:
+		var c := _creature(root, rng, kind, p + Vector2(rng.randf_range(-7.0, 7.0), rng.randf_range(-7.0, 7.0)), area)
+		c.home = Vector3(p.x, c.home.y, p.y)
+		c._slot = Vector3(rng.randf_range(-7.0, 7.0), rng.randf_range(-2.0, 2.0), rng.randf_range(-7.0, 7.0))
+		them.append(c)
+	for c in them:
+		c.pack = them
+
+
+## A giant sunfish, and barberfish to clean it, by a rock that has deep water near it.
+static func _sunfish_at(root: Node3D, rng: RandomNumberGenerator, c: Vector2, r: float) -> void:
+	var best := Vector2.INF
+	var most := -INF
+	for i in 12:
+		var p := lie_point(rng, c, r, -12.5, -25.0, 4.0)
+		if not p.is_finite():
+			continue
+		var low := 0.0
+		for k in 12:
+			low = minf(low, Terrain.height_at(p.x + 60.0 * cos(k * TAU / 12.0), p.y + 60.0 * sin(k * TAU / 12.0)))
+		var score := 0.05 * -low + 0.5 * Terrain.lava_field(p.x, p.y)
+		if score > most:
+			most = score
+			best = p
+	if best.is_finite():
+		ReefLife.groomed.append(best)
+		_school(root, rng, "barberfish", best, rng.randi_range(12, 20), 5.0)
+		_creature(root, rng, "sunfish", best, 60.0)
+
+
 static func _school_at(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2) -> void:
 	if p.is_finite():
 		_school(root, rng, kind, p)
@@ -2171,8 +2259,14 @@ static func _creature(root: Node3D, rng: RandomNumberGenerator, kind: String, p:
 		"galapagos_shark": s = GalapagosShark.new()
 		"manta": s = Manta.new()
 		"dog_snapper": s = DogSnapper.new()
+		"wahoo": s = Wahoo.new()
+		"sailfish": s = Sailfish.new()
+		"sunfish": s = Sunfish.new()
 		_: s = SeaCreature.new()
-	s.setup(kind, Vector3(p.x, minf(Terrain.height_at(p.x, p.y) + (3.0 if kind != "manta" else 7.0), -3.0), p.y), rng.randi(), area)
+	var y := minf(Terrain.height_at(p.x, p.y) + (3.0 if kind != "manta" else 7.0), -3.0)
+	if SeaCreature.DEPTHS.has(kind):
+		y = maxf(y, -(SeaCreature.DEPTHS[kind] as Vector2).y)
+	s.setup(kind, Vector3(p.x, y, p.y), rng.randi(), area)
 	root.add_child(s)
 	return s
 

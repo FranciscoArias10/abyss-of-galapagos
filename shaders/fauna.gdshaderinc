@@ -5,6 +5,8 @@
 // ARMS), all of it soft and of a colour that changes, manta.gdshader (#define JAW, LOBES), whose
 // "horns" unroll when it feeds, penguin.gdshader (#define JAW, BIRD), that stands up on land,
 // porcupine.gdshader (#define QUILLS), whose spines stand up as it fills itself with water,
+// sunfish.gdshader (#define SCULL), that swims with the two paddles of its back and its belly,
+// sailfish.gdshader (#define SAIL), whose sail folds away and whose bars light up when it hunts,
 // wraith.gdshader (#define JAW, WRAITH) for the Vent Wraith, with a jaw and lights of its own.
 // Three textures: albedo (alpha: what is cut away at the edges of the fins), normal, and look
 // (R how much light goes through: fins; G roughness; B silver, the mirror of a fish's flank).
@@ -22,7 +24,8 @@
 //   9..10 a lobe at the mouth of the manta: across it from its upper edge, UV2.x along it
 //   (of a penguin, 8 is its tail, UV2.x: how much it bends; of a porcupinefish, 3 is a spine,
 //   UV2.x: metres from its root, NORMAL that of the skin it stands on; of a scorpionfish, 0.55 to
-//   0.93 is its fin of spines, from the first to the last, see crest)
+//   0.93 is its fin of spines, from the first to the last, see crest; of a sailfish, 3 to 3.9 is
+//   its sail, see sail; of a sunfish, 2 are its two paddles, UV2.x: how far out in them)
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -38,6 +41,7 @@ uniform float body_length = 0.4;
 uniform float wave_len = 0.5;
 uniform float amp = 0.02;
 uniform float still = 0.06;            // how much of the wave the head keeps
+uniform float stiff = 2.0;             // how far back the wave stays: 2 most fish, 3 a tuna, that swims with its tail alone
 uniform float upright = 0.0;           // 1: the body bends up and down (sea lions), not sideways
 uniform float time_freq = 0.0;         // >0: animate from TIME (multimesh fish)
 uniform float roam = 0.0;              // 1: a resident fish (WorldDecor), see vertex()
@@ -100,6 +104,16 @@ uniform vec3 leg_down = vec3(0.0, -0.004, 0.015);          // how far its legs c
 instance uniform float stand = 0.0;    // how far its feet are turned down and forward (radians); 0: they trail behind it
 instance uniform vec4 steps = vec4(0.0);   // the right foot and the left one, forward and up from where they stand (m)
 instance uniform vec2 crane = vec2(0.0);   // its neck raised from the line of the body (radians), and stretched out (0..1)
+#endif
+#ifdef SCULL
+uniform vec4 scull = vec4(0.612, -0.560, 0.88, 0.62);   // how high and how low its paddles turn, how long each is (m), and how far they swing (radians)
+uniform vec2 scull_line = vec2(0.37, 0.18);             // z of the middle of their feet, and how far behind that the tips are
+#endif
+#ifdef SAIL
+// Straight rays that turn about their feet to lie along its back
+uniform vec4 sail = vec4(0.519, 0.42, 0.62, 1.5708);    // how long the longest is (m), how far back the first leans, how much farther the last, and all of them when it is folded (radians)
+uniform vec3 ridge = vec3(-0.264, 0.070, 1.616);        // the line of its back: from this z on it falls by y * (z - x) ^ z
+instance uniform float ablaze = 0.0;   // 1: its bars and its dots light up pale blue, as when it hunts
 #endif
 #ifdef SPINE
 // The body lies along a line of points at even distances from the snout to the tip of the tail,
@@ -456,6 +470,36 @@ void vertex() {
 		t = clamp((VERTEX.z - z_head) / L, 0.0, 1.0);
 	} else
 #endif
+#ifdef SAIL
+	if (part > 2.5) {
+		float long_ = sail.x * UV2.x;
+		float back = sail.y + sail.z * (part - 3.0) / 0.9;
+		float low = mix(back, sail.w, fold);
+		vec2 foot = VERTEX.yz - long_ * vec2(cos(back), sin(back));
+		VERTEX.yz = foot + long_ * vec2(cos(low), sin(low));
+		VERTEX.y -= ridge.y * fold * (pow(max(VERTEX.z - ridge.x, 0.0), ridge.z) - pow(max(foot.y - ridge.x, 0.0), ridge.z));
+		// up, it gives way to the water like a flag, the rear of it most
+		VERTEX.x += (1.0 - fold) * 0.055 * long_ * sin(phase * 0.8 - 5.0 * VERTEX.z) * (0.4 + t);
+	} else
+#endif
+#ifdef SCULL
+	if (part > 1.5) {
+		// both paddles go to the same side at once. Each is a wing: every point of it lies at the end
+		// of a line that turns more and more, and its front edge leads the way
+		float up = VERTEX.y > 0.0 ? 1.0 : -1.0;
+		float foot = up > 0.0 ? scull.x : scull.y;
+		float out_ = max((VERTEX.y - foot) * up, 0.0);
+		float u = min(out_ / scull.z, 1.0);
+		float ph = phase - 1.15 * u;
+		float a = scull.w * swim_amount * sin(ph) * (0.42 + 0.58 * u) + 0.35 * turn * u;
+		float lead = 0.85 * scull.w * swim_amount * cos(ph) * u;
+		vec3 at = vec3(0.0, foot, scull_line.x + scull_line.y * u);
+		mat3 r = about(vec3(0.0, 0.0, 1.0), -up * a) * about(vec3(0.0, 1.0, 0.0), -lead);
+		VERTEX = at + vec3(0.0, min((VERTEX.y - foot) * up, 0.0) * up, 0.0) + r * vec3(VERTEX.x, out_ * up, VERTEX.z - at.z);
+		NORMAL = r * NORMAL;
+		T = r * T;
+	} else
+#endif
 	if (part > 0.999) {
 		// a limb: it turns about its root, the tip a little behind the rest
 		bool fore = part < 1.5;
@@ -550,11 +594,12 @@ void vertex() {
 	} else {
 		float k = 6.2831853 / wave_len;
 		float a = amp * effort;
-		float env = still + t * t;
+		float far = pow(t, stiff);
+		float env = still + far;
 		float ph = phase - VERTEX.z * k;
 		float bend = sin(ph) * a * env;
 		// the slope of the bend along z, for the normal
-		float d = sin(ph) * a * 2.0 * t / L - cos(ph) * k * a * env;
+		float d = sin(ph) * a * stiff * far / (max(t, 0.001) * L) - cos(ph) * k * a * env;
 		if (upright > 0.5) {
 			VERTEX.y += bend;
 			NORMAL = normalize(vec3(NORMAL.x, NORMAL.y, NORMAL.z - d * NORMAL.y));
@@ -661,6 +706,15 @@ void fragment() {
 	skin.rgb *= mix(vec3(1.0), now, clamp(skin.a * 2.0 - 1.0, 0.0, 1.0));
 	look.b = 0.0;
 	ALPHA = 1.0;
+#endif
+
+#ifdef SAIL
+	// the alpha of its flank tells its bars (fauna_ocean.py), its blue the dots in them
+	float dot_ = smoothstep(0.12, 0.34, skin.b - skin.r);
+	float bar = clamp((1.0 - skin.a) * 4.0, 0.0, 1.0) * step(look.r, 0.012);
+	float glint = ablaze * max(dot_, 0.48 * bar);
+	skin.rgb = mix(skin.rgb, vec3(0.24, 0.58, 0.92), 0.72 * glint);
+	look.b = max(look.b * (1.0 - 0.5 * glint), 0.55 * glint);
 #endif
 
 	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;

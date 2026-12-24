@@ -29,6 +29,7 @@ const MORAYS := {"lava_den_0": {"moray_green": 5, "moray_dovii": 3, "moray_zebra
 
 static var crumbs := Vector3.INF     # where the diver has just opened something to eat (scatter)
 static var _crumbs_till := 0
+static var groomed: Array[Vector2] = []      # where giant sunfish come to be cleaned (WorldDecor)
 
 var fish: Array[ReefFish] = []
 var dwellers: Array[Dweller] = []
@@ -80,6 +81,13 @@ static func settle(job: Dictionary, key: Vector2i, rocks: Array) -> bool:
 			life._add("damselfish", "damselfish", c, rng.randf_range(1.5, 2.2), rng)
 	var one := func(k: Array) -> Vector3: return _one(tops, k, rng)
 	var at: Vector3 = one.call(HOGFISH)
+	for q in groomed:
+		if Vector2i((q / Terrain.CHUNK).floor()) == key:
+			# by a station of the giant sunfish there is a family of them for certain
+			at = _over(q.x + 3.5, q.y + 2.0)
+			for c in tops:
+				if Vector2(c.x - q.x, c.z - q.y).length() < 12.0:
+					at = c
 	if at != Vector3.INF:
 		var family: Array[ReefFish] = [life._add("hogfish_male", "hogfish_male", at, 13.0, rng)]
 		for i in rng.randi_range(1, 3):

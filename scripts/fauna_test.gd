@@ -83,7 +83,7 @@ func watch(game: Game, delta: float) -> void:
 					for b in spines[j].size() - 1:
 						var g := Geometry3D.get_closest_points_between_segments(sp[a], sp[a + 1], spines[j][b], spines[j][b + 1])
 						near = minf(near, g[0].distance_to(g[1]))
-				if near < (thick + float(all[j].call("girth"))) * 0.7:
+				if near < (thick + float(all[j].call("girth"))) * 0.7 and not _cleans(n, sp, all[j]) and not _cleans(all[j], spines[j], n):
 					c["other"] += 1
 					_say(game, kind, "other", "%s with %s (%s), %.2f m" % [st, all[j].call("kind_name"), all[j].call("doing"), near], n)
 		var body := 9.0
@@ -97,11 +97,24 @@ func watch(game: Game, delta: float) -> void:
 		# (some way off they move every second frame, or fourth)
 		var was: Array = _last.get_or_add(id, [sp[0], _now])
 		var gone := (was[0] as Vector3).distance_to(sp[0])
-		if gone > maxf((11.0 if st in ["bolt", "strike", "leap"] else 7.0) * (_now - float(was[1])), 0.12):
+		var fast: float = 1.3 * (n.get("vel") as Vector3).length() if n.get("vel") is Vector3 else 0.0
+		if gone > maxf(maxf(11.0 if st in ["bolt", "strike", "leap"] else 7.0, fast) * (_now - float(was[1])), 0.12):
 			c["jump"] += 1
 			_say(game, kind, "jump", "%.2f m, %s" % [gone, st], n)
 		if gone > 0.0001 or _now - float(was[1]) > 0.3:
 			_last[id] = [sp[0], _now]
+
+
+## One that cleans another touches its skin; only being in its flesh counts.
+func _cleans(fish: Node3D, sp: PackedVector3Array, host: Node3D) -> bool:
+	if fish.get("_cleaned") != host:
+		return false
+	var big := host as SeaCreature
+	for k in (sp.size() - 1) * 4 + 1:
+		var a := mini(k / 4, sp.size() - 2)
+		if big.way_out(sp[a].lerp(sp[a + 1], k / 4.0 - a)).length() > 0.03 + 0.012 * big.size:
+			return false
+	return true
 
 
 func _say(game: Game, kind: String, what: String, text: String, n: Node3D) -> void:

@@ -6,7 +6,8 @@ extends MeshInstance3D
 ##   comes near: other fish, whole shoals, a diver;
 ## - the Mexican hogfish, a male and his females, rove over the bottom and nose for crabs and
 ##   brittle stars in a puff of sand; they come to look at a diver, and are there at once when
-##   he opens an urchin or a clam (ReefLife.crumbs);
+##   he opens an urchin or a clam (ReefLife.crumbs); by turns they go up to a giant sunfish that
+##   hangs over their rocks, and clean it;
 ## - the guineafowl puffer rows about slowly, nips at the corals and, when there is no getting
 ##   away, fills itself with water;
 ## - the trumpetfish hangs head down beside a sea fan or drifts along like a stick, rides over
@@ -103,6 +104,7 @@ var _quick := 2.4            # how quickly it changes its way (1/s)
 var _look_t := 0.0
 var _near: Array[ReefFish] = []
 var _big: SeaCreature        # a large animal close by
+var _cleaned: SeaCreature    # and one that it goes up to, to clean it
 var _foe: ReefFish           # who is on its lawn, or whom it shadows; null: the diver, or _foe_at
 var _foe_at := Vector3.INF   # (one of a shoal)
 var _darts := 0              # how often it has gone at this diver
@@ -627,6 +629,8 @@ func _forage(eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
 	var d := to.length()
 	if _mood != VISIT:
 		var left := _crumbs(space)
+		if left == Vector3.INF:
+			left = _groom(space)
 		if left != Vector3.INF:
 			return left
 	if _mood == VISIT:
@@ -646,6 +650,33 @@ func _forage(eye: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
 		if Terrain.lava_field(_spot.x, _spot.z) < 0.35 and _spot.y < Terrain.height_fast(_spot.x, _spot.z) + 0.4:
 			life.stir(_spot + _pose * _nose)
 	return _ramble(about, r, Vector2(0.6, 2.6), space)
+
+
+## A giant sunfish hangs over their rocks: by turns they go up to it and pick at its skin. INF when
+## there is none, or it is not its turn.
+func _groom(space: PhysicsDirectSpaceState3D) -> Vector3:
+	_cleaned = null
+	if Sunfish.at_rest.is_empty() or SeaCreature._night() > 0.4 or sin(0.11 * _clock + _own * TAU) < -0.25:
+		return Vector3.INF
+	var host: Sunfish = null
+	for s in Sunfish.at_rest:
+		if s._still > 3.0 + 8.0 * _own and s.global_position.distance_to(home) < 14.0:
+			host = s
+	if host == null:
+		return Vector3.INF
+	var skin := host.spot(_own * TAU, _clock, _p)
+	var way := (-skin.basis.y * 0.85 - host.global_transform.basis.z * 0.5).normalized()
+	var off := skin.origin + skin.basis.y * 0.03 - way * _nose - _p
+	var d := off.length()
+	if d > 0.9 and not _open(_p, _p + off, space):
+		return Vector3.INF
+	_cleaned = host
+	off += skin.basis.y * minf(0.45 * maxf(d - 0.3, 0.0), 0.5)          # (round it, not through it)
+	if d > 0.5:
+		return off.normalized() * minf(float(_cfg[0]) * 2.0, 0.1 + d) + host.way_out(_p) * 8.0
+	_face = way
+	_quick = 4.0
+	return host.vel + off * 2.0 + way * 0.10 * sin(_clock * 6.0 + _own * 9.0) + host.way_out(_p + way * _nose) * 8.0
 
 
 ## Somebody has opened something: it comes for what is left. INF when there is nothing, or no way.
@@ -1287,7 +1318,7 @@ func _swim(want: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceSta
 			var gap := 0.30 + f.girth() + girth()
 			if d < gap and not (_mood in [SHADOW, COURT] and f == _foe):
 				want += off / maxf(d, 0.02) * 0.5 * (1.0 - d / gap)
-		if _big and is_instance_valid(_big):
+		if _big and is_instance_valid(_big) and _big != _cleaned:
 			var line := _big._lines(_big.global_position)
 			var off := _p - Geometry3D.get_closest_point_to_segment(_p, line[0], line[1])
 			var d := off.length()

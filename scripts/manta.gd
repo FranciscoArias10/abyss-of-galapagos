@@ -206,7 +206,7 @@ func _animate(delta: float, spd: float) -> void:
 
 
 ## Where a fish that cleans it finds something to do: under its belly and along its gills.
-func spot(own: float, t: float) -> Transform3D:
+func spot(own: float, t: float, _from := Vector3.INF) -> Transform3D:
 	var k := floorf(t / 6.0 + own)
 	var x := 0.62 * sin(k * 2.4 + own * 5.0)
 	var z := -0.10 + 0.55 * sin(k * 1.7 + own * 3.0)

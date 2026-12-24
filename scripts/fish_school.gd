@@ -19,7 +19,14 @@ extends MultiMeshInstance3D
 ##   one by itself, to breathe, slowly and down on its side, or several, from whoever rushes at them;
 ## - bigeye trevallies whirl by day, a wheel of them in the open water by a slope; at dusk it comes
 ##   apart, and they go hunting over the reef by threes and fours;
-## - black jacks patrol the drop-offs, a handful, never still, and come to look at a quiet diver.
+## - black jacks patrol the drop-offs, a handful, never still, and come to look at a quiet diver;
+## - barracudas stand over a drop-off by day, a tower of them: they go round in it for a while, and
+##   then hang there layer over layer, all with their heads up the current; at night, as others of
+##   their family do, they part and hunt over the slope;
+## - yellowfin tunas range the open water, one behind and beside the other, and never stop. By day
+##   they come up from below at a shoal of small fish, go right through it, and some of them out
+##   of the water;
+## - and the salemas that sailfish and tunas have driven out over the deep close up into a ball.
 ## A school opens before the diver or a large animal and closes again behind. It is one
 ## MultiMesh whose fish this script moves: every frame near the diver, every second or fourth
 ## one farther off; past 120 m, the smallest ones sooner, only its middle moves on.
@@ -46,22 +53,26 @@ const HABITS := {
 	"mullet": [0.60, 24.0, Vector2(16.0, 45.0), Vector2(0.5, 1.0), 1.0, 0.72, SCATTER],
 	"trevally": [0.22, 13.0, Vector2(40.0, 110.0), Vector2(5.0, 8.0), 1.0, 0.0, SCATTER],
 	"black_jack": [0.90, 45.0, Vector2(0.0, 1.0), Vector2(2.0, 6.5), 1.0, 0.0, SCATTER],
+	"barracuda": [0.16, 9.0, Vector2(70.0, 180.0), Vector2(5.6, 8.0), 1.0, 0.0, SCATTER],
+	"tuna": [1.70, 120.0, Vector2(0.0, 1.0), Vector2(6.0, 18.0), 1.0, 0.0, SCATTER],       # (metres under the surface)
 }
 ## Who darts about, and how: how often each of them does (1/s), and for how much of that time
 const DARTS := {"creolefish": Vector2(0.15, 0.055), "sergeant": Vector2(0.15, 0.055), "rainbow_wrasse": Vector2(0.34, 0.12)}
 const CLEANERS := ["angelfish", "barberfish"]
 const MALES := 13                # rainbow wrasses to each blue male
 ## How far they keep from the large animals (m), and from the diver when he keeps still
-const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "dog_snapper": 0.9, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2, "penguin": 0.8}
+const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "dog_snapper": 0.9, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2, "penguin": 0.8, "wahoo": 1.2, "sailfish": 0.22, "sunfish": 0.9}
 const FROM_DIVER := 1.15
-const SHY := {"mullet": 1.6, "trevally": 1.35, "black_jack": 1.3}      # times as far as the others
-const SHALLOWEST := {"mullet": -2.0, "trevally": -12.0, "black_jack": -17.0}   # where they go there is at least so much water (m); the others 3
-const WHIRL := 0.72              # m/s of a trevally in the wheel
+const SHY := {"mullet": 1.6, "trevally": 1.35, "black_jack": 1.3, "barracuda": 1.3, "tuna": 2.1}      # times as far as the others
+const SHALLOWEST := {"mullet": -2.0, "trevally": -12.0, "black_jack": -17.0, "barracuda": -14.5, "tuna": -17.0}   # where they go there is at least so much water (m); the others 3
+const WHIRL := {"trevally": 0.72, "barracuda": 0.42}         # m/s of one in the wheel, or in the tower
+const RAID := 5.4                # m/s of a tuna that goes for small fish
 const BAND := 4                  # so many of them follow each other round it, and hunt together
 const LOOK_AGAIN := -150.0       # seconds until the black jacks take an interest in a diver again
 const ASLEEP := 1.0e6
 
 static var all: Array[FishSchool] = []
+static var raiders: Array[FishSchool] = []       # the tunas: the small fish flee from them
 
 var anchor := Vector3.ZERO
 var count := 25
@@ -97,12 +108,25 @@ var _nose := 0.15               # from the middle of a fish to its snout
 var _far := 120.0               # farther off it is not there to be seen (m)
 var _shoal := -3.0              # no place of theirs has the ground higher than this
 var _shy := FROM_DIVER
-var _whirls := false            # trevallies; their _slot is the radius, the height and the angle in the wheel
+var _whirls := false            # trevallies, barracudas; their _slot is the radius, the height and the angle in the wheel
+var _whirl := 0.72
+var _tower := false             # barracudas...
+var _rounds := true             # ...that go round in it just now, or since _since do so no more
+var _since := -100.0
+var _spell := 60.0
 var _beat := PackedVector3Array()       # at night: where the first of each band should be, and which way it goes
 var _course := PackedVector3Array()
 var _prowls := false            # black jacks
 var _look := LOOK_AGAIN         # above 0: seconds they go on looking at the diver
 var _round := 1.0               # which way round him
+var _ranges := false            # tunas; their _slot is to the right of the first, over it and behind it
+var _swift := 1.7               # m/s, just now
+var _prey: FishSchool           # what they are after
+var _runs := 0                  # how often they still go through it
+var _past := false              # they have just done so
+var _raid_t := 30.0
+var _open := Vector2.ZERO       # one of the open water: so many metres under the surface, whatever the ground is like
+var _alarm := 0.0               # it is being hunted
 var _grazes := false            # mullets
 var _fly := PackedFloat32Array()        # of each, 0: in the water, 1..: on its way up, 2..: in the air, 3..4: back in it
 var _jump := PackedVector3Array()       # how it leaves the water (m/s)
@@ -129,17 +153,22 @@ var _big: Array[SeaCreature] = []        # the large animals about
 var _big_t := 0.0
 
 
-## roam: how far from its anchor it goes, when that is not what its kind does.
-func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), roam := -1.0) -> void:
+## roam: how far from its anchor it goes, when that is not what its kind does; open: it lives in the
+## open water, so many metres under the surface (min, max).
+func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vector3(3, 1.2, 3), roam := -1.0, open := Vector2.ZERO) -> void:
 	var kind := mesh.resource_name
 	habit = HABITS.get(kind, HABITS["snapper"])
 	_darts = DARTS.get(kind, Vector2.ZERO)
 	_cleans = kind in CLEANERS
 	_feasts = kind == "rainbow_wrasse"
-	_whirls = kind == "trevally"
+	_whirls = WHIRL.has(kind)
+	_whirl = WHIRL.get(kind, 0.0)
+	_tower = kind == "barracuda"
+	_ranges = kind == "tuna"
+	_open = habit[3] if _ranges else open
 	_prowls = kind == "black_jack"
 	_grazes = kind == "mullet"
-	_shoal = SHALLOWEST.get(kind, -3.0)
+	_shoal = SHALLOWEST.get(kind, -3.0) if open == Vector2.ZERO else -18.0
 	_shy = FROM_DIVER * float(SHY.get(kind, 1.0))
 	_rng.seed = seed_v
 	_look = LOOK_AGAIN + _rng.randf() * 40.0
@@ -151,7 +180,9 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 	_far = 120.0 if long > 0.2 else long * 400.0
 	var wide := maxf(spread.x, spread.z)
 	_by_cave = Caves.rim_distance(anchor_pos.x, anchor_pos.z) < _roam + 20.0
-	_over = _between(habit[3])
+	_over = _between(habit[3] if _open == Vector2.ZERO else _open)
+	_spell = _rng.randf_range(20.0, 100.0)
+	_raid_t = _rng.randf_range(10.0, 50.0)
 	anchor = anchor_pos
 	anchor.y = _height(anchor.x, anchor.z, _over)
 	anchor = Seabed.out_of_landmarks(anchor, wide + 1.5)
@@ -164,7 +195,9 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 	# their places, in a ball, no two of them at the same one
 	var gap := 0.8 * pow(4.2 * spread.x * spread.y * spread.z / n, 1.0 / 3.0)
 	if _whirls:
-		_rings(n)
+		_rings(n, BAND if not _tower else 5)
+	elif _ranges:
+		_ranks(n)
 	for i in n - _slot.size():
 		var o := Vector3.ZERO
 		for _try in 8:
@@ -183,7 +216,7 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 		list.resize(n)
 	_left.resize(n)
 	_back.resize(n)
-	if _grazes:
+	if _grazes or _ranges:
 		_fly.resize(n)
 		_jump.resize(n)
 	var mm := MultiMesh.new()
@@ -205,12 +238,12 @@ func setup(mesh: Mesh, anchor_pos: Vector3, n: int, seed_v: int, spread := Vecto
 	_ray.hit_back_faces = false
 
 
-## The wheel of the trevallies: rings as far from each other as there is room for them, wider at
-## half its height, and a band one behind the other on each.
-func _rings(n: int) -> void:
+## The wheel of the trevallies, or the tower of the barracudas: rings as far from each other as there
+## is room for them, wider at half its height, and so many fish one behind the other on each.
+func _rings(n: int, each: int) -> void:
 	var rings := PackedVector2Array()
 	for i in n:
-		if i % BAND == 0:
+		if i % each == 0:
 			var best := Vector2.ZERO
 			var most := -1.0
 			for _try in 14:
@@ -224,17 +257,39 @@ func _rings(n: int) -> void:
 					best = q
 			rings.append(best)
 		var ring := rings[rings.size() - 1]
-		_slot.append(Vector3(ring.x, ring.y, rings.size() * 2.4 + (i % BAND) * TAU / BAND + _rng.randf_range(-0.28, 0.28)))
+		_slot.append(Vector3(ring.x, ring.y, rings.size() * 2.4 + (i % each) * TAU / each + _rng.randf_range(-0.28, 0.28)))
 		_own.append(_rng.randf() * TAU)
 	_reach = Vector2(_spread.x, _spread.y).length()
 
 
+## The tunas: each behind the one before it and to one side, two ranks of them, and not all as deep.
+func _ranks(n: int) -> void:
+	for i in n:
+		var row := (i + 1) / 2
+		var side := 1.0 if i % 2 == 0 else -1.0
+		_slot.append(Vector3(side * (0.75 * row + _rng.randf_range(-0.25, 0.25)), 0.9 * sin(i * 2.4) + _rng.randf_range(-0.2, 0.2), 0.95 * row + _rng.randf_range(-0.3, 0.3) - 0.24 * n))
+		_own.append(_rng.randf() * TAU)
+		_reach = maxf(_reach, _slot[i].length())
+
+
 func _enter_tree() -> void:
 	all.append(self)
+	if _ranges:
+		raiders.append(self)
 
 
 func _exit_tree() -> void:
 	all.erase(self)
+	raiders.erase(self)
+
+
+## Somebody is after them: they close up and, in the open water, are driven on and up.
+func hunted() -> void:
+	_alarm = 1.0
+	if _open != Vector2.ZERO:
+		_over = minf(_over, _open.x + 0.8)
+		if not _moving:
+			_stay = minf(_stay, 0.0)
 
 
 ## The school whose middle is nearest to p, within r; null if there is none. prey: of small fish.
@@ -283,6 +338,8 @@ func _ground(x: float, z: float) -> float:
 ## So high its middle is, `over` the ground, under the waves.
 func _height(x: float, z: float, over: float) -> float:
 	var g := _ground(x, z)
+	if _open != Vector2.ZERO:
+		return clampf(-over, g + 1.5 + _spread.y, Water.lowest_surface() - 0.7 - _spread.y * 0.6)
 	if _whirls:
 		for k in 6:            # the wheel does not touch the slope either
 			g = maxf(g, _ground(x + _spread.x * cos(k * TAU / 6.0), z + _spread.x * sin(k * TAU / 6.0)))
@@ -350,10 +407,31 @@ func slept(seconds: float) -> void:
 ## Where fish i belongs, from the middle of the school.
 func _rest_of(i: int) -> Vector3:
 	var s := _slot[i]
+	if _ranges:
+		return _heading() * s
 	if not _whirls:
 		return s * float(habit[4])
-	var a := s.z + _clock * WHIRL / s.x
-	return Vector3(cos(a) * s.x, s.y, sin(a) * s.x)
+	var a := s.z + _clock * _whirl / s.x
+	var bow := _bow(s.y)
+	return Vector3(cos(a) * s.x + bow.x, s.y, sin(a) * s.x + bow.y)
+
+
+## How far the middle of the tower lies to the side at this height: it sways and bends in the current.
+func _bow(y: float) -> Vector2:
+	if not _tower:
+		return Vector2.ZERO
+	return Vector2(0.55 * sin(0.42 * y + 0.045 * _clock) - 0.030 * y * absf(y) * _aim.x, 0.55 * cos(0.36 * y - 0.038 * _clock) - 0.030 * y * absf(y) * _aim.z)
+
+
+## Whether fish i of the tower goes round just now: the change runs down through it from the top.
+func _goes_round(i: int) -> bool:
+	return not _tower or (_rounds if _clock - _since > 5.0 * (1.0 - _slot[i].y / _spread.y) + 0.5 * _own[i] else not _rounds)
+
+
+## To the right of the way the tunas go, up, and back along it.
+func _heading() -> Basis:
+	var f := Vector3(_aim.x, 0.0, _aim.z).normalized()
+	return Basis(f.cross(Vector3.UP), Vector3.UP, -f)
 
 
 ## Whether a trevally has left the wheel to hunt, as dark as it is; they do one after the other.
@@ -398,8 +476,17 @@ func _in_band(i: int) -> Vector3:
 func _lead(dt: float, space: PhysicsDirectSpaceState3D) -> void:
 	_clock += dt
 	_stay -= dt
+	_alarm = maxf(_alarm - 0.25 * dt, 0.0)
 	var out := smoothstep(0.35, 0.9, SeaCreature._night())
-	if _prowls:
+	if _tower:
+		_spell -= dt
+		if _spell <= 0.0:
+			_spell = _rng.randf_range(45.0, 110.0)
+			_rounds = not _rounds
+			_since = _clock
+	if _ranges:
+		_range(dt, out)
+	elif _prowls:
 		_prowl(dt)
 	elif _moving:
 		if Vector2(_goal.x - _center.x, _goal.z - _center.z).length() < 0.7 or _stay < -40.0:
@@ -409,20 +496,20 @@ func _lead(dt: float, space: PhysicsDirectSpaceState3D) -> void:
 				_over = _between(habit[3])
 	elif _stay <= 0.0 and (out < 0.5 or int(habit[6]) == SCATTER):
 		_goal = _next_place()
-		_over = _between(habit[3]) if not _grazes else _rng.randf_range(1.3, 3.0)
+		_over = _between(habit[3] if _open == Vector2.ZERO else _open) if not _grazes else _rng.randf_range(1.3, 3.0)
 		_moving = true
 		_stay = 0.0
-	if not _prowls:
+	if not _prowls and not _ranges:
 		var to := Vector3(_goal.x - _center.x, 0.0, _goal.z - _center.z)
-		_cvel = _cvel.lerp(to.limit_length(1.0) * float(habit[0]) if _moving else Vector3.ZERO, 1.0 - exp(-0.8 * dt))
+		_cvel = _cvel.lerp(to.limit_length(1.0) * float(habit[0]) * (1.0 + 1.4 * _alarm) if _moving else Vector3.ZERO, 1.0 - exp(-0.8 * dt))
 	var next := _center + _cvel * dt
 	if _ground(next.x, next.z) > _shoal + 0.6:
 		next = _center
 		_cvel = Vector3.ZERO
 		_moving = false
 		_stay = 2.0
-	var low := 1.0 if not _prowls else _over        # (metres over the ground at night)
-	next.y = move_toward(_center.y, _height(next.x, next.z, lerpf(_over, low, out)), (0.3 + float(habit[0]) * (1.0 if not _prowls else 0.2)) * dt)
+	var low := 1.0 if not _prowls and _open == Vector2.ZERO else _over        # (metres over the ground at night)
+	next.y = move_toward(_center.y, _height(next.x, next.z, lerpf(_over, low, out)), (0.3 + float(habit[0]) * (1.0 if not _prowls else 0.2) + (1.2 if _past or _prey else 0.0)) * dt)
 	next.y = maxf(next.y, _ground(next.x, next.z) + 0.6)
 	next = WorldDecor.push_out_of_rocks(next, 0.7 if not _whirls else _spread.x + 0.5)
 	if _by_landmark:
@@ -503,15 +590,76 @@ func _prowl(dt: float) -> void:
 	_cvel = on.rotated(Vector3.UP, clampf(on.signed_angle_to(to, Vector3.UP), -brisk * dt, brisk * dt)) * float(habit[0])
 
 
+## The tunas never stop either: from place to place over the deep, far apart, in wide turns; and by
+## day, now and then, at a shoal of small fish, deeper than it and up through it, two or three times.
+func _range(dt: float, out: float) -> void:
+	var on := Vector3(_cvel.x, 0.0, _cvel.z).normalized() if _cvel.length() > 0.05 else Vector3(_aim.x, 0.0, _aim.z).normalized()
+	var to := Vector3(_goal.x - _center.x, 0.0, _goal.z - _center.z)
+	var pace: float = habit[0]
+	var brisk := 0.32
+	_raid_t -= dt
+	if _prey and (not is_instance_valid(_prey) or _runs <= 0 or out > 0.4 or _raid_t < -90.0):
+		_prey = null
+		_past = false
+		_runs = 0
+		_raid_t = _rng.randf_range(50.0, 130.0)
+		_goal = _next_place()
+		_over = _between(_open)
+	elif _prey:
+		var at := _prey._center - _center
+		at.y = 0.0
+		var d := at.length()
+		_prey.hunted()
+		if _past:
+			# through it, and on; then round again
+			to = on
+			pace = lerpf(RAID, 2.6, smoothstep(6.0, 18.0, d))
+			if d > 20.0:
+				_past = false
+				_runs -= 1
+				_over = minf(-_prey._center.y + 5.0, -_ground(_center.x, _center.z) - 3.0)
+		else:
+			to = at
+			brisk = 0.85
+			pace = lerpf(RAID, 2.4, smoothstep(12.0, 26.0, d))
+			_over = minf(-_prey._center.y + 5.0 * smoothstep(4.0, 14.0, d), -_ground(_center.x, _center.z) - 3.0)
+			_past = d < 2.5 or (d < 9.0 and at.dot(on) < 0.0)
+	elif _raid_t <= 0.0:
+		_raid_t = 12.0
+		if out < 0.1:
+			var near := 75.0
+			for s in all:
+				var d := s._center.distance_to(_center)
+				if d < near and s._nose < 0.22 and s._center.y > -17.0 and _ground(s._center.x, s._center.z) < minf(_shoal, s._center.y - 6.0):
+					near = d
+					_prey = s
+			_runs = _rng.randi_range(2, 4)
+	elif to.length() < 9.0 or _stay < -120.0:
+		_goal = _next_place()
+		_over = _between(_open)
+		_stay = 0.0
+	var ahead := _center + on * 13.0
+	if _ground(ahead.x, ahead.z) > _shoal:
+		# over the edge of the deep they turn back
+		to = anchor - _center
+		to.y = 0.0
+		brisk = 0.9
+		_past = false
+	_moving = true
+	_swift = move_toward(_swift, pace, 2.6 * dt)
+	_cvel = on.rotated(Vector3.UP, clampf(on.signed_angle_to(to, Vector3.UP), -brisk * dt, brisk * dt)) * _swift
+
+
 ## Every fish: to its place in the school, or to the rocks to feed or to sleep; out of the way
 ## of whoever comes; never through a face of rock.
 func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 	_step += 1
 	var out := smoothstep(0.35, 0.9, SeaCreature._night())
 	var sleeper := int(habit[6]) == SLEEP
-	var loose := lerpf(habit[4], 1.0 if sleeper else 2.7, out)
-	var flat := lerpf(habit[4], 0.6 if sleeper else 0.4, out)
-	var top := 0.5 + 1.3 * float(habit[0])
+	var loose := lerpf(habit[4], 1.0 if sleeper else (2.7 if not _ranges else 1.5), out) * lerpf(1.0, 0.62, _alarm)
+	var flat := lerpf(habit[4], 0.6 if sleeper or _open != Vector2.ZERO else 0.4, out) * lerpf(1.0, 1.15, _alarm)
+	var top := 0.5 + 1.3 * (maxf(float(habit[0]), 0.7 * _alarm) if not _ranges else _swift)
+	var ranks := _heading() if _ranges else Basis()
 	var share: float = habit[5]
 	var feeding := space != null and share > 0.0 and not _moving and out < 0.3
 	var hungry := dt * share / (7.5 * (1.0 - share)) if feeding else 0.0
@@ -519,6 +667,7 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 	var darts := _darts.x > 0.0 and out < 0.4
 	var low := Water.lowest_surface() - 0.45
 	var asks := 3                     # rays for places at the rocks, this time
+	var every := clampi(roundi(0.2 / maxf(dt, 0.001)), 1, 4 if _feasts else 6)         # steps from one look ahead to the next
 	# whom they give way to: from where to where it is, and how far they keep from it
 	var a := PackedVector3Array()
 	var b := PackedVector3Array()
@@ -548,6 +697,14 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 			a.append(line[0])
 			b.append(line[1])
 			r.append((float(GIVE_WAY[c.kind]) + 0.3 * minf(c.vel.length(), 4.0)) * c.size)
+		for s in raiders:                     # tunas that go through it
+			if s != self and s.visible and s._center.distance_to(_center) < reach + s._reach:
+				for k in s.count:
+					var q := s._at[k]
+					if r.size() < 12 and q.distance_to(_center) < reach + 1.5:
+						a.append(q)
+						b.append(q + s._go[k] * 0.22)
+						r.append(0.8 + 0.25 * s._go[k].length())
 		for f in ReefFish.driving:            # a damselfish that clears its lawn
 			if f._p.distance_to(_center) < reach:
 				a.append(f._p)
@@ -568,7 +725,7 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 		if out < 0.4:
 			_leap_now(dt, space)
 	for i in count:
-		if _grazes and _fly[i] > 0.0:
+		if (_grazes or _ranges) and _fly[i] > 0.0:
 			_aloft(i, dt)
 			continue
 		var up := Vector3.UP
@@ -600,10 +757,11 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 				_left[i] = 0.0
 		elif host and out < 0.4:
 			# up to it, each to its own place on it, to peck at the skin there
-			var skin := host.spot(own, _clock)
+			var skin := host.spot(own, _clock, p)
 			face = (-skin.basis.y * 0.8 - host.global_transform.basis.z * 0.6).normalized()
 			var off := skin.origin + skin.basis.y * 0.04 - face * _nose - p
-			want = host.vel + off * 1.5 + (face * 0.14 * sin(_clock * 5.0 + own) if off.length() < 0.3 else Vector3.ZERO)
+			off += skin.basis.y * minf(0.45 * maxf(off.length() - 0.25, 0.0), 0.5)          # (round it, not through it)
+			want = host.vel + off * 1.5 + (face * 0.14 * sin(_clock * 5.0 + own) if off.length() < 0.3 else Vector3.ZERO) + host.way_out(p + _face[i] * _nose) * 8.0
 			ahead = off.length() > 0.5
 			quick = maxf(ease, 0.6 * hurry)
 			limit = 1.5
@@ -639,21 +797,29 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 			ahead = true
 			var s := _slot[i]
 			var o := p - _center
+			if _tower:
+				var bow := _bow(s.y)
+				o.x -= bow.x
+				o.z -= bow.y
 			var far := maxf(sqrt(o.x * o.x + o.z * o.z), 0.05)
 			o.x /= far
 			o.z /= far
-			var a_ := s.z + _clock * WHIRL / s.x
+			var a_ := s.z + _clock * _whirl / s.x
 			var at := Vector2(cos(a_), sin(a_))
 			var lag := clampf(1.2 * (at.y * o.x - at.x * o.z), -1.0, 1.0)
 			if at.x * o.x + at.y * o.z < 0.0:
 				lag = signf(lag)
-			var on := WHIRL * (1.0 + 0.35 * lag)
+			var on := _whirl * (1.0 + 0.35 * lag)
+			if not _goes_round(i):
+				# it hangs where it is, its head up the current
+				on = 0.10 * sin(0.37 * _clock + own)
+				ahead = false
 			var in_ := clampf(1.1 * (s.x * swell + 0.10 * sin(0.41 * _clock + own) - far), -0.7, 0.7)
 			var y := s.y + 2.0 * o.x * o.z * wave.x - (o.x * o.x - o.z * o.z) * wave.y + far * (o.x * lean.x + o.z * lean.y)
 			want = _cvel + Vector3(o.x * in_ - o.z * on, clampf(0.9 * (y - o.y), -0.45, 0.45), o.z * in_ + o.x * on)
 			up = Vector3(-0.20 * o.x, 1.0, -0.20 * o.z)          # it leans into the round
 		else:
-			var o := _slot[i]
+			var o := _slot[i] if not _ranges else ranks * _slot[i]
 			var to := _center - p
 			to.x += o.x * loose + 0.22 * sin(_clock * 0.61 + own)
 			to.y += o.y * flat + 0.13 * sin(_clock * 0.47 + own * 1.7)
@@ -662,6 +828,8 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 			if out > 0.5 and not sleeper:
 				face = Vector3(sin(own * 5.0 + _clock * 0.11), 0.0, cos(own * 5.0 + _clock * 0.11))
 			ahead = v.length_squared() > 0.035
+			if _past and p.y > -5.5 and _prey and _rng.randf() < 0.35 * dt and p.distance_to(_prey._center) < 8.0:
+				_leap(i, v, true, space)
 			if darts:
 				var k := _clock * _darts.x + own * 1.9
 				if k - floorf(k) < _darts.y:
@@ -691,7 +859,7 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 		if l > limit:
 			want *= limit / l
 		v = v.lerp(want, quick)
-		if space and not down and (i + _step) % (4 if _feasts else 6) == 0 and l > 0.02:
+		if space and not down and (i + _step) % every == 0 and l > 0.02:
 			_ray.from = p
 			_ray.to = p + want.normalized() * (v.length() * dt * 9.0 + 0.45)
 			var h := space.intersect_ray(_ray)
@@ -883,10 +1051,12 @@ func _leap(i: int, way: Vector3, hasty: bool, space: PhysicsDirectSpaceState3D) 
 	var p := _at[i]
 	way.y = 0.0
 	var top := Water.wave_height(p.x, p.z)
-	if _fly[i] > 0.0 or way.length() < 0.05 or top - p.y > (2.4 if hasty else 5.0):
+	if _fly[i] > 0.0 or space == null or way.length() < 0.05 or top - p.y > (2.4 if hasty and not _ranges else 5.5):
 		return false
 	var go := way.normalized() * (_rng.randf_range(2.3, 3.2) if hasty else _rng.randf_range(0.9, 1.4))
 	go.y = _rng.randf_range(2.9, 3.9) if hasty else _rng.randf_range(2.2, 2.8)
+	if _ranges:
+		go = way.normalized() * _rng.randf_range(3.6, 5.2) + Vector3.UP * _rng.randf_range(4.0, 6.2)
 	var out := p + go * ((top - p.y) / go.y)
 	var t := go.y / 9.8
 	var high := out + Vector3(go.x, 0.5 * go.y, go.z) * t
@@ -924,7 +1094,7 @@ func _aloft(i: int, dt: float) -> void:
 		if p.y > top:
 			v = go
 			_fly[i] = 2.0
-			_splash(p, 0.42 if hasty else 0.34)
+			_splash(p, 0.9 if _ranges else (0.42 if hasty else 0.34))
 		elif _fly[i] >= 2.0:
 			_fly[i] = 0.0            # (four seconds, and it is not there yet)
 	elif _fly[i] < 3.0:
@@ -935,7 +1105,7 @@ func _aloft(i: int, dt: float) -> void:
 		roll = side * smoothstep(0.10, 0.90, k)
 		if v.y < 0.0 and p.y < top:
 			_fly[i] = 3.0
-			_splash(Vector3(p.x, top, p.z), 0.5 if hasty else 0.85)
+			_splash(Vector3(p.x, top, p.z), 1.0 if _ranges else (0.5 if hasty else 0.85))
 			v = Vector3(v.x, 0.5 * v.y, v.z) * (0.7 if hasty else 0.4)
 	else:
 		# it is itself again, and off

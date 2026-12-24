@@ -31,6 +31,9 @@ const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 s
 	"pgstand": [70.0, 6.0, 0.46, Vector3(0, 0.0, -0.02), false], "pgfront": [24.0, 8.0, 0.46, Vector3(0, 0.0, -0.02), false], "pgback": [146.0, 10.0, 0.46, Vector3(0, 0.0, -0.02), false],
 	"pgface": [66.0, 4.0, 0.17, Vector3(0, 0.165, -0.10), false], "pgbray": [40.0, 4.0, 0.17, Vector3(0, 0.165, -0.10), false], "pgfeet": [48.0, 16.0, 0.17, Vector3(0, -0.165, -0.02), false],
 	"pgswim": [48.0, 14.0, 0.62, Vector3(0, 0, 0.0), true], "pgdown": [48.0, 14.0, 0.62, Vector3(0, 0, 0.0), true], "pgglide": [66.0, 8.0, 0.62, Vector3(0, 0, 0.0), true], "pgfloat": [70.0, 6.0, 0.56, Vector3(0, 0.05, 0.0), true],
+	"sunside": [90.0, 2.0, 4.3, Vector3(0, 0, 0), false], "sunhead": [66.0, 4.0, 1.7, Vector3(0, 0.05, -0.62), false], "sunface": [22.0, 6.0, 1.5, Vector3(0, 0.05, -0.8), false], "sunfront": [30.0, 8.0, 4.3, Vector3(0, 0, 0), false],
+	"sunback": [146.0, 10.0, 3.0, Vector3(0, 0.1, 0.4), false], "sunsea": [54.0, 6.0, 4.6, Vector3(0, 0, 0), true], "sunbeat0": [40.0, 10.0, 4.6, Vector3(0, 0, 0), true], "sunbeat1": [40.0, 10.0, 4.6, Vector3(0, 0, 0), true], "sunbeat2": [40.0, 10.0, 4.6, Vector3(0, 0, 0), true], "sunbeat3": [40.0, 10.0, 4.6, Vector3(0, 0, 0), true],
+	"huntside": [90.0, 0.0, 1.12, 0.5, true], "huntface": [34.0, 14.0, 0.95, 0.35, true],
 	"face": [66.0, 5.0, 0.17, 0.115, false], "jaw": [58.0, 2.0, 0.30, 0.10, false], "mouth": [14.0, 2.0, 0.24, 0.08, false], "abyss": [38.0, 6.0, 0.62, 0.22, true],
 	"sea": [62.0, 8.0, 1.25, 0.5, true], "seafar": [100.0, 2.0, 3.6, 0.5, true], "seahead": [50.0, 6.0, 0.6, 0.25, true]}
 
@@ -142,7 +145,7 @@ func _picture(id: String, path: String) -> void:
 		var sea: bool = v[4]
 		# at rest, unless the view is a moment of its swimming
 		var walk := views[i].begins_with("walk")
-		var beat := views[i].begins_with("beat") or walk
+		var beat := views[i].begins_with("beat") or views[i].begins_with("sunbeat") or walk
 		for k: String in Fauna.SWIM.get(id, {}):
 			m.set_shader_parameter(k, Fauna.SWIM[id][k])
 		m.set_shader_parameter("time_freq", 0.0)
@@ -156,6 +159,8 @@ func _picture(id: String, path: String) -> void:
 		fish.set_instance_shader_parameter("fold", 1.0 if (beat and not walk and id == "iguana") or views[i].begins_with("fold") else 0.0)
 		fish.set_instance_shader_parameter("puffed", 1.0 if views[i].begins_with("puff") else 0.0)
 		fish.set_instance_shader_parameter("nod", Vector2(-0.5, 0.25) if views[i] == "graze" else Vector2.ZERO)
+		if id == "sailfish":
+			fish.set_instance_shader_parameter("ablaze", 1.0 if views[i].begins_with("hunt") else 0.0)
 		if id == "wraith":
 			fish.set_instance_shader_parameter("jaw_open", 1.0 if views[i] in ["jaw", "mouth", "abyss"] else 0.0)
 			fish.set_instance_shader_parameter("glow", 3.0 if views[i] == "abyss" else 1.0)
