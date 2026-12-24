@@ -168,7 +168,7 @@ nada.
   comportamiento copiado del vivo, y que ninguno atraviese nada). Antes de
   tocar uno, lee la cabecera de su script y mira qué hace la especie.
   - `sea_creature.gd` (`KINDS`: martillo, raya águila, tortuga, bacalao, lobo
-    marino, tiburón de Galápagos, manta, pingüino y pargo negro). Cada uno pasa por estados
+    marino, tiburón de Galápagos, manta, pingüino, pargo negro, pez luna, wahoo y pez vela). Cada uno pasa por estados
     (`MOODS`): deambular, visitar al buzo, respirar, comer, descansar, atacar o
     estar en tierra, entre otros. Los martillos van en
     grupo de día (`company()`) y se dispersan de noche; la raya baja a la arena
@@ -195,7 +195,21 @@ nada.
       bajo el techo de una formación o pegado a una roca más alta que él, con agua libre
       alrededor y entrada recta; si no hay, se muda, `_move`) y se queda en uno; a menos de
       3,5 m del buzo sale disparado por el camino que ha visto libre (`_slip`, `_swim`) y va
-      a otro. De noche ronda y embiste a los peces dispersos (`FishSchool.nearest`).
+      a otro. De noche ronda y embiste a los peces dispersos (`FishSchool.nearest`). Como
+      vive en bóvedas y túneles, ve sus paredes también cuando el buzo está lejos (los demás
+      dejan de lanzar rayos a 90 m).
+    - `sunfish.gd`: el pez luna. Su día (`_what_next`): se deja limpiar sobre su estación
+      (`CLEAN`, `_find_station`, `_hang`: inclinado y quieto), baja a lo hondo (`_find_deep`)
+      y se tumba en la superficie (`_bask`). Le limpian barberos, ángeles y viejas
+      (`ReefFish._groom`; `ReefLife.groomed` pone una familia de viejas junto a cada
+      estación): `_learn` mide el grosor de su cuerpo en la malla, `spot` da a cada uno un
+      sitio sobre la piel y `way_out` lo saca si se mete en la carne. `_spoilt`: cuándo se
+      harta del buzo. Rema con `sunfish.gdshader`.
+    - `wahoo.gd`: el más corto (4 KB). Solo o en grupos de dos o tres (`pack`), pasa de
+      costado ante el buzo a unos metros, sigue su camino y, si va a por él, desaparece.
+    - `sailfish.gd`: varios rodean una bola de salemas (`FishSchool.hunted`), abren la vela
+      (`sailfish.gdshader`: `sail`, `ablaze`) y entran de uno en uno desde atrás (`ROUND`,
+      `IN`, `CUT`, `OFF`; `_pass_on` da el turno).
     - `penguin.gd` y `rookery.gd`: ocho colonias (`COLONIES`). Duermen en la lava, salen
       al amanecer, descansan juntos flotando, bajan juntos a pescar desde debajo del
       cardumen y vuelven de un salto que acaba de pie. `Rookery` pone la lava, tantea
@@ -234,12 +248,16 @@ nada.
     a mediodía (`_spawn`); los de `CLEANERS` suben al animal grande que espera. Cuántos
     hay y a qué profundidad:
     `WorldDecor.SCHOOLS`; `reef_point` les elige una zona con vida, y `lie_point`, una
-    ladera de roca o un arenal. Tres llevan otra vida: los jureles ojones giran de día en un
-    remolino (`_whirls`: `_rings` reparte los anillos) y de noche cazan de cuatro en cuatro
-    (`_patrol`); los jureles negros no paran y dan vueltas al buzo quieto (`_prowl`); las
+    ladera de roca, un arenal o agua abierta. Algunos llevan otra vida: los jureles ojones
+    giran de día en un remolino (`_whirls`: `_rings` reparte los anillos) y de noche cazan de
+    cuatro en cuatro (`_patrol`); las barracudas levantan de día una torre que a ratos gira y a
+    ratos cuelga de cara a la corriente (`WHIRL`, `_bow`: se dobla por arriba); los jureles
+    negros no paran y dan vueltas al buzo quieto (`_prowl`); los atunes recorren el mar en
+    escalones (`_ranges`: `_ranks`, `_range`), suben contra un cardumen y saltan; las
     lisas pastan en la arena (`_plough`, `_stir`) y saltan (`_leap`, `_aloft`: a respirar, de
     costado; de miedo, de cabeza). Las gotas: `AssetFactory.throw_drops`, también para los
-    pingüinos.
+    pingüinos. Un cardumen con `open` vive en agua abierta, a esa profundidad.
+    `WorldDecor._open_sea` coloca a todos los del mar abierto.
   - `cave_shark.gd`: los puntas blancas descansan de día en cuevas y bajo las
     formaciones (`WorldDecor._resting_sharks`) y salen de ronda de noche.
   - `marine_iguana.gd` (las iguanas de Camaño), `garden_life.gd` (caballitos y
@@ -584,7 +602,7 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `fauna_common.py`: cada cuerpo o aleta es una rejilla de puntos con su trozo de
   textura, y cada texel sabe en qué parte del animal cae, así que la piel se
   pinta con funciones del lugar (escamas, líneas, branquias, ojo). Las especies:
-  `fauna_fish.py`, `fauna_reef.py` y `fauna_reef2.py` a `fauna_reef4.py` (peces de arrecife;
+  `fauna_fish.py`, `fauna_reef.py`, `fauna_reef2.py` a `fauna_reef4.py` y `fauna_ocean.py` (peces;
   las púas del pez erizo las levanta `porcupine.gdshader`; las espinas y las aletas del pez
   escorpión, `crest` y `tuck_fore_a` con `fold`: vistas `foldside`, `foldface` y `foldtop`
   del visor), `fauna_big.py` (tiburones,
@@ -597,7 +615,8 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `fauna_wraith.py` (el único inventado). UV2 lleva el movimiento: x cuánto sigue
   a su articulación, y cuál es; el glTF la guarda del revés (en el shader,
   `part = 1.0 - UV2.y`): 0..1 aleta, 1 y 2 miembros, 3 mandíbula o cabeza, 5 + i/16
-  pata, 6 pinza, 7 antena, 8 cola, 9..10 lóbulo de la manta, 10..33 pulpo. El pulpo
+  pata, 6 pinza, 7 antena, 8 cola, 9..10 lóbulo de la manta, 10..33 pulpo (en el pez luna,
+  2 son los remos; en el pez vela, 3,0..3,9 es la vela). El pulpo
   y la manta van sin LOD (`CARDS` en `texture_imports.py`): el pulpo guarda los ocho
   brazos en el mismo sitio y el simplificador los cosería; los lóbulos de la manta,
   modelados planos, los hacía astillas. Para verlo sin abrir el juego ni importar:
@@ -922,7 +941,7 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 ## 7. Ideas pendientes (ya habladas con el usuario)
 - Trepar a las rocas al salir del agua: los clips `swim_to_edge`, `climb`,
   `climb_up` ya están reconvertidos en `anims.glb` pero no se usan.
-- Más especies del catálogo `docs/galapagos_species.md`: quedan 52 marinas (pez luna,
-  mobulas, barracuda, tiburón ballena, piqueros, cormorán, delfines...).
+- Más especies del catálogo `docs/galapagos_species.md`: quedan 47 marinas
+  (mobulas, tiburón ballena, piqueros, cormorán, delfines...).
 - Menú de vestuario (el sistema de ropa ya existe), pelo.
 - Confirmar la licencia del cuerpo base antes de subir a GitHub.

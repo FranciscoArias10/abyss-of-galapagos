@@ -1,7 +1,7 @@
 # Traspaso para Claude (Opus 5.6): empieza aquí
 
 Resumen para continuar **sin releer la sesión anterior ni toda la
-documentación**. Estado a 2026-12-23. Si algo no cuadra con el código o con
+documentación**. Estado a 2026-12-24. Si algo no cuadra con el código o con
 `git log`, mandan ellos. Actualízalo al cerrar cada paso y no lo dejes crecer.
 
 ## Estado
@@ -47,7 +47,13 @@ documentación**. Estado a 2026-12-23. Si algo no cuadra con el código o con
   burrito, lisa (pasta en la arena y salta), jurel ojón (remolinos de ~200 que se
   atraviesan), jurel negro (ronda al buzo quieto) y pargo negro (`dog_snapper.gd`:
   se esconde de día, caza de noche). Los sitúa `WorldDecor._slopes_and_beaches`.
-- **Especies marinas: 68 en el juego, 52 pendientes** en `galapagos_species.md`
+- **Cinco peces del mar abierto** (2026-12-24; el usuario: «Sí, sigue»): barracuda
+  (torres de ~200 que se abren a tu paso), atún (sube contra los cardúmenes y salta),
+  wahoo (`wahoo.gd`), pez luna (`sunfish.gd`: lo limpian barberos y viejas; se va si te
+  arrimas) y pez vela (`sailfish.gd`: caza por turnos). Los sitúa
+  `WorldDecor._open_sea`. Desde la salida: la torre a 90 m (−74, −13, −52), los peces
+  luna a ~180 m (−176, −15, −6) y la bola de salemas a ~215 m (−214, −7, −29).
+- **Especies marinas: 73 en el juego, 47 pendientes** en `galapagos_species.md`
   (al final, por dónde seguir). Añadir más está hablado, no pedido.
 - Desde eb165d1 todo está solo en local. El usuario pidió un push una vez; no
   es permiso para los siguientes.
@@ -65,16 +71,16 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 |---|---|---|
 | `tools/blender/make_plants.py` | 85 | plantas, corales, esponjas, estrellas y conchas que se miran de cerca (`build_<id>`) |
 | `tools/blender/make_reef.py` | 100 | el resto del fondo (Porites, coral sol, erizos, algas finas) y las herramientas de los generadores |
-| `scripts/world_decor.gd` | 103 | flora por chunk: `_populate_reef_flora`, `_rock_skirt`, `_colonize_rock`; dónde va cada animal: `_fish` |
+| `scripts/world_decor.gd` | 109 | flora por chunk: `_populate_reef_flora`, `_rock_skirt`, `_colonize_rock`; dónde va cada animal: `_fish` |
 | `scripts/main.gd` | 72 | arranque y banderas de prueba |
 | `scripts/diver_arms.gd` | 69 | gestos de brazos y manos: `_apply`, `_hold`, `_update_mask`, `_update_eating`, `_update_wipe` |
 | `scripts/camano.gd`, `marine_iguana.gd` | 24, 43 | el islote: `level`, `clear`, `stones`, `animals`; las iguanas |
 | `tools/blender/fauna_common.py`, `fauna_*.py` | 22, 19–91 | el taller de los animales y cada especie |
 | `scripts/sea_food.gd` | 15 | la comida: `sow`, `Bed`, `tend`, `KINDS` |
-| `scripts/sea_creature.gd`, `fish_school.gd` | 44, 38 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`; `_whirls`, `_prowls`, `_grazes`: jureles y lisas) |
-| `scripts/galapagos_shark.gd`, `manta.gd`, `dog_snapper.gd` | 6, 10, 11 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
+| `scripts/sea_creature.gd`, `fish_school.gd` | 47, 47 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`; `_whirls`, `_prowls`, `_grazes`, `_ranges`: jureles, barracudas, lisas y atunes) |
+| `scripts/wahoo.gd`, `galapagos_shark.gd`, `sailfish.gd`, `manta.gd`, `dog_snapper.gd`, `sunfish.gd` | 4–13 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
 | `scripts/penguin.gd`, `rookery.gd` | 38, 21 | el pingüino en el agua y en tierra; sus colonias (`COLONIES`, `chart`) |
-| `scripts/reef_life.gd`, `reef_fish.gd` | 18, 60 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta, pez erizo, pez cofre; los que viven posados (`SITS`, `_perched`): pez halcón, blenio, pez escorpión, pez lagarto |
+| `scripts/reef_life.gd`, `reef_fish.gd` | 18, 62 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta, pez erizo, pez cofre; los que viven posados (`SITS`, `_perched`): pez halcón, blenio, pez escorpión, pez lagarto |
 | `scripts/moray.gd`, `octopus.gd` + `octopus_body.gd` | 21, 30 + 12 | los que viven en un hueco de la lava |
 | `scripts/walker.gd`, `crawler.gd`, `spiny_lobster.gd`, `zayapa.gd` | 6, 4, 13, 14 | los que andan: camino, patas, langosta, cangrejo |
 | `scripts/seabed.gd` | 39 | rocas y anclaje: `layout`, `FORMATIONS`, `DENS`, `eco_field` |
@@ -100,9 +106,10 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 - **Más o menos de una especie nueva:** `ReefLife` (`PUFFER`, `CRABS`, `OCTOPUSES`,
   `MORAYS`, `HAWKFISH`, `BOXFISH`, `PORCUPINEFISH`…), `Rookery.COLONIES`,
   `WorldDecor._fish` (tiburones y mantas), `_wrasses_and_barbers`, `SCHOOLS` (cuántos
-  por cardumen; el remolino de jureles son 180–230) y `_slopes_and_beaches`.
+  por cardumen; el remolino de jureles son 180–230 y la torre de barracudas, 190–235),
+  `_slopes_and_beaches`, `_open_sea`, `TOWERS` y `SUNFISH`.
 
-## Valores de referencia (2026-12-23)
+## Valores de referencia (2026-12-24)
 - `check_caves --every`: 25 cuevas, 0 fallos. `scout_caves --check`: todas caben.
 - `check_seabed`: 0,2–0,4 % de plantas mal puestas (el límite es 0,5 %).
 - `--fauna_check`: 0 cruces de animales y bancos (1,7 millones de pasos en 95 s);
