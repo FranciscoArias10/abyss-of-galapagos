@@ -163,15 +163,17 @@ class Fish:
             out = np.sum(np.cross(P[1:, :-1] - P[:-1, :-1], P[:-1, 1:] - P[:-1, :-1]) * N[1:, 1:]) * side
             self.model._quads(idx, out < 0.0)
 
-    def fin(self, name, root, tips, painter, px, nr=4, ripple=0.0, flutter=0.5, beat=6.0, columns=None):
+    def fin(self, name, root, tips, painter, px, nr=4, ripple=0.0, flutter=0.5, beat=6.0, columns=None, bow=0.0):
         """An unpaired fin in the middle plane. root, tips: [q, s, h] of the feet of its rays and
-        of their ends, q from its first ray to its last."""
+        of their ends, q from its first ray to its last. bow: its rays rise first and lean back
+        after, so far (in shares of their lean) before the straight line."""
         q = np.linspace(0.0, 1.0, columns or 13)
         r = np.linspace(0.0, 1.0, nr)
         A, B = curve(root, q), curve(tips, q)
         Q, R = np.meshgrid(q, r, indexing="ij")
         S = A[:, None, 0] * (1 - R) + B[:, None, 0] * R
         H = A[:, None, 1] * (1 - R) + B[:, None, 1] * R
+        S = S - bow * (B - A)[:, None, 0] * np.sin(math.pi * R)
         X = ripple * R * np.sin(Q * 9.0 + R * 1.5)
         P = self.place(X, S, H)
         N = np.zeros_like(P)
@@ -206,12 +208,13 @@ class Fish:
         tip = foot - sink - tall if below else foot + sink + tall
         self.fin(name, np.column_stack([q, s, foot]), np.column_stack([q, s + lean, tip]), painter, px, columns=columns, **kw)
 
-    def paired_fin(self, name, s, h, foot, rays, painter, px, open_=0.6, tilt=0.0, nr=4, cup=0.15, flutter=1.0, phase=0.0, turn=0.0, row=False):
+    def paired_fin(self, name, s, h, foot, rays, painter, px, open_=0.6, tilt=0.0, nr=4, cup=0.15, flutter=1.0, phase=0.0, turn=0.0, row=False, sweep=0.0):
         """A pair of fins on the flanks. Its foot is a line of the skin through (s, h) by foot =
         (ds, dh) from the first ray to the last. rays: [q, length, angle] with the angle in the
         plane of the fin, 0 straight back, positive up. open_: how far it stands off the flank
         (radians), tilt: how far that plane leans out at the top, turn: about its foot. row: the
-        fish rows with them (limb 1 of fauna.gdshader): prints the place they turn about."""
+        fish rows with them (limb 1 of fauna.gdshader): prints the place they turn about. sweep:
+        how far the rays bend up on their way out (radians), as the sickles of the jacks do."""
         q = np.linspace(0.0, 1.0, 9)
         r = np.linspace(0.0, 1.0, nr)
         P0, N0 = self.skin(s + (q - 0.5) * foot[0], h + (q - 0.5) * foot[1], -0.006)
@@ -224,9 +227,12 @@ class Fish:
         e2 = unit(up * math.cos(tilt) + out * math.sin(tilt))
         normal = unit(np.cross(e2, e1))
         length, angle = curve(rays, q).T
-        d = np.cos(angle)[:, None] * e1 + np.sin(angle)[:, None] * e2
         Q, R = np.meshgrid(q, r, indexing="ij")
-        P = P0[:, None] + d[:, None] * (length[:, None] * R)[..., None] * self.L + normal * (cup * (R * length[:, None]) ** 2 / max(length.max(), 1e-3))[..., None] * self.L
+        # along each ray, turning as it goes
+        step = np.diff(r, prepend=0.0)
+        turned = angle[:, None] + sweep * (r - 0.5 * step)[None]
+        way = np.cumsum((np.cos(turned)[..., None] * e1 + np.sin(turned)[..., None] * e2) * step[None, :, None], axis=1)
+        P = P0[:, None] + way * length[:, None, None] * self.L + normal * (cup * (R * length[:, None]) ** 2 / max(length.max(), 1e-3))[..., None] * self.L
         sway, part = R * flutter, np.full_like(R, phase) + Q * 0.12
         if row:
             sway, part = 0.25 + 0.75 * np.minimum(R * 3.0, 1.0), np.ones_like(R)

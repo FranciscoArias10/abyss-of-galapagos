@@ -36,6 +36,18 @@ static func near_obstacles(p: Vector3, r: float) -> bool:
 	return false
 
 
+## The footprints of the rocks whose middle lies within r of p, as Vector4(x, z, radius, top).
+static func rocks_near(p: Vector3, r: float) -> Array[Vector4]:
+	var out: Array[Vector4] = []
+	for cz in range(floori((p.z - r) / OB_CELL), floori((p.z + r) / OB_CELL) + 1):
+		for cx in range(floori((p.x - r) / OB_CELL), floori((p.x + r) / OB_CELL) + 1):
+			for o: Vector4 in _obstacles.get(Vector2i(cx, cz), []):
+				# (one is listed in every cell it reaches: only in that of its middle)
+				if floori(o.x / OB_CELL) == cx and floori(o.y / OB_CELL) == cz and Vector2(o.x - p.x, o.y - p.z).length() < r:
+					out.append(o)
+	return out
+
+
 ## Whether (x, z) is in the footprint of a rock or, given y, whether one stands as high there.
 static func is_blocked(x: float, z: float, margin := 0.0, y := -INF) -> bool:
 	var k := Vector2i(floori(x / OB_CELL), floori(z / OB_CELL))
@@ -1911,6 +1923,11 @@ const SCHOOLS := {
 	"barberfish": [7, 20, Vector3(1.7, 0.7, 1.7), 0, 32.0],
 	"yellow_snapper": [10, 26, Vector3(2.3, 0.7, 2.3), 0, 30.0],
 	"grunt": [35, 70, Vector3(2.6, 0.7, 2.6), 0, 12.0],
+	"white_salema": [60, 100, Vector3(2.5, 1.1, 2.5), 0, 14.0],
+	"burrito": [18, 36, Vector3(2.5, 0.8, 2.5), 0, 15.0],
+	"mullet": [26, 46, Vector3(2.8, 0.45, 2.8), 0, 6.0],
+	"trevally": [180, 230, Vector3(3.6, 2.1, 3.6), 0, 30.0],
+	"black_jack": [3, 6, Vector3(2.4, 0.8, 2.4), 0, 80.0],
 }
 
 
@@ -2000,6 +2017,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 				_creature(root, rng, "manta", sea_point(rng, c, 45.0, 17.0), 60.0)
 	_wrasses_and_barbers(root)
 	_snappers_and_grunts(root)
+	_slopes_and_beaches(root)
 	Rookery.people(root)
 
 
@@ -2045,6 +2063,93 @@ static func _snappers_and_grunts(root: Node3D) -> void:
 				_school(root, rng, kind, reef_point(rng, c, 26.0, SCHOOLS[kind][4]))
 
 
+## The fish of fauna_reef4.py: white salemas along the slopes and burritos before the caves, mullets
+## off the beaches, trevallies and black jacks where it goes down deeper, and dog snappers, each
+## by itself, where there is somewhere to hide. The first of each is not far from the start.
+static func _slopes_and_beaches(root: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1869
+	var places: Array[Array] = []          # [middle, how far about it, which one of its island, how many it has, on an island]
+	for i in 3:
+		places.append([Vector2.ZERO, [58.0, 120.0, 170.0][i], i, 0, true])
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() > 220.0:
+				places.append([c, 40.0, si, spots.size(), isl.get("kind", "") == "island"])
+	for q in places:
+		var c: Vector2 = q[0]
+		var r: float = q[1]
+		var i: int = q[2]
+		var start := int(q[3]) == 0
+		if start or i % 4 == 0:
+			_school_at(root, rng, "white_salema", lie_point(rng, c, r, -5.0, -14.0, 6.0))
+		if start or i % 3 == 2:
+			var mouth := _before_a_cave(rng, c, r + 25.0) if not start or i == 0 else Vector2.INF
+			_school_at(root, rng, "burrito", mouth if mouth.is_finite() else lie_point(rng, c, r, -5.0, -15.0))
+		if start or i % 3 == 0:
+			_school_at(root, rng, "mullet", lie_point(rng, c, r + 25.0, -2.4, -6.0, -2.0))
+		if (start and i < 2) or (q[4] and i == 3) or (not q[4] and i == 0 and rng.randf() < 0.35):
+			_school_at(root, rng, "trevally", lie_point(rng, c, r + 35.0, -15.0, -34.0))
+		if (start and i > 0) or (not start and i == 1):
+			_school_at(root, rng, "black_jack", lie_point(rng, c, r + 60.0, -20.0, -70.0))
+		if start or i % 3 == 1:
+			var p := _before_a_cave(rng, c, r + 45.0, false)
+			if not p.is_finite() or (start and i > 0):
+				p = lie_point(rng, c, r, -7.0, -26.0)
+			if p.is_finite():
+				_creature(root, rng, "dog_snapper", p, 22.0)
+
+
+static func _school_at(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2) -> void:
+	if p.is_finite():
+		_school(root, rng, kind, p)
+
+
+## Of the places round center where the ground lies between `top` and `foot`: the steepest and
+## rockiest or, for sand, the barest and flattest, not where another school is at home. INF: none.
+static func lie_point(rng: RandomNumberGenerator, center: Vector2, r: float, top: float, foot: float, rock := 1.5) -> Vector2:
+	var best := Vector2.INF
+	var most := -INF
+	for i in 30:
+		var p := center + Vector2(rng.randf_range(-r, r), rng.randf_range(-r, r))
+		var h := Terrain.height_at(p.x, p.y)
+		if h > top or h < foot or Camano.edge(p.x, p.y) < 6.0:
+			continue
+		var lava := Terrain.lava_field(p.x, p.y)
+		var steep := 1.0 - Terrain.normal_at(p.x, p.y).y
+		var score := 0.4 * rng.randf() + rock * lava + (3.5 if rock > 0.0 else -6.0) * steep
+		for s in FishSchool.all:
+			score -= 0.8 * maxf(0.0, 1.0 - Vector2(s.anchor.x - p.x, s.anchor.z - p.y).length() / 24.0)
+		if score > most:
+			most = score
+			best = p
+	return best
+
+
+## Before the mouth of the nearest formation with a roof or, `caves`, of the nearest cave, within r
+## of center. INF: there is none.
+static func _before_a_cave(rng: RandomNumberGenerator, center: Vector2, r: float, caves := true) -> Vector2:
+	var best := Vector2.INF
+	var near := r
+	for s in Caves.sites() if caves else [] as Array[Dictionary]:
+		for g: Vector4 in (s["gaps"] as Array).slice(0, 1):
+			var d := Vector2(g.x, g.y).distance_to(center)
+			if d < near and g.w > -17.0:
+				near = d
+				best = Vector2(g.x, g.y) + Vector2.from_angle(rng.randf() * TAU) * (g.z + 4.0)
+	for e: Dictionary in Formations.by(center):
+		if Formations.SHELTERS.has(e["id"]):
+			var w: Array = Formations.SHELTERS[e["id"]]["way"][0]
+			var p := (e["xf"] as Transform3D) * Vector3(w[0], w[1], w[2])
+			var d := Vector2(p.x, p.z).distance_to(center)
+			if d < near and p.y > (-17.0 if caves else -30.0):
+				near = d
+				best = Vector2(p.x, p.z)
+	return best
+
+
 ## n of a kind that share a place, each on its own way.
 static func _scattered(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, n: int, area: float) -> void:
 	for i in n:
@@ -2061,7 +2166,12 @@ static func _school(root: Node3D, rng: RandomNumberGenerator, kind: String, p: V
 
 
 static func _creature(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, area: float) -> SeaCreature:
-	var s: SeaCreature = GalapagosShark.new() if kind == "galapagos_shark" else (Manta.new() if kind == "manta" else SeaCreature.new())
+	var s: SeaCreature
+	match kind:
+		"galapagos_shark": s = GalapagosShark.new()
+		"manta": s = Manta.new()
+		"dog_snapper": s = DogSnapper.new()
+		_: s = SeaCreature.new()
 	s.setup(kind, Vector3(p.x, minf(Terrain.height_at(p.x, p.y) + (3.0 if kind != "manta" else 7.0), -3.0), p.y), rng.randi(), area)
 	root.add_child(s)
 	return s

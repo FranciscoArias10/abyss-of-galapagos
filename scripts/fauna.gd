@@ -43,6 +43,13 @@ const SWIM := {
 	"scorpionfish": {"brightness": 0.80, "wave_len": 0.36, "amp": 0.024, "flutter": 0.004, "flutter_speed": 2.0, "limb_fore": Vector3(0.0294, -0.0112, -0.0524), "beat_fore": Vector4(0.50, 0.30, 0.30, 8.0),
 			"tuck_fore_a": Vector3(-1.05, 0.0, 0.10), "crest": Vector4(0.0219, 1.02, -0.10, 0.72)},
 	"lizardfish": {"brightness": 0.85, "wave_len": 0.17, "amp": 0.016, "flutter": 0.002, "flutter_speed": 4.0},
+	# the fish of fauna_reef4.py: all in schools but the dog snapper, which is a SeaCreature
+	"white_salema": {"brightness": 0.62, "wave_len": 0.24, "amp": 0.015, "time_freq": 14.0, "flutter": 0.003},
+	"burrito": {"wave_len": 0.52, "amp": 0.026, "time_freq": 8.5, "flutter": 0.006},
+	"mullet": {"brightness": 0.62, "wave_len": 0.44, "amp": 0.032, "time_freq": 10.0, "flutter": 0.005},
+	"dog_snapper": {"wave_len": 1.05, "amp": 0.060, "flutter": 0.012, "flutter_speed": 4.0},
+	"trevally": {"brightness": 0.62, "wave_len": 0.90, "amp": 0.040, "still": 0.03, "time_freq": 7.0, "flutter": 0.004},
+	"black_jack": {"wave_len": 1.05, "amp": 0.046, "still": 0.03, "time_freq": 6.0, "flutter": 0.005},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
 	"galapagos_shark": {"brightness": 0.62, "wave_len": 2.2, "amp": 0.13, "still": 0.08, "flutter": 0.0, "neck": Vector2(-0.42, 0.50),

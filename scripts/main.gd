@@ -1414,11 +1414,11 @@ func _fauna_check() -> void:
 				var rock: bool = in_cave or (not hit.is_empty() and (hit["collider"] as Node).get_parent() is StaticBody3D)
 				var slot := 0 if n is SeaCreature or k == 0 else 2
 				_fauna_n[slot] += 1
-				if slot == 2:
+				if slot == 2 and not ((n as FishSchool)._grazes and (n as FishSchool)._fly[k - 1] > 0.0):      # (nor the mullets that leap)
 					var q: Vector3 = pts[k]
 					if q.y < Terrain.height_fast(q.x, q.z) + 0.02:      # (they feed and sleep right over it)
 						_fauna_bad[0] += 1
-					elif q.y > Water.wave_height(q.x, q.z) - 0.2:
+					elif q.y > Water.wave_height(q.x, q.z) - (0.0 if (n as FishSchool)._grazes else 0.2):
 						_fauna_bad[1] += 1
 						if _fauna_bad[1] in [1, 30, 100]:
 							print("[Test] fauna out of the water, frame %d: %s at %s, its school at %s" % [_frame, (n as FishSchool).multimesh.mesh.resource_name, q, pts[0]])

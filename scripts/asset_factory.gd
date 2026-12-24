@@ -414,11 +414,33 @@ static func splash() -> GPUParticles3D:
 		q.emitting = false
 		q.explosiveness = 0.9
 		q.randomness = 0.5
+		((q.draw_pass_1 as QuadMesh).material as StandardMaterial3D).render_priority = 1      # after the sea, or it covers them
 		var pm := q.process_material as ParticleProcessMaterial
 		pm.scale_min = 0.25
 		pm.scale_max = 1.0
 	p.add_child(froth)
 	return p
+
+
+## Drops thrown up where something small goes through the surface: of the few splashes in `pool`,
+## children of `of`, the one thrown longest ago. hard: 0..1, how much water it moves.
+static func throw_drops(of: Node, pool: Array[GPUParticles3D], at: Vector3, hard: float) -> void:
+	var pl: Player = Game.instance.player if Game.instance else null
+	if pl == null or pl.global_position.distance_to(at) > 50.0:
+		return
+	if pool.size() < 3:
+		pool.append(splash())
+		of.add_child(pool.back())
+	else:
+		pool.append(pool.pop_front())
+	var s: GPUParticles3D = pool.back()
+	s.global_position = at
+	for q: GPUParticles3D in [s, s.get_child(0)]:
+		q.amount_ratio = clampf(hard, 0.3, 1.0)
+		var m := (q.draw_pass_1 as QuadMesh).material as StandardMaterial3D
+		m.albedo_color = Color(Color(0.86, 0.92, 0.95) * lerpf(0.10, 1.0, Game.instance.daylight), m.albedo_color.a)
+		q.restart()
+	Audio.play_at("splash", at, lerpf(-26.0, -15.0, hard), 32.0, 0.15)
 
 
 ## Bubble / marine-snow style particle emitter.

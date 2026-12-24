@@ -11,8 +11,8 @@ extends Node3D
 ##   dusk it strikes at the small fish, at night it lies low;
 ## - sea lions dash about, go through the shoals, breathe and play with the diver; at night,
 ##   and for a while about noon, they are ashore (_on_land).
-## The Galápagos shark (GalapagosShark), the oceanic manta (Manta) and the penguin (Penguin) have
-## scripts of their own.
+## The Galápagos shark (GalapagosShark), the oceanic manta (Manta), the dog snapper (DogSnapper) and
+## the penguin (Penguin) have scripts of their own.
 ## No part of them goes through rock, coral, the ground, each other or the diver.
 
 const KINDS := {
@@ -22,26 +22,27 @@ const KINDS := {
 	"ray": [1.2, 0.8, 2.6, Vector2(1.6, 7.0), 2.6],
 	"turtle": [0.65, 0.7, 1.9, Vector2(0.9, 6.0), 0.8],
 	"grouper": [0.5, 1.1, 3.0, Vector2(0.6, 2.4), 0.8],
+	"dog_snapper": [0.75, 1.2, 3.3, Vector2(0.6, 2.2), 2.4],
 	"sea_lion": [2.4, 2.6, 4.4, Vector2(0.9, 7.5), 0.8],
 	"galapagos_shark": [1.35, 0.9, 3.9, Vector2(1.5, 9.0), 2.4],
 	"manta": [1.25, 0.55, 1.5, Vector2(2.8, 11.0), 2.6],
 	"penguin": [1.9, 2.4, 15.0, Vector2(0.6, 6.0), 1.2],
 }
-const MODELS := {"shark": "hammerhead", "ray": "eagle_ray", "turtle": "turtle", "grouper": "grouper", "sea_lion": "sea_lion", "galapagos_shark": "galapagos_shark", "manta": "manta", "penguin": "penguin"}
-const SIZES := {"shark": Vector2(0.85, 1.15), "ray": Vector2(0.8, 1.2), "turtle": Vector2(0.9, 1.25), "grouper": Vector2(0.8, 1.15), "sea_lion": Vector2(0.80, 1.08),
+const MODELS := {"shark": "hammerhead", "ray": "eagle_ray", "turtle": "turtle", "grouper": "grouper", "dog_snapper": "dog_snapper", "sea_lion": "sea_lion", "galapagos_shark": "galapagos_shark", "manta": "manta", "penguin": "penguin"}
+const SIZES := {"shark": Vector2(0.85, 1.15), "ray": Vector2(0.8, 1.2), "turtle": Vector2(0.9, 1.25), "grouper": Vector2(0.8, 1.15), "dog_snapper": Vector2(0.78, 1.18), "sea_lion": Vector2(0.80, 1.08),
 	"galapagos_shark": Vector2(0.78, 1.12), "manta": Vector2(0.86, 1.12), "penguin": Vector2(0.93, 1.07)}
 ## The solid part of each at size 1: where it begins and ends (z), how thick it is, and how far
 ## out to the sides it goes on (m)
 const TRUNK := {
 	"shark": [-1.20, 1.25, 0.22, 0.0], "ray": [-0.42, 0.55, 0.12, 0.80], "turtle": [-0.56, 0.50, 0.13, 0.28],
-	"grouper": [-0.36, 0.38, 0.13, 0.0], "sea_lion": [-0.72, 1.00, 0.17, 0.0], "galapagos_shark": [-1.02, 1.05, 0.165, 0.0], "manta": [-0.95, 1.00, 0.20, 1.60],
+	"grouper": [-0.36, 0.38, 0.13, 0.0], "dog_snapper": [-0.38, 0.36, 0.13, 0.0], "sea_lion": [-0.72, 1.00, 0.17, 0.0], "galapagos_shark": [-1.02, 1.05, 0.165, 0.0], "manta": [-0.95, 1.00, 0.20, 1.60],
 	"penguin": [-0.24, 0.20, 0.062, 0.0],
 }
-const ROOM := {"grouper": 0.6, "sea_lion": 0.85, "turtle": 0.95, "manta": 2.7, "penguin": 0.45}     # metres it keeps from the rocks; the others 1.45
+const ROOM := {"grouper": 0.6, "dog_snapper": 0.6, "sea_lion": 0.85, "turtle": 0.95, "manta": 2.7, "penguin": 0.45}     # metres it keeps from the rocks; the others 1.45
 const BERTH := {"manta": 1.7, "penguin": -0.75}      # metres more that the others leave it, for its wings; or less
 const SHOAL := {"manta": -6.4, "galapagos_shark": -4.4, "penguin": -1.2}     # where the ground lies higher than this it turns back; the others -3.8
-const SUPPLE := {"grouper": 0.7, "sea_lion": 1.25}   # radians their body bends at most into a turn
-const LEAN := {"ray": 0.9, "grouper": 0.08, "manta": 1.7, "penguin": 0.25}     # how much it leans into a turn; the others 0.4
+const SUPPLE := {"grouper": 0.7, "dog_snapper": 0.7, "sea_lion": 1.25}   # radians their body bends at most into a turn
+const LEAN := {"ray": 0.9, "grouper": 0.08, "dog_snapper": 0.12, "manta": 1.7, "penguin": 0.25}     # how much it leans into a turn; the others 0.4
 const OVER := 3.4             # metres over its place on the ground at which it comes (_find_place)
 ## Who comes to be cleaned: the room it needs round its place, how far that is over the rocks,
 ## the circle it swims there (m) and its pace (m/s)
@@ -314,18 +315,23 @@ func _process(delta: float) -> void:
 		if _settle(delta):
 			_animate(delta, 0.0)
 			return
-		# over whatever lies between, and down when it is there
-		var to := _pose().origin - global_position
-		to.y += 0.8 + clampf(1.2 * Vector2(to.x, to.z).length() - 1.6, 0.0, OVER)
+		var to := _approach()
 		want = to.normalized() * float(_cfg[0]) * clampf(to.length(), 0.4, 1.0)
 		_late += delta
-		if _late > 16.0:
+		if _late > (16.0 if kind != "dog_snapper" else 50.0):
 			_mood = ROAM           # there is no getting there
 			_mood_t = 5.0
 	_swim(want, delta, pl, null if away > 90.0 else get_world_3d().direct_space_state)
 	if not far:
 		_turn_to(delta)
 		_animate(delta, vel.length())
+
+
+## The way to its place on the ground: over whatever lies between, and down when it is there.
+func _approach() -> Vector3:
+	var to := _pose().origin - global_position
+	to.y += 0.8 + clampf(1.2 * Vector2(to.x, to.z).length() - 1.6, 0.0, OVER)
+	return to
 
 
 ## Seconds from one look at it to the next, that far from the diver.
@@ -519,7 +525,7 @@ func _turn_to(delta: float) -> void:
 	var old_fwd := -global_transform.basis.z
 	var p := global_position
 	var fwd := vel.normalized()
-	var steep := 0.85 if kind in ["sea_lion", "penguin"] else (0.2 if kind == "grouper" else 0.45)
+	var steep := 0.85 if kind in ["sea_lion", "penguin"] else (0.2 if kind in ["grouper", "dog_snapper"] else 0.45)
 	var low := Terrain.height_fast(p.x + fwd.x * 1.5, p.z + fwd.z * 1.5)
 	var min_fy := -0.05 if p.y < low + (2.0 if (size > 1.0 or kind == "shark") and kind != "penguin" else 0.9) else -steep
 	fwd.y = clampf(fwd.y, min_fy, steep)
@@ -544,7 +550,7 @@ func _animate(delta: float, spd: float) -> void:
 	match kind:
 		"shark", "galapagos_shark":
 			amount = clampf(0.35 + 0.55 * k, 0.4, 1.2)
-		"grouper":
+		"grouper", "dog_snapper":
 			amount = clampf(0.22 + 0.85 * k, 0.2, 1.6)
 		"turtle":
 			# a stroke or two, then it glides
@@ -877,7 +883,7 @@ func _hang_about(delta: float, pl: Player, far: bool) -> Vector3:
 			if _find_place(global_position, 8.0, REST):
 				return on
 		elif light > 0.08:
-			var shoal := FishSchool.nearest(global_position, 13.0)
+			var shoal := FishSchool.nearest(global_position, 13.0, true)
 			_mood_t = 6.0
 			if shoal and shoal.middle().y > -40.0:
 				target = shoal.middle()

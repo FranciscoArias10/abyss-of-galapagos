@@ -15,7 +15,7 @@ const DRY := 0.36             # nobody stands about lower than this: the waves (
 const TOP := 2.3
 const SLICE := 1200           # microseconds of a frame for all this
 const RANGE := 62.0           # metres from it at which they fish
-const PREY: Array[String] = ["salema", "creolefish"]
+const PREY: Array[String] = ["salema", "white_salema", "creolefish", "mullet"]
 const FIELD := 7.5            # metres round it that are its own (furnish)
 ## Where they live: x and z of the water's edge, and how many there are. Nearly all of them in
 ## the cold water between Isabela and Fernandina, and a few pairs on Bartolomé and Floreana
@@ -68,7 +68,6 @@ var _rng := RandomNumberGenerator.new()
 var _ray := PhysicsRayQueryParameters3D.new()
 var _bird := PhysicsShapeQueryParameters3D.new()
 var _drops: Array[GPUParticles3D] = []
-var _drop := 0
 
 
 # ----------------------------------------------------------------- the lava
@@ -594,20 +593,4 @@ func _fair(p: Vector3) -> bool:
 
 ## Drops thrown up where one goes through the surface.
 func splash(at: Vector3, hard: float) -> void:
-	var pl: Player = Game.instance.player if Game.instance else null
-	if pl == null or pl.global_position.distance_to(at) > 50.0:
-		return
-	if _drops.size() < 3:
-		_drops.append(AssetFactory.splash())
-		add_child(_drops.back())
-		_drop = _drops.size() - 1
-	else:
-		_drop = (_drop + 1) % 3
-	var s := _drops[_drop]
-	s.global_position = at
-	for q: GPUParticles3D in [s, s.get_child(0)]:
-		q.amount_ratio = clampf(hard, 0.3, 1.0)
-		var m := (q.draw_pass_1 as QuadMesh).material as StandardMaterial3D
-		m.albedo_color = Color(Color(0.86, 0.92, 0.95) * lerpf(0.10, 1.0, Game.instance.daylight), m.albedo_color.a)
-		q.restart()
-	Audio.play_at("splash", at, lerpf(-26.0, -15.0, hard), 32.0, 0.15)
+	AssetFactory.throw_drops(self, _drops, at, hard)
