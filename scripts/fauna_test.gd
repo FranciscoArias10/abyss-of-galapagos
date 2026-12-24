@@ -98,7 +98,9 @@ func watch(game: Game, delta: float) -> void:
 		var was: Array = _last.get_or_add(id, [sp[0], _now])
 		var gone := (was[0] as Vector3).distance_to(sp[0])
 		var fast: float = 1.3 * (n.get("vel") as Vector3).length() if n.get("vel") is Vector3 else 0.0
-		if gone > maxf(maxf(11.0 if st in ["bolt", "strike", "leap"] else 7.0, fast) * (_now - float(was[1])), 0.12):
+		var pl: Player = game.get("player")
+		if gone > maxf(maxf(11.0 if st in ["bolt", "strike", "leap"] else 7.0, fast) * (_now - float(was[1])), 0.12) \
+				and not (gone > 2.0 and SeaCreature._unseen(pl, was[0]) and SeaCreature._unseen(pl, sp[0])):      # (one that lies down while nobody looks is there at once)
 			c["jump"] += 1
 			_say(game, kind, "jump", "%.2f m, %s" % [gone, st], n)
 		if gone > 0.0001 or _now - float(was[1]) > 0.3:

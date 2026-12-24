@@ -1414,7 +1414,7 @@ func _fauna_check() -> void:
 				var rock: bool = in_cave or (not hit.is_empty() and (hit["collider"] as Node).get_parent() is StaticBody3D)
 				var slot := 0 if n is SeaCreature or k == 0 else 2
 				_fauna_n[slot] += 1
-				if slot == 2 and not ((n as FishSchool)._grazes and (n as FishSchool)._fly[k - 1] > 0.0):      # (nor the mullets that leap)
+				if slot == 2 and not (not (n as FishSchool)._fly.is_empty() and (n as FishSchool)._fly[k - 1] > 0.0):      # (nor those that leap)
 					var q: Vector3 = pts[k]
 					if q.y < Terrain.height_fast(q.x, q.z) + 0.02:      # (they feed and sleep right over it)
 						_fauna_bad[0] += 1

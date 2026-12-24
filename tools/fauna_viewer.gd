@@ -12,6 +12,7 @@ extends SceneTree
 const VIEWS := {  # yaw, pitch, how much of the length fits, where it looks (0 snout, 1 tail), in the sea
 	"side": [90.0, 0.0, 1.12, 0.5, false], "front": [28.0, 6.0, 0.95, 0.42, false], "top": [90.0, 88.0, 1.12, 0.5, false],
 	"below": [70.0, -40.0, 1.05, 0.45, false], "tail": [142.0, 12.0, 0.95, 0.5, false], "head": [72.0, 4.0, 0.42, 0.16, false],
+	"under": [90.0, -86.0, 1.12, 0.5, false], "corner": [38.0, 26.0, 1.0, 0.42, false], "brow": [58.0, 14.0, 0.44, 0.14, false], "throat": [40.0, -34.0, 0.50, 0.16, false],
 	"beat0": [40.0, 14.0, 1.1, 0.5, true], "beat1": [40.0, 14.0, 1.1, 0.5, true], "beat2": [40.0, 14.0, 1.1, 0.5, true], "beat3": [40.0, 14.0, 1.1, 0.5, true],
 	"beat4": [90.0, 88.0, 1.12, 0.5, true], "graze": [58.0, 8.0, 0.75, 0.25, false],
 	"walk0": [40.0, 14.0, 1.1, 0.5, false], "walk1": [40.0, 14.0, 1.1, 0.5, false], "walk2": [40.0, 14.0, 1.1, 0.5, false], "walk3": [40.0, 14.0, 1.1, 0.5, false],

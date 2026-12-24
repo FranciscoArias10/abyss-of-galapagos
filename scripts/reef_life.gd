@@ -29,6 +29,7 @@ const MORAYS := {"lava_den_0": {"moray_green": 5, "moray_dovii": 3, "moray_zebra
 
 static var crumbs := Vector3.INF     # where the diver has just opened something to eat (scatter)
 static var _crumbs_till := 0
+static var _offered := false         # it was not the diver, but a ray that digs
 static var groomed: Array[Vector2] = []      # where giant sunfish come to be cleaned (WorldDecor)
 
 var fish: Array[ReefFish] = []
@@ -43,12 +44,22 @@ var _ink: GPUParticles3D
 static func forget() -> void:
 	crumbs = Vector3.INF
 	_crumbs_till = 0
+	_offered = false
 
 
 ## Something is opened at p: for a while whoever feeds on such things comes for the rest.
 static func scatter(p: Vector3) -> void:
 	crumbs = p
 	_crumbs_till = Time.get_ticks_msec() + 22000
+	_offered = false
+
+
+## The same for what an animal digs up, unless the diver has just opened something himself.
+static func offer(p: Vector3) -> void:
+	if Time.get_ticks_msec() > _crumbs_till or p.distance_to(crumbs) < 6.0 and _offered:
+		crumbs = p
+		_crumbs_till = Time.get_ticks_msec() + 6000
+		_offered = true
 
 
 static func fresh(p: Vector3, within: float) -> bool:

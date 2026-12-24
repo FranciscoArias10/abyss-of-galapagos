@@ -3,7 +3,9 @@
 // which have a jaw to open and a body that lies along a line, shell.gdshader (#define LEGS)
 // for lobsters and crabs, whose feet stand where they are set down, octopus.gdshader (#define
 // ARMS), all of it soft and of a colour that changes, manta.gdshader (#define JAW, LOBES), whose
-// "horns" unroll when it feeds, penguin.gdshader (#define JAW, BIRD), that stands up on land,
+// "horns" unroll when it feeds (the devil rays wear it too), disc.gdshader (#define DISC) for the
+// stingrays, that swim with their rim and lie in the sand, penguin.gdshader (#define JAW, BIRD),
+// that stands up on land,
 // porcupine.gdshader (#define QUILLS), whose spines stand up as it fills itself with water,
 // sunfish.gdshader (#define SCULL), that swims with the two paddles of its back and its belly,
 // sailfish.gdshader (#define SAIL), whose sail folds away and whose bars light up when it hunts,
@@ -25,7 +27,8 @@
 //   (of a penguin, 8 is its tail, UV2.x: how much it bends; of a porcupinefish, 3 is a spine,
 //   UV2.x: metres from its root, NORMAL that of the skin it stands on; of a scorpionfish, 0.55 to
 //   0.93 is its fin of spines, from the first to the last, see crest; of a sailfish, 3 to 3.9 is
-//   its sail, see sail; of a sunfish, 2 are its two paddles, UV2.x: how far out in them)
+//   its sail, see sail; of a sunfish, 2 are its two paddles, UV2.x: how far out in them; of a
+//   stingray, 0 is its disc, UV2.x: how much of its wave a point takes, and 2 its tail)
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -114,6 +117,19 @@ uniform vec2 scull_line = vec2(0.37, 0.18);             // z of the middle of th
 uniform vec4 sail = vec4(0.519, 0.42, 0.62, 1.5708);    // how long the longest is (m), how far back the first leans, how much farther the last, and all of them when it is folded (radians)
 uniform vec3 ridge = vec3(-0.264, 0.070, 1.616);        // the line of its back: from this z on it falls by y * (z - x) ^ z
 instance uniform float ablaze = 0.0;   // 1: its bars and its dots light up pale blue, as when it hunts
+#endif
+#ifdef DISC
+// A stingray: a wave runs back along the rim of its disc, that lies flat when it rests; its tail
+// (parts from 2 on) bends all along as `tail` says, in radians; and the sand it throws over itself
+// stays on its back, where the skin holds on to it (the blue of its look map)
+uniform vec4 disc = vec4(0.10, 7.0, 0.0, 0.5);          // how high the wave is (m), how fast it turns along the disc (radians/m), z of its middle, its radius (m)
+uniform vec3 whip = vec3(0.0, 0.4, 1.3);                // where its tail begins (y and z), how long it is
+uniform sampler2D grain_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;      // as in seafloor.gdshader
+uniform sampler2D macro : hint_default_white, filter_linear_mipmap, repeat_enable;
+global uniform sampler2D grit_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+instance uniform float sunk = 0.0;     // how much of its back the sand covers
+instance uniform vec3 dust = vec3(0.2, 0.17, 0.11);     // the colour of that sand (linear)
+instance uniform float hump = 0.0;     // its middle raised off the ground, the rim still on it (m)
 #endif
 #ifdef SPINE
 // The body lies along a line of points at even distances from the snout to the tip of the tail,
@@ -304,6 +320,12 @@ void vertex() {
 	float t = clamp((VERTEX.z - z_head) / L, 0.0, 1.0);
 	vec3 o = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float own = o.x * 1.7 + o.z * 2.3;
+	float glide = 1.0;
+	if (flap > 0.0 && time_freq > 0.0) {
+		// the rays of a school: each beats its wings in its own time, and glides now and then
+		own = fract(sin(float(INSTANCE_ID + 1) * 12.9898) * 43758.5453) * 6.2831853;
+		glide = mix(0.22, 1.0, smoothstep(-0.65, 0.0, sin(TIME * 0.45 + own * 2.7)));
+	}
 	float phase = swim_phase + TIME * time_freq + own * step(0.001, time_freq);
 	float asleep = roam * (1.0 - nocturnal) * smoothstep(0.35, 0.9, fish_clock.z);
 	float effort = swim_amount * (1.0 - 0.8 * asleep);
@@ -500,6 +522,35 @@ void vertex() {
 		T = r * T;
 	} else
 #endif
+#ifdef DISC
+	if (part > 1.5) {
+		float far = VERTEX.z - whip.y;
+		float q = clamp(far / whip.z, 0.0, 1.0);
+		vec3 at = vec3(0.0, whip.x, whip.y);
+		vec2 way = vec2(0.0);
+		for (int i = 0; i <= 6; i++) {
+			float u = (i < 6 ? (float(i) + 0.5) / 6.0 : 1.0) * q;
+			way = tail * (1.0 - (1.0 - u) * (1.0 - u)) + vec2(0.15 * u * swim_amount * sin(phase * 0.5 - 4.0 * u), 0.0);
+			if (i < 6) {
+				at += vec3(sin(way.x) * cos(way.y), sin(way.y), cos(way.x) * cos(way.y)) * max(far, 0.0) / 6.0;
+			}
+		}
+		mat3 r = about(vec3(0.0, 1.0, 0.0), way.x) * about(vec3(1.0, 0.0, 0.0), -way.y);
+		VERTEX = at + r * vec3(VERTEX.x, VERTEX.y - whip.x, min(far, 0.0)) + vec3(0.0, hump, 0.0);
+		NORMAL = r * NORMAL;
+		T = r * T;
+	} else if (part < 0.5) {
+		// the wing on the outside of a turn beats more than the other
+		float w = UV2.x;
+		float ph = phase - (VERTEX.z - z_head) * disc.y;
+		float a = disc.x * swim_amount * clamp(1.0 - 0.8 * turn * sign(VERTEX.x), 0.3, 1.5);
+		vec2 off = vec2(VERTEX.x, VERTEX.z - disc.z);
+		vec2 slope = off / max(length(off), 0.001) * (1.9 * pow(w, 0.55) * (1.0 - 0.45 * w) / disc.w) * (a * sin(ph) - hump);
+		slope.y -= a * w * disc.y * cos(ph);
+		VERTEX.y += a * w * sin(ph) + hump * (1.0 - w);
+		NORMAL = normalize(vec3(NORMAL.x - slope.x * NORMAL.y, NORMAL.y, NORMAL.z - slope.y * NORMAL.y));
+	} else
+#endif
 	if (part > 0.999) {
 		// a limb: it turns about its root, the tip a little behind the rest
 		bool fore = part < 1.5;
@@ -572,7 +623,7 @@ void vertex() {
 		float side = VERTEX.x < 0.0 ? -1.0 : 1.0;
 		float far = abs(VERTEX.x);
 		float ph = phase - VERTEX.z * 0.8 / wing_span;
-		float reach = 2.0 * flap / wing_span * swim_amount;
+		float reach = 2.0 * flap / wing_span * swim_amount * glide;
 		float sway = sin(phase * 0.5 - VERTEX.z * 2.0) * 0.04 * t * t * L * step(far, 0.12 * wing_span);
 		vec2 at = vec2(0.0);
 		float a = 0.0;
@@ -589,7 +640,7 @@ void vertex() {
 		NORMAL.xy = bent * (NORMAL.xy * mirror) * mirror;
 		T.xy = bent * (T.xy * mirror) * mirror;
 		// the body gives way to them, up and down
-		VERTEX.y -= 0.10 * flap * swim_amount * sin(phase - 0.8);
+		VERTEX.y -= 0.10 * flap * swim_amount * glide * sin(phase - 0.8);
 		VERTEX.x += sway;
 	} else {
 		float k = 6.2831853 / wave_len;
@@ -696,6 +747,7 @@ void fragment() {
 	vec3 nm = texture(normal_tex, UV).xyz * 2.0 - 1.0;
 	nm.xy *= normal_scale;
 	nm.z = sqrt(max(1.0 - dot(nm.xy, nm.xy), 0.02));
+	vec3 smooth_n = NORMAL;
 	vec3 n = normalize(TANGENT * nm.x + BINORMAL * nm.y + NORMAL * nm.z);
 	NORMAL = n;
 	thin = look.r;
@@ -717,10 +769,30 @@ void fragment() {
 	look.b = max(look.b * (1.0 - 0.5 * glint), 0.55 * glint);
 #endif
 
+#ifdef DISC
+	float held = sunk > 0.002 ? smoothstep(1.0 - sunk, 1.14 - sunk, look.b) : 0.0;
+	look.b = 0.0;
+#endif
+
 	vec3 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float dark = cave_dark(at);
 	lit_sea = smoothstep(0.015, 0.09, cave_sea.g) * (1.0 - dark);
 	vec3 col = skin.rgb * brightness * dye * (1.0 - 0.42 * dry);
+#ifdef DISC
+	if (held > 0.0) {
+		// the very sand that lies round it, grain by grain
+		vec3 grain = texture(grain_tex, wp.xz / 0.9).rgb;
+		vec4 grit = texture(grit_albedo_tex, wp.xz / 1.6);
+		float m1 = texture(macro, wp.xz * 0.011).r;
+		float m2 = texture(macro, wp.xz * 0.048 + vec2(0.31, 0.7)).r;
+		vec3 sand = dust * mix(0.80, 1.14, m1) * mix(0.92, 1.07, m2) * mix(vec3(grain.b * 2.0), grit.rgb / 0.604, smoothstep(0.86, 0.94, grit.a));
+		col = mix(col, sand, held);
+		look.g = mix(look.g, 0.92, held);
+		vec3 up = normalize((INV_VIEW_MATRIX * vec4(mix(n, smooth_n, held), 0.0)).xyz);
+		n = normalize((VIEW_MATRIX * vec4(up + vec3(1.0 - grain.r * 2.0, 0.0, 1.0 - grain.g * 2.0) * vec3(0.8, 0.0, 0.8) * held, 0.0)).xyz);
+		NORMAL = n;
+	}
+#endif
 	// the torch of an eye used to the dark is set for the rock further on: what swims in
 	// front of it would burn white
 	col *= mix(1.0, clamp(0.16 + 0.055 * length(VERTEX), 0.20, 0.62), dark);

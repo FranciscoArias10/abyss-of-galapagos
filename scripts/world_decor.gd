@@ -1930,6 +1930,8 @@ const SCHOOLS := {
 	"black_jack": [3, 6, Vector3(2.4, 0.8, 2.4), 0, 80.0],
 	"barracuda": [190, 235, Vector3(2.2, 3.4, 2.2), 0, 40.0],
 	"tuna": [9, 17, Vector3(3.0, 1.2, 3.0), 0, 255.0],
+	"devil_ray": [38, 54, Vector3(2.75, 0.95, 2.75), 0, 60.0],          # (their shape: RaySchool)
+	"cownose_ray": [13, 24, Vector3(1.75, 0.3, 1.75), 0, 13.0],
 }
 ## The islands with towers of barracudas, and those of the cold west where the giant sunfish are
 const TOWERS := ["Roca Redonda", "Bartolomé", "Darwin", "Wolf", "Santa Cruz", "Floreana", "Española", "Marchena"]
@@ -2024,6 +2026,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 	_snappers_and_grunts(root)
 	_slopes_and_beaches(root)
 	_open_sea(root)
+	_bays_and_banks(root)
 	Rookery.people(root)
 
 
@@ -2140,6 +2143,80 @@ static func _open_sea(root: Node3D) -> void:
 				_band(root, rng, "wahoo", lie_point(rng, c, 130.0, -20.0, -80.0, 0.0), rng.randi_range(1, 3), 75.0)
 
 
+## The rays of fauna_rays.py and the bullhead shark: golden cownose rays over the sand of the bays, devil
+## rays off the coast, sicklefins farther out over the deep, stingrays in the sand and marbled rays at
+## the foot of the rocks; and bullheads on the ledges, nearly all of them in the cold west, where the
+## diver starts: the first of each is not far from there.
+static func _bays_and_banks(root: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1841
+	_school_at(root, rng, "cownose_ray", lie_point(rng, Vector2(38.0, 58.0), 14.0, -5.0, -10.5, -2.0))
+	_school_at(root, rng, "devil_ray", lie_point(rng, Vector2(-66.0, -60.0), 24.0, -16.0, -32.0, 0.0))
+	_sicklefins(root, rng, Vector2(-240.0, 14.0), 12.0, 4)
+	for i in 5:
+		_on_the_sand(root, rng, "stingray", Vector2.ZERO, [42.0, 75.0, 110.0, 150.0, 170.0][i], 1)
+	for i in 3:
+		_on_the_sand(root, rng, "marbled_ray", Vector2.ZERO, [70.0, 120.0, 165.0][i], [1, 2, 1][i])
+	for i in 4:
+		_bullhead_at(root, rng, Vector2.ZERO, [60.0, 100.0, 140.0, 170.0][i])
+	var n := 0
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		var cold: bool = isl.get("name", "") in COLD
+		var island: bool = isl.get("kind", "") == "island"
+		n += 1
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() < 220.0:
+				continue
+			if si % 2 == 0:
+				_on_the_sand(root, rng, "stingray", c, 45.0, rng.randi_range(1, 2))
+			if si % 3 == 1:
+				_on_the_sand(root, rng, "marbled_ray", c, 45.0, rng.randi_range(1, 3))
+			if si % 3 == 2:
+				_school_at(root, rng, "cownose_ray", lie_point(rng, c, 85.0, -3.8, -11.0, -2.0))
+			if cold or (island and si == 0 and rng.randf() < 0.35):
+				_bullhead_at(root, rng, c, 40.0)
+			if island and si == 4:
+				_school_at(root, rng, "devil_ray", lie_point(rng, c, 130.0, -15.0, -70.0, 0.0))
+			if island and si == 3 and n % 2 == 0:
+				_sicklefins(root, rng, c, 190.0, rng.randi_range(3, 5))
+
+
+## The islands that the cold water of the depths washes
+const COLD := ["Isabela", "Fernandina", "Roca Redonda"]
+
+
+## n rays of a kind that lie on the bottom, where there is sand within r of c.
+static func _on_the_sand(root: Node3D, rng: RandomNumberGenerator, kind: String, c: Vector2, r: float, n: int) -> void:
+	var p := lie_point(rng, c, r, -3.2 if kind == "stingray" else -6.0, -26.0, -2.0 if kind == "stingray" else -0.6)
+	for i in n if p.is_finite() else 0:
+		_creature(root, rng, kind, p + Vector2.from_angle(rng.randf() * TAU) * 4.5 * minf(i, 1.0), 24.0)
+
+
+## A bullhead where the rocks stand closest within r of c.
+static func _bullhead_at(root: Node3D, rng: RandomNumberGenerator, c: Vector2, r: float) -> void:
+	var p := lie_point(rng, c, r, -5.0, -24.0, 5.0)
+	if p.is_finite():
+		_creature(root, rng, "bullhead", p, 14.0)
+
+
+## A few sicklefin devil rays, where it goes down deep within r of c.
+static func _sicklefins(root: Node3D, rng: RandomNumberGenerator, c: Vector2, r: float, n: int) -> void:
+	var p := lie_point(rng, c, r, -18.0, -160.0, 0.0)
+	if not p.is_finite():
+		return
+	var them: Array[SeaCreature] = []
+	for i in n:
+		var at := Vector3(4.6 * ceilf(i * 0.5) * (1.0 if i % 2 == 0 else -1.0) + rng.randf_range(-0.8, 0.8), rng.randf_range(-1.4, 1.4), 3.6 * ceilf(i * 0.5) + rng.randf_range(-1.0, 1.0))
+		var s := _creature(root, rng, "sicklefin_ray", p + Vector2(at.x, at.z), 80.0)
+		s.home = Vector3(p.x, s.home.y, p.y)
+		s._slot = at
+		them.append(s)
+	for s in them:
+		s.pack = them
+
+
 ## Open water off a coast: a shoal of salemas close under the surface, so many sailfish, and tunas.
 static func _hunting_ground(root: Node3D, rng: RandomNumberGenerator, c: Vector2, r: float, sailfish: int, tunas: bool, top := -25.0) -> void:
 	var p := lie_point(rng, c, r, top, -95.0, 0.0)
@@ -2248,7 +2325,7 @@ static func _scattered(root: Node3D, rng: RandomNumberGenerator, kind: String, p
 ## A school of one of the SCHOOLS at p; n: how many fish, roam: how far it goes, if not as usual.
 static func _school(root: Node3D, rng: RandomNumberGenerator, kind: String, p: Vector2, n := 0, roam := -1.0) -> void:
 	var k: Array = SCHOOLS[kind]
-	var school := FishSchool.new()
+	var school := FishSchool.new() if not RaySchool.SHAPE.has(kind) else RaySchool.new()
 	school.setup(Fauna.mesh(kind), Vector3(p.x, 0.0, p.y), n if n > 0 else rng.randi_range(k[0], k[1]), rng.randi(), k[2], roam)
 	root.add_child(school)
 
@@ -2262,6 +2339,9 @@ static func _creature(root: Node3D, rng: RandomNumberGenerator, kind: String, p:
 		"wahoo": s = Wahoo.new()
 		"sailfish": s = Sailfish.new()
 		"sunfish": s = Sunfish.new()
+		"sicklefin_ray": s = SicklefinRay.new()
+		"stingray", "marbled_ray": s = Stingray.new()
+		"bullhead": s = Bullhead.new()
 		_: s = SeaCreature.new()
 	var y := minf(Terrain.height_at(p.x, p.y) + (3.0 if kind != "manta" else 7.0), -3.0)
 	if SeaCreature.DEPTHS.has(kind):

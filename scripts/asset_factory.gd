@@ -399,16 +399,16 @@ static func particle_material(color: Color) -> StandardMaterial3D:
 	return m
 
 
-## The drops that a small animal throws up as it goes through the surface, drawn out by their
-## speed, and (its child) the white water under them.
-static func splash() -> GPUParticles3D:
-	var p := make_particles(110, 0.75, 0.01, Color(0.86, 0.92, 0.95, 0.62), Vector3(0.09, 0.01, 0.09),
-			Vector2(0.4, 2.9), Vector3(0.0, -9.8, 0.0), Vector3.UP, 42.0)
-	(p.draw_pass_1 as QuadMesh).size = Vector2(0.011, 0.034)
+## The drops that an animal throws up as it goes through the surface, drawn out by their speed,
+## and (its child) the white water under them. size: 1 a small fish, 2.4 a ray that falls flat on it.
+static func splash(size := 1.0) -> GPUParticles3D:
+	var p := make_particles(int(110 * size), 0.75 * sqrt(size), 0.01, Color(0.86, 0.92, 0.95, 0.62), Vector3(0.09, 0.01 / size, 0.09) * size * size,
+			Vector2(0.4, 2.9) * sqrt(size), Vector3(0.0, -9.8, 0.0), Vector3.UP, 42.0 + 7.0 * (size - 1.0))
+	(p.draw_pass_1 as QuadMesh).size = Vector2(0.011, 0.034) * lerpf(1.0, size, 0.4)
 	((p.draw_pass_1 as QuadMesh).material as StandardMaterial3D).billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
 	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
-	var froth := make_particles(16, 0.5, 0.15, Color(0.88, 0.94, 0.96, 0.26), Vector3(0.10, 0.01, 0.10),
-			Vector2(0.2, 1.1), Vector3(0.0, -5.0, 0.0), Vector3.UP, 55.0)
+	var froth := make_particles(int(16 * size), 0.5 * size, 0.15 * size, Color(0.88, 0.94, 0.96, 0.26), Vector3(0.10, 0.01 / size, 0.10) * size * size,
+			Vector2(0.2, 1.1) * sqrt(size), Vector3(0.0, -5.0, 0.0), Vector3.UP, 55.0)
 	for q: GPUParticles3D in [p, froth]:
 		q.one_shot = true
 		q.emitting = false
@@ -422,14 +422,15 @@ static func splash() -> GPUParticles3D:
 	return p
 
 
-## Drops thrown up where something small goes through the surface: of the few splashes in `pool`,
-## children of `of`, the one thrown longest ago. hard: 0..1, how much water it moves.
-static func throw_drops(of: Node, pool: Array[GPUParticles3D], at: Vector3, hard: float) -> void:
+## Drops thrown up where something goes through the surface: of the few splashes in `pool`, children
+## of `of` and no more than `most`, the one thrown longest ago. hard: 0..1, how much water it moves;
+## size: of whoever does it (see splash); reach: from how far that is seen, and `sound` heard (m).
+static func throw_drops(of: Node, pool: Array[GPUParticles3D], at: Vector3, hard: float, size := 1.0, reach := 50.0, most := 3, sound := "splash") -> void:
 	var pl: Player = Game.instance.player if Game.instance else null
-	if pl == null or pl.global_position.distance_to(at) > 50.0:
+	if pl == null or pl.global_position.distance_to(at) > reach:
 		return
-	if pool.size() < 3:
-		pool.append(splash())
+	if pool.size() < most:
+		pool.append(splash(size))
 		of.add_child(pool.back())
 	else:
 		pool.append(pool.pop_front())
@@ -440,7 +441,7 @@ static func throw_drops(of: Node, pool: Array[GPUParticles3D], at: Vector3, hard
 		var m := (q.draw_pass_1 as QuadMesh).material as StandardMaterial3D
 		m.albedo_color = Color(Color(0.86, 0.92, 0.95) * lerpf(0.10, 1.0, Game.instance.daylight), m.albedo_color.a)
 		q.restart()
-	Audio.play_at("splash", at, lerpf(-26.0, -15.0, hard), 32.0, 0.15)
+	Audio.play_at(sound, at, lerpf(-26.0, -15.0, hard) + 5.0 * (size - 1.0), 32.0 * size, 0.15)
 
 
 ## Bubble / marine-snow style particle emitter.

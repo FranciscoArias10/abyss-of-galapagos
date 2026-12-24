@@ -509,8 +509,8 @@ func _look_round() -> void:
 		if f != self and f.visible and f._p.distance_squared_to(_p) < 2.6:
 			_near.append(f)
 	_big = null
-	for c in SeaCreature.all:
-		if c._mood != SeaCreature.ASHORE and c.global_position.distance_squared_to(_p) < 12.0:
+	for c in SeaCreature.about():
+		if c._mood != SeaCreature.ASHORE and c.global_position.distance_squared_to(_p) < 12.0 and not c.unheeded():
 			_big = c
 			break
 

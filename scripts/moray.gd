@@ -582,12 +582,14 @@ func _stretch(a: Vector3, c1: Vector3, c2: Vector3, b: Vector3, loose: float, sp
 ## Whether there is room for it from a to b. (A ball does not feel the rock it touches where it
 ## sets out, as before the door: so there go a thinner one and a ray as well.)
 func _free(a: Vector3, b: Vector3, space: PhysicsDirectSpaceState3D) -> bool:
-	for q: PhysicsShapeQueryParameters3D in [_ball, _slim]:
+	if not _hit(a, b, space).is_empty():
+		return false
+	for q: PhysicsShapeQueryParameters3D in [_slim, _ball]:
 		q.transform = Transform3D(Basis.IDENTITY, a)
 		q.motion = b - a
 		if space.cast_motion(q)[0] < 0.999:
 			return false
-	return _hit(a, b, space).is_empty()
+	return true
 
 
 ## Keeps the places it has gone by, without the rounds: when it comes near one it has been to

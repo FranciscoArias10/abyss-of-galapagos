@@ -346,6 +346,127 @@ def galapagos_shark():
     f.save()
 
 
+def bullhead():
+    """Galápagos bullhead shark (Heterodontus quoyi), 0.9 m: a stout grey-brown shark strewn with
+    black spots as big as its eye, a blunt head with a ridge over each eye, a thorn before each of
+    its two back fins. It lies on ledges, and walks about on its pectorals."""
+    rings = np.array([0.0004, 0.0025, 0.007, 0.014, 0.024, 0.037, 0.052, 0.068, 0.085, 0.103, 0.122, 0.143, 0.166, 0.192, 0.222, 0.256, 0.295, 0.34, 0.39, 0.445, 0.50,
+                      0.555, 0.61, 0.665, 0.72, 0.775, 0.825, 0.87, 0.91, 0.945, 0.975, 1.0])
+    f = Fish("bullhead", 0.72,
+             top=[[0, -0.0240], [0.004, -0.0040], [0.014, 0.0140], [0.032, 0.0350], [0.060, 0.0620], [0.095, 0.0850], [0.135, 0.0960], [0.18, 0.0970], [0.25, 0.0985], [0.34, 0.0975],
+                  [0.43, 0.0930], [0.53, 0.0790], [0.63, 0.0620], [0.73, 0.0480], [0.82, 0.0390], [0.90, 0.0310], [0.96, 0.0270], [1.0, 0.0270]],
+             bottom=[[0, -0.0240], [0.004, -0.0370], [0.014, -0.0450], [0.032, -0.0520], [0.060, -0.0580], [0.095, -0.0630], [0.14, -0.0690], [0.20, -0.0750], [0.29, -0.0820],
+                     [0.38, -0.0840], [0.48, -0.0760], [0.59, -0.0570], [0.69, -0.0410], [0.79, -0.0290], [0.89, -0.0210], [1.0, -0.0180]],
+             wide=[[0, 0.0], [0.003, 0.0250], [0.010, 0.0420], [0.025, 0.0600], [0.050, 0.0770], [0.085, 0.0910], [0.13, 0.0990], [0.19, 0.1020], [0.27, 0.1010], [0.36, 0.0940],
+                   [0.46, 0.0790], [0.57, 0.0600], [0.68, 0.0430], [0.79, 0.0300], [0.89, 0.0210], [0.96, 0.0165], [1.0, 0.0140]],
+             mid=[[0, -0.0240], [0.014, -0.0200], [0.05, -0.0120], [0.14, -0.0080], [0.3, -0.012], [0.5, -0.008], [0.8, 0.002], [1.0, 0.004]], full=(2.15, 2.5), px=(1990, 900), tex=(2048, 1536), half=21, rings=rings)
+    L = f.L
+    dun, umber, pale, ink, white = rgb("#8d8177"), rgb("#6a5f57"), rgb("#ccc4b7"), rgb("#1c1918"), rgb("#ded9ce")
+
+    def ridges(s, a, x, h):
+        """The ridge over each eye, that ends in a step behind it, and the hollow between the two."""
+        along = smooth(0.030, 0.075, s) * smooth(0.215, 0.175, s)
+        up = np.exp(-((a - 0.90) / 0.20) ** 2) * along
+        hollow = np.exp(-((a - 0.5 * math.pi) / 0.34) ** 2) * along
+        socket = np.exp(-((a - 0.46) / 0.22) ** 2) * np.exp(-((s - 0.112) / 0.040) ** 2)
+        return x + 0.0160 * up - 0.0070 * socket, h + 0.0175 * up - 0.0080 * hollow
+
+    def spots(x, g, keep):
+        """The black spots at (x, g) metres of the skin: single, in twos and threes."""
+        out = np.zeros(np.shape(x))
+        for size, seed, share in ((0.050 * L, 5, 0.60), (0.034 * L, 6, 0.24)):
+            d, _, who, _, _ = cells(x / size, g / size, seed, 0.85)
+            r = (0.0135 * L if seed == 5 else 0.0082 * L) / size * (0.62 + 0.62 * ((who * 7.0) % 1.0))
+            wob = 0.05 * (noise(x / (0.007 * L), g / (0.007 * L), 0.0, seed + 9) - 0.5)
+            out = np.maximum(out, smooth(r + 0.055, r - 0.045, d + wob) * (who > 1.0 - share * keep))
+        return out
+
+    def skin(t):
+        s, h, x = t.s, t.h, np.abs(t.P[..., 0]) / L
+        line = curve([[0.0, -0.036], [0.10, -0.044], [0.25, -0.052], [0.42, -0.052], [0.6, -0.034], [0.8, -0.016], [1.0, -0.008]], s)
+        c, below = shark_skin(t, mix(dun, umber, 0.85 * smooth(0.01, 0.085, h + 0.012 * (noise(s * 22.0, h * 30.0, 0.0, 7) - 0.5))), pale, line, 35, blur=0.026, wander=0.022)
+        saddle = np.exp(-((s - 0.15) / 0.05) ** 2) + np.exp(-((s - 0.47) / 0.05) ** 2) + np.exp(-((s - 0.82) / 0.05) ** 2)                 # faint dark saddles
+        c = c * (1.0 - 0.14 * saddle * smooth(0.0, 0.05, h))[..., None]
+        dots = spots(t.x, t.g, 1.0) * (1.0 - 0.96 * below) * smooth(0.018, 0.05, s)
+        c = mix(c, ink, 0.92 * dots)
+        c, slits = gills(t, c, 0.222, 0.0190, 0.028, -0.034, width=0.0021, lean=0.004)
+        under = smooth(-0.034, -0.044, h)
+        # a small mouth right under the snout, thick folds round it; the nostrils run into it
+        k = x / 0.046
+        arch = 0.046 + 0.030 * np.clip(k, 0.0, 1.3) ** 2
+        mouth = np.exp(-((s - arch) / 0.0030) ** 2) * smooth(1.06, 0.92, k) * under
+        folds = np.exp(-((s - arch + 0.012) / 0.0065) ** 2) * smooth(1.15, 0.8, k) * under
+        c = mix(c, pale * 0.85, 0.5 * folds)
+        c = mix(c, rgb("#3a2723"), 0.88 * mouth)
+        q = np.hypot((s - 0.026) / 0.0095, (x - 0.030) / 0.0075)
+        nose = smooth(1.15, 0.70, q) * smooth(-0.022, -0.032, h)
+        curl_ = np.exp(-((q - 1.45) / 0.22) ** 2) * smooth(-0.022, -0.032, h)
+        c = mix(c, ink, 0.85 * nose)
+        c = mix(c, umber * 0.8, 0.45 * curl_)
+        # it is darker under the ridge, round the eye
+        c = c * (1.0 - 0.34 * smooth(1.3, 0.4, np.hypot((s - 0.115) / 0.040, (h - 0.036) / 0.020)))[..., None]
+        grain, tone = denticles(t, 0.0013)
+        rough_ = fbm(t.x / 0.006, t.g / 0.006, 0.0, 41, 3) - 0.5
+        c = c * (1.0 + 0.16 * tone + 0.26 * rough_)[..., None]
+        c = mix(c, umber, 0.4 * smooth(0.985, 1.02, s))
+        return Skin(c, 1.7 * grain + 0.0004 * rough_ + L * slits + L * (0.0030 * folds - 0.006 * mouth - 0.006 * nose + 0.002 * curl_), rough=0.66 - 0.04 * below)
+
+    f.body(skin, edge=(0.96, 0.80, 0.55), carve=ridges)
+
+    def fin(under=False, seed=0, dots=1.0):
+        """Spotted like its body, with a pale hem."""
+        def paint(t):
+            q = t.c if "c" in t else t.q
+            c = np.broadcast_to(pale * 0.97 if under else mix(dun, umber, 0.45), t.r.shape + (3,))
+            if "c" in t:
+                a, b = t.P[..., 1], t.P[..., 0]
+            else:
+                a, b = t.s * L, t.h * L
+            c = mix(c, umber * 0.8, (0.30 if not under else 0.15) * smooth(0.3, 0.9, t.r))
+            c = mix(c, ink, 0.90 * dots * spots(a * 1.12 + 0.3 * seed, b * 1.12, 1.0) * (0.0 if under else 1.0))
+            hem = np.maximum(smooth(0.93, 0.985, t.r), smooth(0.93, 0.985, q) * smooth(0.10, 0.25, t.r))
+            c = mix(c, white * 0.9, 0.50 * hem)
+            return fleshy(t, c, seed=201 + seed)
+        return paint
+
+    # the back fins, tall and round at the tip, each behind its thorn
+    f.blade("dorsal", [[0, 0.420, 0.086], [0.5, 0.505, 0.076], [1, 0.590, 0.062]],
+            [[0, 0.490, 0.176], [0.07, 0.507, 0.202], [0.15, 0.530, 0.217], [0.25, 0.556, 0.218], [0.36, 0.576, 0.203], [0.50, 0.587, 0.168], [0.68, 0.600, 0.124], [0.86, 0.640, 0.090], [1, 0.664, 0.076]], fin(), (330, 320), 0.030, columns=21)
+    f.blade("dorsal2", [[0, 0.755, 0.040], [0.5, 0.815, 0.035], [1, 0.875, 0.028]],
+            [[0, 0.812, 0.112], [0.07, 0.826, 0.133], [0.16, 0.846, 0.145], [0.27, 0.868, 0.143], [0.38, 0.884, 0.128], [0.54, 0.892, 0.098], [0.72, 0.904, 0.070], [0.88, 0.930, 0.051], [1, 0.946, 0.043]], fin(seed=1), (270, 260), 0.024, columns=19)
+    horn = lambda t: Skin(mix(mix(umber, ink, 0.4), rgb("#e6dfcc"), smooth(0.45, 0.70, t.r)), rough=0.42)
+    f.tube("thorn", [(0.0, 0.424, 0.082), (0.0, 0.447, 0.122), (0.0, 0.482, 0.160)], [[0, 0.0100], [0.5, 0.0075], [0.9, 0.0030], [1, 0.0008]], horn, (90, 40), sides=7)
+    f.tube("thorn2", [(0.0, 0.758, 0.036), (0.0, 0.778, 0.070), (0.0, 0.809, 0.104)], [[0, 0.0090], [0.5, 0.0066], [0.9, 0.0026], [1, 0.0007]], horn, (80, 36), sides=7)
+    f.blade("anal", [[0, 0.850, -0.020], [0.5, 0.885, -0.018], [1, 0.920, -0.015]],
+            [[0, 0.900, -0.062], [0.12, 0.918, -0.080], [0.26, 0.938, -0.084], [0.45, 0.950, -0.066], [0.72, 0.958, -0.038], [1, 0.972, -0.024]], fin(seed=2), (190, 170), 0.020, columns=17)
+    # a broad tail with a square end and a deep notch under it
+    f.blade("tail", [[0, 0.955, -0.021], [0.35, 0.985, -0.004], [0.7, 0.985, 0.014], [1, 0.945, 0.026]],
+            [[0, 1.050, -0.082], [0.05, 1.076, -0.098], [0.12, 1.100, -0.094], [0.22, 1.106, -0.056], [0.33, 1.108, -0.014], [0.46, 1.144, 0.010], [0.58, 1.186, 0.036], [0.655, 1.212, 0.054],
+             [0.70, 1.222, 0.060], [0.745, 1.246, 0.048], [0.82, 1.286, 0.076], [0.90, 1.300, 0.112], [0.95, 1.290, 0.138], [1.0, 1.262, 0.150]], fin(seed=3), (430, 420), 0.026, nr=9, columns=25)
+    # broad pectorals, that carry it when it walks (limb 1 of the shader)
+    f.foil("pectoral", [[0, 0.056, 0.262, -0.050], [0.2, 0.108, 0.268, -0.058], [0.5, 0.176, 0.300, -0.070], [0.78, 0.232, 0.352, -0.080], [0.93, 0.256, 0.398, -0.084], [1, 0.258, 0.428, -0.085]],
+           [[0, 0.056, 0.372, -0.052], [0.2, 0.090, 0.426, -0.058], [0.45, 0.132, 0.478, -0.066], [0.7, 0.190, 0.505, -0.076], [0.9, 0.240, 0.494, -0.083], [1, 0.258, 0.462, -0.085]],
+           [[0, 0.030], [0.4, 0.019], [0.85, 0.009], [1, 0.002]], fin(seed=4), fin(True, seed=5), (380, 300), sway=[[0, 0.0], [0.10, 0.35], [0.25, 1.0], [1, 1.0]], limb=1.0)
+    f.foil("pelvic", [[0, 0.026, 0.610, -0.044], [0.5, 0.062, 0.634, -0.052], [1, 0.090, 0.680, -0.057]], [[0, 0.018, 0.730, -0.032], [0.5, 0.050, 0.734, -0.046], [1, 0.088, 0.708, -0.056]],
+           [[0, 0.016], [0.6, 0.010], [1, 0.002]], fin(seed=6), fin(True, seed=7), (210, 180), nr=8)
+    P0, _ = f.skin(np.array(0.300), np.array(-0.052))
+    print("  bullhead: limb_fore Vector3(%.4f, %.4f, %.4f), its belly %.4f" % (P0[0], P0[2], -P0[1], -0.084 * L))
+
+    def eye(t):
+        """A cat's eye lying down, in a pale silver iris."""
+        x, y = t.ey - 0.30 * t.ex, t.ex
+        d = np.hypot(t.ex, t.ey * 1.18)
+        c = rgb("#a9a795") * (0.55 + 0.60 * fbm(np.arctan2(y, x) * 7.0, d * 3.0, 0.0, 4, 3))[..., None]
+        c = c * (1.0 - 0.45 * smooth(0.45, 0.95, d))[..., None]
+        slit = smooth(1.0, 0.78, np.hypot(x / 0.20, y / 0.72))
+        c = mix(c, np.array([0.004, 0.005, 0.006]), slit)
+        c = mix(c, umber * 0.45, smooth(0.92, 1.03, d))
+        return Skin(c, 0.0, alpha=smooth(1.062, 1.035, np.hypot(t.ex, t.ey)), rough=mix(0.14, 0.5, smooth(0.9, 1.0, d)), silver=0.25 * smooth(0.9, 0.7, d) * (1.0 - slit))
+
+    f.eye(0.112, 0.044, 0.0125, eye, bulge=0.42, px=150, aim=(1.0, 0.15, 0.22), out=0.001)
+    f.save()
+
+
 def round_eye(t, skin, iris=(0.50, 0.47, 0.34), pupil=0.46):
     d = np.hypot(t.ex, t.ey)
     spokes = fbm(np.arctan2(t.ey, t.ex) * 6.0, d * 3.0, 0.0, 9, 3)
@@ -806,4 +927,4 @@ def dark_eye(t, skin):
     return Skin(c, 0.0, alpha=smooth(1.062, 1.035, np.hypot(t.ex, t.ey)), rough=mix(0.07, 0.45, smooth(0.88, 1.0, d)))
 
 
-SPECIES = {"whitetip": whitetip, "hammerhead": hammerhead, "galapagos_shark": galapagos_shark, "eagle_ray": eagle_ray, "turtle": turtle, "sea_lion": sea_lion}
+SPECIES = {"whitetip": whitetip, "bullhead": bullhead, "hammerhead": hammerhead, "galapagos_shark": galapagos_shark, "eagle_ray": eagle_ray, "turtle": turtle, "sea_lion": sea_lion}

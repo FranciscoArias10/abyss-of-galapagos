@@ -110,7 +110,7 @@ func _retire(pl: Player) -> void:
 		var at: Vector3 = _places[i][0]
 		if i == _here or at.distance_to(eye) < 8.0 or Geometry3D.get_closest_point_to_segment(eye, global_position, _places[i][1]).distance_to(eye) < berth:
 			continue                  # (nor does it go past him to get there)
-		if all.any(func(c: SeaCreature) -> bool: return c != self and c.global_position.distance_to(at) < 1.6):
+		if about().any(func(c: SeaCreature) -> bool: return c != self and c.global_position.distance_to(at) < 1.6):
 			continue
 		var score := float(_places[i][2]) - 0.05 * at.distance_to(global_position) + _rng.randf()
 		if score > best:
@@ -133,18 +133,13 @@ func _slip(pl: Player) -> void:
 	var p := global_position
 	var eye := pl.global_position
 	var from := (p - eye).normalized()
-	var space := get_world_3d().direct_space_state
-	var ball := PhysicsShapeQueryParameters3D.new()
-	ball.shape = SphereShape3D.new()
-	(ball.shape as SphereShape3D).radius = 0.25 * size
-	ball.collision_mask = 1 | WorldDecor.LIVING
-	ball.transform.origin = p
+	var r := 0.25 * size
+	var body := PackedVector2Array([Vector2.ZERO, Vector2(r, 0.0), Vector2(-r, 0.0), Vector2(0.0, r), Vector2(0.0, -r)])
 	var best := -INF
 	for i in 48:
 		var rise := [0.05, -0.18, 0.35][i / 16] as float
 		var way := (Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 16.0) + Vector3.UP * rise).normalized()
-		ball.motion = way * 7.0
-		var room := 7.0 * space.cast_motion(ball)[0] - 0.35
+		var room := _open_way(p, p + way * 7.0, body) - r - 0.35
 		var past := Geometry3D.get_closest_point_to_segment(eye, p, p + way * maxf(room, 0.0)).distance_to(eye)
 		var score := room + 1.5 * minf(past, 3.0) + 2.0 * way.dot(from) - 3.0 * absf(rise) - (6.0 if past < 1.1 else 0.0)
 		if score > best:

@@ -534,6 +534,23 @@ def sfx_splash():
     save("splash", normalize(lowpass(y, 6000), 0.7))
 
 
+def sfx_slap():
+    # a ray that falls flat on the sea: the clap of its belly, the thud under it, the water after it
+    dur = 1.3
+    n = int(dur * SR)
+    clap = bandpass(noise(n, 71), 500, 4200)
+    y = [v * (min(1.0, i / 18.0) * math.exp(-i / (0.022 * SR)) + 0.30 * math.exp(-i / (0.075 * SR))) for i, v in enumerate(clap)]
+    y = normalize(y, 1.0)
+    mix_into(y, pop(0.20, 150, 62, 0.06), 0, 0.9)
+    tail = highpass(noise(n, 72), 700)
+    tail = [v * min(1.0, i / (0.05 * SR)) * math.exp(-i / (0.26 * SR)) for i, v in enumerate(tail)]
+    mix_into(y, normalize(tail, 1.0), int(0.03 * SR), 0.34)
+    r = random.Random(73)
+    for k in range(22):
+        mix_into(y, bubble(r.uniform(500, 1700), 0.04, k + 90), int(r.uniform(0.18, 1.0) * SR), 0.12)
+    save("slap", normalize(lowpass(y, 6500), 0.8))
+
+
 def sfx_alarm():
     y = zeros(0.55)
     for k in range(2):
@@ -676,7 +693,7 @@ JOBS = {
     "music_menu": music_menu, "music_ambient": music_ambient, "music_danger": music_danger,
     "swim": lambda: [sfx_swim(v) for v in range(3)], "bubbles": lambda: [sfx_bubbles(v) for v in range(2)],
     "inhale": sfx_inhale, "bite": sfx_bite, "growl": sfx_growl, "hurt": sfx_hurt, "harvest": sfx_harvest,
-    "ui": sfx_ui, "mask": sfx_mask, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death, "bray": sfx_bray,
+    "ui": sfx_ui, "mask": sfx_mask, "step": lambda: [sfx_step(v) for v in range(4)], "splash": sfx_splash, "slap": sfx_slap, "alarm": sfx_alarm, "build": sfx_build, "death": sfx_death, "bray": sfx_bray,
     "heartbeat": sfx_heart, "drown": sfx_drown,
 }
 

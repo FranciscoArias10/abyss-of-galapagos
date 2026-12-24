@@ -17,8 +17,10 @@ textures it changed.
 The importer also makes levels of detail for every model, which for tufts of
 cards means leaving a card out here and there: the ones in CARDS go without
 (their far versions are models of their own). So do the octopus, whose eight arms
-are stored in the same place (put together, they would be sewn to each other), and the
-manta: its lobes are modelled flat, rolled up by the shader, and came out as splinters.
+are stored in the same place (put together, they would be sewn to each other), the
+manta and the sicklefin ray: their lobes are modelled flat, rolled up by the shader, and
+came out as splinters; and the stingrays, flat as they are: the belly, left with a few large
+triangles, came through the back when a wave ran along the rim.
 """
 import glob
 import os
@@ -56,7 +58,8 @@ SETS = [
     ("assets/camano/*_normal.png", 1),
 ]
 
-CARDS = ["assets/camano/*_fur.glb", "assets/camano/*_far.glb", "assets/camano/*_[0-9].glb", "assets/fauna/octopus*.glb", "assets/fauna/manta.glb"]
+CARDS = ["assets/camano/*_fur.glb", "assets/camano/*_far.glb", "assets/camano/*_[0-9].glb", "assets/fauna/octopus*.glb", "assets/fauna/manta.glb",
+         "assets/fauna/sicklefin_ray.glb", "assets/fauna/stingray.glb", "assets/fauna/marbled_ray.glb"]
 WOOD = ("tree", "branch")          # but the trunks themselves, solid, may be simplified
 
 PARAMS = """compress/mode=2

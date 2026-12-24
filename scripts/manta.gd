@@ -8,8 +8,8 @@ extends SeaCreature
 ## diver: it passes over him, comes round and passes again. From one who chases it, it is off.
 
 const RUSH := 8.0             # m/s: the diver swims at 5.5
-const WIDE := 2.18            # from its middle to the tip of a wing, at size 1
 
+var _span := 2.18             # metres from its middle to the tip of a wing, at size 1
 var _way := Vector3.FORWARD   # the way it goes on this pass
 var _done := 0.0              # metres of it behind it
 var _long := 26.0             # how long it is
@@ -167,7 +167,7 @@ func _feel(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	var b := global_transform.basis.orthonormalized()
 	var away := Vector3.ZERO
-	var far := WIDE * size + 0.9
+	var far := _span * size + 0.9
 	for way: Vector3 in [b.x, -b.x, (b.x - b.z).normalized(), (-b.x - b.z).normalized(), (b.x - b.y * 0.6).normalized(), (-b.x - b.y * 0.6).normalized(), -b.y]:
 		_ray.from = global_position
 		_ray.to = global_position + way * far

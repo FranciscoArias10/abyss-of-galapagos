@@ -57,12 +57,22 @@ const SWIM := {
 	"sunfish": {"brightness": 1.05, "amp": 0.0, "flutter": 0.0, "wet": 0.35, "limb_fore": Vector3(0.2, 0.02, -0.37), "beat_fore": Vector4(0.10, 0.42, 0.25, 1.6)},
 	"sailfish": {"brightness": 0.62, "neck": Vector2(-0.46, 0.36), "wave_len": 3.1, "amp": 0.120, "still": 0.03, "stiff": 2.7, "flutter": 0.004},
 	"whitetip": {"wave_len": 1.5, "amp": 0.085, "flutter": 0.0},
+	"bullhead": {"wave_len": 0.95, "amp": 0.060, "still": 0.05, "flutter": 0.0, "limb_fore": Vector3(0.0660, -0.0374, -0.1800), "beat_fore": Vector4(0.30, 0.34, 0.20, 1.5)},
 	"hammerhead": {"brightness": 0.55, "wave_len": 2.7, "amp": 0.17, "still": 0.10, "flutter": 0.0},
 	"galapagos_shark": {"brightness": 0.62, "wave_len": 2.2, "amp": 0.13, "still": 0.08, "flutter": 0.0, "neck": Vector2(-0.42, 0.50),
 			"limb_fore": Vector3(0.1342, -0.0826, -0.3936), "tuck_fore_a": Vector3(0.0, 0.0, -0.75)},
 	"eagle_ray": {"flap": 0.42, "wing_span": 1.0, "amp": 0.0, "flutter": 0.0},
 	"manta": {"brightness": 0.62, "flap": 0.92, "wing_span": 2.184, "wing_lift": 0.30, "amp": 0.0, "flutter": 0.0, "wet": 0.45, "jaw_hinge": Vector3(0.0, -0.0585, -0.2925), "jaw_max": 0.52, "skull": 0.0,
 			"lobe_root": Vector3(0.3822, 0.0429, -0.7312), "lobe_long": 0.6142},
+	# the rays of fauna_rays.py: devil rays (the small ones in schools) and cownoses beat their
+	# wings; the stingrays swim with a wave along the rim of their disc (disc.gdshader)
+	"devil_ray": {"flap": 0.21, "wing_span": 0.510, "wing_lift": 0.20, "amp": 0.0, "flutter": 0.0, "wet": 0.45, "time_freq": 5.2, "jaw_hinge": Vector3(0.0, -0.0180, -0.1680), "jaw_max": 0.50, "skull": 0.0,
+			"lobe_root": Vector3(0.0672, 0.0096, -0.2424), "lobe_long": 0.1290},
+	"sicklefin_ray": {"flap": 0.50, "wing_span": 1.300, "wing_lift": 0.25, "amp": 0.0, "flutter": 0.0, "wet": 0.45, "jaw_hinge": Vector3(0.0, -0.0408, -0.3328), "jaw_max": 0.50, "skull": 0.0,
+			"lobe_root": Vector3(0.1834, 0.0245, -0.5271), "lobe_long": 0.3505},
+	"cownose_ray": {"flap": 0.20, "wing_span": 0.475, "wing_lift": 0.10, "amp": 0.0, "flutter": 0.0, "time_freq": 5.6},
+	"stingray": {"amp": 0.0, "flutter": 0.0, "wet": 0.40, "disc": Vector4(0.085, 7.4, 0.0, 0.46), "whip": Vector3(0.0138, 0.2931, 1.4224)},
+	"marbled_ray": {"amp": 0.0, "flutter": 0.0, "wet": 0.40, "disc": Vector4(0.125, 4.9, 0.0, 0.72), "whip": Vector3(0.0281, 0.4503, 1.6041)},
 	"turtle": {"amp": 0.0, "flutter": 0.0, "neck": Vector2(-0.36, 0.11), "limb_fore": Vector3(0.19, 0.0, -0.25), "beat_fore": Vector4(0.62, 0.30, 0.45, 1.3),
 			"limb_hind": Vector3(0.08, -0.003, 0.40), "beat_hind": Vector4(0.12, 0.26, 0.10, 1.0)},
 	"sea_lion": {"upright": 1.0, "wave_len": 2.5, "amp": 0.055, "still": 0.12, "flutter": 0.0, "wet": 0.8, "neck": Vector2(-0.30, 0.30), "limb_fore": Vector3(0.145, -0.09, -0.17),
@@ -108,6 +118,10 @@ static func shader_of(id: String) -> String:
 		return "shell"
 	if id == "porcupinefish":
 		return "porcupine"
+	if id in ["devil_ray", "sicklefin_ray"]:
+		return "manta"
+	if id in ["stingray", "marbled_ray"]:
+		return "disc"
 	return id if id in ["wraith", "octopus", "manta", "penguin", "sunfish", "sailfish"] else "fauna"
 
 
@@ -152,6 +166,9 @@ static func _skin(id: String, box: AABB) -> ShaderMaterial:
 		rig_up(m, id)
 	elif id == "octopus":
 		OctopusBody.still(m)
+	elif shader_of(id) == "disc":
+		m.set_shader_parameter("grain_tex", load("res://assets/textures/seafloor/grain.png"))
+		m.set_shader_parameter("macro", Terrain.macro_tex())
 	return m
 
 

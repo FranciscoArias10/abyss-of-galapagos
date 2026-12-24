@@ -27,6 +27,7 @@ extends MultiMeshInstance3D
 ##   they come up from below at a shoal of small fish, go right through it, and some of them out
 ##   of the water;
 ## - and the salemas that sailfish and tunas have driven out over the deep close up into a ball.
+## The rays that live in schools go along in another way: RaySchool.
 ## A school opens before the diver or a large animal and closes again behind. It is one
 ## MultiMesh whose fish this script moves: every frame near the diver, every second or fourth
 ## one farther off; past 120 m, the smallest ones sooner, only its middle moves on.
@@ -55,16 +56,19 @@ const HABITS := {
 	"black_jack": [0.90, 45.0, Vector2(0.0, 1.0), Vector2(2.0, 6.5), 1.0, 0.0, SCATTER],
 	"barracuda": [0.16, 9.0, Vector2(70.0, 180.0), Vector2(5.6, 8.0), 1.0, 0.0, SCATTER],
 	"tuna": [1.70, 120.0, Vector2(0.0, 1.0), Vector2(6.0, 18.0), 1.0, 0.0, SCATTER],       # (metres under the surface)
+	"devil_ray": [1.15, 70.0, Vector2(50.0, 130.0), Vector2(2.1, 5.6), 1.0, 0.0, SCATTER],     # (the same)
+	"cownose_ray": [0.90, 42.0, Vector2(40.0, 100.0), Vector2(0.75, 1.35), 1.0, 0.5, SCATTER],
 }
 ## Who darts about, and how: how often each of them does (1/s), and for how much of that time
 const DARTS := {"creolefish": Vector2(0.15, 0.055), "sergeant": Vector2(0.15, 0.055), "rainbow_wrasse": Vector2(0.34, 0.12)}
 const CLEANERS := ["angelfish", "barberfish"]
 const MALES := 13                # rainbow wrasses to each blue male
 ## How far they keep from the large animals (m), and from the diver when he keeps still
-const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "dog_snapper": 0.9, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2, "penguin": 0.8, "wahoo": 1.2, "sailfish": 0.22, "sunfish": 0.9}
+const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "dog_snapper": 0.9, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2, "penguin": 0.8, "wahoo": 1.2, "sailfish": 0.22, "sunfish": 0.9,
+	"sicklefin_ray": 1.1, "stingray": 0.55, "marbled_ray": 0.7, "bullhead": 0.45}
 const FROM_DIVER := 1.15
 const SHY := {"mullet": 1.6, "trevally": 1.35, "black_jack": 1.3, "barracuda": 1.3, "tuna": 2.1}      # times as far as the others
-const SHALLOWEST := {"mullet": -2.0, "trevally": -12.0, "black_jack": -17.0, "barracuda": -14.5, "tuna": -17.0}   # where they go there is at least so much water (m); the others 3
+const SHALLOWEST := {"mullet": -2.0, "trevally": -12.0, "black_jack": -17.0, "barracuda": -14.5, "tuna": -17.0, "devil_ray": -7.5, "cownose_ray": -2.7}   # where they go there is at least so much water (m); the others 3
 const WHIRL := {"trevally": 0.72, "barracuda": 0.42}         # m/s of one in the wheel, or in the tower
 const RAID := 5.4                # m/s of a tuna that goes for small fish
 const BAND := 4                  # so many of them follow each other round it, and hunt together
@@ -72,7 +76,7 @@ const LOOK_AGAIN := -150.0       # seconds until the black jacks take an interes
 const ASLEEP := 1.0e6
 
 static var all: Array[FishSchool] = []
-static var raiders: Array[FishSchool] = []       # the tunas: the small fish flee from them
+static var raiders: Array[FishSchool] = []       # the tunas, that the small fish flee from, and the rays
 
 var anchor := Vector3.ZERO
 var count := 25
@@ -319,7 +323,7 @@ func doing(p: Vector3) -> String:
 			asleep += 1
 		elif _left[i] > 0.0:
 			down += 1
-		up += int(_grazes and _fly[i] > 0.0)
+		up += int(not _fly.is_empty() and _fly[i] > 0.0)
 		high += (_at[i].y - _ground(_at[i].x, _at[i].z)) / count
 		if _at[i].distance_squared_to(p) < next.distance_squared_to(p):
 			next = _at[i]
@@ -686,8 +690,8 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 		if _big_t <= 0.0:
 			_big_t = 0.5
 			_big.clear()
-			for c in SeaCreature.all:
-				if c._mood != SeaCreature.ASHORE and c.global_position.distance_to(_center) < reach + 6.0:
+			for c in SeaCreature.about():
+				if c._mood != SeaCreature.ASHORE and c.global_position.distance_to(_center) < reach + 6.0 and not c.unheeded():
 					_big.append(c)
 		for c in _big:
 			if _cleans and c._mood == SeaCreature.CLEAN and c.vel.length() < 0.9 and c.global_position.distance_to(_center) < 8.0:
@@ -895,6 +899,13 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 						_wall[i] = wall
 						_back[i] = wall.dot(h["position"]) + 0.16
 		var g := _ground(p.x, p.z) + (0.05 if down else 0.3)
+		if g > low + 0.15 and _ground(p.x, p.z) > _ground(was.x, was.z):
+			# no farther up a beach than where the trough of a wave still covers it
+			var n := Terrain.normal_fast(p.x, p.z)
+			var shore := -Vector3(n.x, 0.0, n.z).normalized()
+			v -= shore * maxf(v.dot(shore), 0.0)
+			p = Vector3(was.x, p.y, was.z) - shore * 0.4 * dt
+			g = _ground(p.x, p.z) + (0.05 if down else 0.3)
 		if p.y < g:
 			p.y = minf(g, p.y + 2.0 * dt) if g - p.y < 0.25 else g
 			v.y = maxf(v.y, 0.0)

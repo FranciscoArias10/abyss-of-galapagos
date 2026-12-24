@@ -109,7 +109,7 @@ func _wish(delta: float, pl: Player, far: bool) -> Vector3:
 			return go
 	if _mood_t <= 0.0:
 		_mood_t = 5.0
-		if wet and d < 22.0 and all.filter(func(c: SeaCreature) -> bool: return c is GalapagosShark and c._mood == VISIT).size() < COMPANY:
+		if wet and d < 22.0 and about().filter(func(c: SeaCreature) -> bool: return c is GalapagosShark and c._mood == VISIT).size() < COMPANY:
 			_go(VISIT, _rng.randf_range(18.0, 35.0))
 			_ring = 1.0 if _rng.randf() < 0.5 else -1.0
 		elif dark > 0.12:
