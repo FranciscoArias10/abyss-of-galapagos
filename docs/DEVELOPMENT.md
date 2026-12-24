@@ -168,7 +168,7 @@ nada.
   comportamiento copiado del vivo, y que ninguno atraviese nada). Antes de
   tocar uno, lee la cabecera de su script y mira qué hace la especie.
   - `sea_creature.gd` (`KINDS`: martillo, raya águila, tortuga, bacalao, lobo
-    marino, tiburón de Galápagos, manta y pingüino). Cada uno pasa por estados
+    marino, tiburón de Galápagos, manta, pingüino y pargo negro). Cada uno pasa por estados
     (`MOODS`): deambular, visitar al buzo, respirar, comer, descansar, atacar o
     estar en tierra, entre otros. Los martillos van en
     grupo de día (`company()`) y se dispersan de noche; la raya baja a la arena
@@ -191,6 +191,11 @@ nada.
       limpiarla (`CLEAN`), y pasa por encima del buzo que se está quieto. Los martillos
       también: uno del banco cada vez deja a los demás y da vueltas despacio sobre los
       barberos (`SeaCreature._keep_company`, `CLEANED`, `spot`: dónde pica cada uno).
+    - `dog_snapper.gd`: el pargo negro. De día busca hasta seis sitios (`_scout`, `_good`:
+      bajo el techo de una formación o pegado a una roca más alta que él, con agua libre
+      alrededor y entrada recta; si no hay, se muda, `_move`) y se queda en uno; a menos de
+      3,5 m del buzo sale disparado por el camino que ha visto libre (`_slip`, `_swim`) y va
+      a otro. De noche ronda y embiste a los peces dispersos (`FishSchool.nearest`).
     - `penguin.gd` y `rookery.gd`: ocho colonias (`COLONIES`). Duermen en la lava, salen
       al amanecer, descansan juntos flotando, bajan juntos a pescar desde debajo del
       cardumen y vuelven de un salto que acaba de pie. `Rookery` pone la lava, tantea
@@ -228,7 +233,13 @@ nada.
     pocos machos azules (`_males`), acuden a lo que abre el buzo (`_feasts`) y desovan
     a mediodía (`_spawn`); los de `CLEANERS` suben al animal grande que espera. Cuántos
     hay y a qué profundidad:
-    `WorldDecor.SCHOOLS`; `reef_point` les elige una zona con vida.
+    `WorldDecor.SCHOOLS`; `reef_point` les elige una zona con vida, y `lie_point`, una
+    ladera de roca o un arenal. Tres llevan otra vida: los jureles ojones giran de día en un
+    remolino (`_whirls`: `_rings` reparte los anillos) y de noche cazan de cuatro en cuatro
+    (`_patrol`); los jureles negros no paran y dan vueltas al buzo quieto (`_prowl`); las
+    lisas pastan en la arena (`_plough`, `_stir`) y saltan (`_leap`, `_aloft`: a respirar, de
+    costado; de miedo, de cabeza). Las gotas: `AssetFactory.throw_drops`, también para los
+    pingüinos.
   - `cave_shark.gd`: los puntas blancas descansan de día en cuevas y bajo las
     formaciones (`WorldDecor._resting_sharks`) y salen de ronda de noche.
   - `marine_iguana.gd` (las iguanas de Camaño), `garden_life.gd` (caballitos y
@@ -573,7 +584,7 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `fauna_common.py`: cada cuerpo o aleta es una rejilla de puntos con su trozo de
   textura, y cada texel sabe en qué parte del animal cae, así que la piel se
   pinta con funciones del lugar (escamas, líneas, branquias, ojo). Las especies:
-  `fauna_fish.py`, `fauna_reef.py`, `fauna_reef2.py` y `fauna_reef3.py` (peces de arrecife;
+  `fauna_fish.py`, `fauna_reef.py` y `fauna_reef2.py` a `fauna_reef4.py` (peces de arrecife;
   las púas del pez erizo las levanta `porcupine.gdshader`; las espinas y las aletas del pez
   escorpión, `crest` y `tuck_fore_a` con `fold`: vistas `foldside`, `foldface` y `foldtop`
   del visor), `fauna_big.py` (tiburones,
@@ -600,7 +611,9 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   (`jaw`), las escamas de la mejilla y los poros; `eye_skin()`, un iris con hebras
   y nubes, más oscuro arriba, y una pupila en gota. Los puntos se miden en una foto
   de la especie. La cabeza lleva sus propios colores (hocico, frente, garganta),
-  nunca el del cuerpo sin más, y `head=1.8` le da más textura que al resto. Evita
+  nunca el del cuerpo sin más, y `head=1.8` le da más textura que al resto. Una aleta
+  pectoral clara y mate parece una pegatina: `glassy()` (`fauna_reef4.py`) deja ver el
+  costado a través de ella. Evita
   los contornos negros, el ojo de círculos perfectos y la boca de una sola raya.
   **Especie nueva**: su función en uno de esos archivos, su línea en
   `Fauna.SWIM`, quién la mueve (una subclase de `SeaCreature`, un `Dweller`, una
@@ -909,7 +922,7 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 ## 7. Ideas pendientes (ya habladas con el usuario)
 - Trepar a las rocas al salir del agua: los clips `swim_to_edge`, `climb`,
   `climb_up` ya están reconvertidos en `anims.glb` pero no se usan.
-- Más especies del catálogo `docs/galapagos_species.md`: quedan 58 marinas (pez luna,
-  jureles, mobulas, tiburón ballena, piqueros, cormorán, delfines...).
+- Más especies del catálogo `docs/galapagos_species.md`: quedan 52 marinas (pez luna,
+  mobulas, barracuda, tiburón ballena, piqueros, cormorán, delfines...).
 - Menú de vestuario (el sistema de ropa ya existe), pelo.
 - Confirmar la licencia del cuerpo base antes de subir a GitHub.
