@@ -169,7 +169,8 @@ nada.
   tocar uno, lee la cabecera de su script y mira qué hace la especie.
   - `sea_creature.gd` (`KINDS`: martillo, raya águila, tortuga, bacalao, lobo
     marino, tiburón de Galápagos, manta, pingüino, pargo negro, pez luna, wahoo, pez vela, mobula
-    chilena, raya látigo, raya marmórea y tiburón cornudo). Cada uno pasa por estados
+    chilena, raya látigo, raya marmórea y los tiburones cornudo, punta negra (y sus crías),
+    sedoso, tigre y ballena). Cada uno pasa por estados
     (`MOODS`): deambular, visitar al buzo, respirar, comer, descansar, atacar o
     estar en tierra, entre otros. Los martillos van en
     grupo de día (`company()`) y se dispersan de noche; la raya baja a la arena
@@ -178,18 +179,47 @@ nada.
     marinos juegan de día y de noche están en tierra (`bed`, `Camano.hauls()`).
     `TRUNK` es la parte sólida de cada uno; `_find_place` busca un sitio del
     fondo en el que quepa. Las demás tablas: cuánto deja a las rocas (`ROOM`), cuánto
-    le dejan los otros animales (`BERTH`), hasta qué fondo se acerca (`SHOAL`), cuánto
-    se dobla y se inclina al girar (`SUPPLE`, `LEAN`).
+    le dejan los otros animales (`BERTH`; y más aún al tigre, `FEARED`), hasta qué fondo se
+    acerca (`SHOAL`), cuánto se dobla y se inclina al girar (`SUPPLE`, `LEAN`) y, en los de más
+    de tres metros, cuánto hay del centro al hocico (`LONG`: miran más lejos y giran más
+    despacio). Para saber lo cerca que está otro animal, `nearest_to`, el punto de su cuerpo más
+    cercano: a uno de 11 m no se le puede medir desde el centro. Se colocan antes de que existan
+    las rocas de su chunk; al acercarse el buzo, `_come_free` saca al que cayó entre ellas.
     Un animal con vida propia es una subclase que cambia `_mind` (cómo quiere nadar
     ahora) y, si hace falta, `_wary` (si guarda distancia con el buzo), `_draught` (a
     cuánto se queda de la superficie) y `_pace`; de no chocar se sigue encargando
     `SeaCreature`. Lo que hay hecho para todos: `_hug` (nadar a ras del fondo, subiendo y
     bajando con él), `_come_round` (girar sin pasar de tantos radianes por segundo; sin ese
     tope un martillo que rozaba una roca daba media vuelta de golpe), `_open_way` (cuántos
-    metros de agua libre hay hasta un punto) y `about()`:
-    - `galapagos_shark.gd`: curioso, da vueltas al buzo; a quien va a por él lo avisa
-      (`WARN`: lomo arqueado, aletas abajo), huye, y solo si se insiste muerde una vez.
-      De noche caza.
+    metros de agua libre hay hasta un punto), `_free_way` (si algún otro animal está en medio:
+    quien embiste no mira a nadie más) y `about()`:
+    - `leaper.gd` (`Leaper`): los que salen del agua. `_leap_room` (si hay sitio), `_leap` y
+      `_shoot` (baja a coger carrera), y el resto en `_swim`; la postura en el aire es cosa de
+      cada uno (`_aloft`).
+    - `requiem.gd` (`Requiem`, hereda de `Leaper`): lo que comparten los tiburones grises. A
+      quien va a por él lo avisa (`_warn`: lomo arqueado, aletas abajo), huye (`_bolt`), y solo
+      si se insiste muerde una vez (`_strike`; con el buzo pegado al costado, gira la cabeza,
+      `_snap`). De noche embiste a los cardúmenes (`_hunt`). Qué piensa de un buzo tranquilo lo
+      dice cada uno: `_choose`, `_visits`, `_visit`. `_reach`: va hacia el buzo, y la roca que
+      tenga detrás no lo frena.
+    - `galapagos_shark.gd`: el Requiem tal cual; es curioso y da vueltas al buzo.
+    - `blacktip.gd`: el punta negra. Va en grupo tras el primero (`pack`); si el buzo se acerca
+      huyen todos a la vez (`_scatter`), salvo que huelan comida (`SCENT`, `ReefLife.crumbs`).
+      Al amanecer y al atardecer alguno sale del agua girando (`_try_leap`, `SPIN`). Las crías
+      (`blacktip_pup`) nadan juntas a ras de arena y de noche se separan (`_alone`).
+    - `silky.gd`: el sedoso. Hasta tres dan vueltas al buzo, cada vez más cerca, se van y
+      vuelven. Unos siguen a los atunes; otros viajan con una ballena (`host`) y de uno en uno
+      se frotan contra ella (`CLEAN`, `_rub`: pegado a `skin_at`).
+    - `tiger_shark.gd`: el tigre. De noche sube a las playas (`_up`). Mientras el buzo lo mira
+      (`_gaze`) se queda a 8,5 m (`HOLD`) y acaba por irse; si no, se acerca por detrás
+      (`_stalk`) y lo empuja; da un rodeo a 15 m y, a la segunda, muerde (`_touch`).
+    - `whale_shark.gd`: la ballena. No esquiva: su ronda (`way`) se traza por donde cabe
+      (`round_about`: alrededor de una isla, por fuera de cierto fondo; `smooth_way`: por unos
+      puntos) y `_over_rocks` la sube a tiempo sobre las rocas que asoman. Se dobla y es sólida
+      por piezas: `_learn` corta su malla en 13 cascos que `_animate` lleva con el cuerpo.
+      `skin_at(z, a)` da un punto de su piel tal como está doblada (ahí van las rémoras,
+      `Rider`, y se frotan los sedosos) y `way_out` saca a quien se meta. Al buzo que encuentra
+      delante lo rodea; si la toca o la agobia (`_crowd`), se ladea y baja.
     - `manta.gd`: por la mañana, al atardecer y de noche come junto a la superficie con
       los lóbulos desplegados (`SKIM`); de día visita a los peces ángel, que suben a
       limpiarla (`CLEAN`), y pasa por encima del buzo que se está quieto. Los martillos
@@ -198,7 +228,7 @@ nada.
     - `sicklefin_ray.gd` (hereda de `manta.gd`): la mobula chilena. De tres a cinco siguen a
       la primera (`pack`, `_first`): toman el sol casi quietas bajo la superficie (`BASK`),
       bajan a lo hondo (`_find_deep`, `_go_down`), pasan a mirar al buzo quieto y muy de vez
-      en cuando una salta (`_try_leap`, `_shoot`).
+      en cuando una salta (`_try_leap`).
     - `stingray.gd`: la raya látigo y la marmórea, con las medidas de cada una en las tablas
       del principio (`RADIUS`, `TAIL`, `COVER`…). `_find_place` busca arena llana donde
       quepan el disco y la cola (`_even`, `_tail_free`); se posan con la forma del suelo
@@ -286,7 +316,8 @@ nada.
     baja. Las mobulas giran siempre en el sentido del reloj; las doradas dan vueltas
     mientras unas cuantas escarban (`_dig`). Saltos: `_leap_now`, `_up_from`, `_aloft` y
     `_slap` (sonido `slap`, gotas de `AssetFactory.splash`). `WorldDecor._bays_and_banks`
-    coloca a las rayas y al tiburón cornudo.
+    coloca a las rayas y al tiburón cornudo; `_sharks`, a los otros cuatro tiburones
+    (`NURSERIES`, `TURTLE_BEACHES`, `WHALE_ROUND`).
   - `cave_shark.gd`: los puntas blancas descansan de día en cuevas y bajo las
     formaciones (`WorldDecor._resting_sharks`) y salen de ronda de noche.
   - `marine_iguana.gd` (las iguanas de Camaño), `garden_life.gd` (caballitos y
@@ -640,8 +671,11 @@ Patrón: script Python en `tools/blender/`, ejecutado sin interfaz:
   `fauna_fish.py`, `fauna_reef.py`, `fauna_reef2.py` a `fauna_reef4.py` y `fauna_ocean.py` (peces;
   las púas del pez erizo las levanta `porcupine.gdshader`; las espinas y las aletas del pez
   escorpión, `crest` y `tuck_fore_a` con `fold`: vistas `foldside`, `foldface` y `foldtop`
-  del visor), `fauna_big.py` (tiburones,
-  raya águila, tortuga, lobo marino), `fauna_rays.py` (las dos mobulas, que llevan la piel de
+  del visor), `fauna_big.py` (martillo y tiburón de Galápagos,
+  raya águila, tortuga, lobo marino), `fauna_sharks.py` (punta negra, sedoso, tigre, ballena y
+  rémora; `Stamps` pone uno a uno los lunares de la ballena, redondos sobre la piel aunque la
+  textura esté estirada, y `carve` puede devolver un tercer número, el sitio a lo largo del
+  cuerpo adonde va cada punto: así se abre una boca de lado a lado), `fauna_rays.py` (las dos mobulas, que llevan la piel de
   la manta, la raya dorada y las dos rayas del fondo: cada una es un `Disc`, con el contorno
   medido en fotos), `fauna_eel.py` (las cuatro morenas), `fauna_crab.py`
   (langostas espinosas y zayapa, con un `<id>_rig.json` que dice dónde están sus
@@ -893,7 +927,7 @@ Después de crear un script con `class_name` nuevo, registrar la clase:
 | `--proto=id@x,z,yaw[,pitch[,escala]];...` | coloca formaciones de `assets/reef/rocks/` que aún no están en el mundo, con su colisión, apoyadas en el punto más bajo del suelo y quitando la flora y las rocas que tapan: probar bocetos en su sitio antes de añadirlos a `Seabed.FORMATIONS` |
 | `--hitch=MS` | imprime cada fotograma más lento que MS (tras el arranque) con la posición del buzo y lo que tardó la cueva cercana: con `--drift` localizar tirones al cargar chunks o cuevas |
 | `--fauna_check [--fauna_at=x,z]` | cuenta los pasos de la fauna que cruzan una cara de roca (un rayo desde donde estaba cada criatura, centro de banco y pez a 60 m un fotograma antes hasta donde está), con `--fauna_at` suelta antes tortugas, rayas, tiburones y bancos en ese punto; imprime `[Test] fauna: …` en `--frames`: debe dar 0 cruces (la costra de las cuevas cuenta aparte, como `cave`). También cuenta los pasos de pez en la arena (a menos de 0,3 m de ella) o fuera del agua (a menos de 0,2 m de la ola): deben quedar en un puñado (~0,01 % de los pasos). Vale con `--headless --fixed-fps 30` |
-| `--life_check [--log] [--life_trace=RUTA]` | mira cada animal a menos de 60 m fotograma a fotograma, del hocico a la cola, y cuenta los pasos en que estuvo dentro del suelo, de roca, de coral, de otro animal o del buzo, y sus saltos: deben ser 0 (`fauna_test.gd`). También dice cuánto tiempo pasó en cada estado. Con `--headless --fixed-fps 30 --time=H --quit=N` |
+| `--life_check [--log] [--life_trace=RUTA]` | mira cada animal a menos de 60 m fotograma a fotograma, del hocico a la cola, y cuenta los pasos en que estuvo dentro del suelo, de roca, de coral, de otro animal o del buzo, y sus saltos: deben ser 0 (`fauna_test.gd`). De la ballena mira también las aletas (`fins()`). También dice cuánto tiempo pasó en cada estado. Con `--headless --fixed-fps 30 --time=H --quit=N` |
 | `--solid_check` | de cada tipo de cosa de más de 35 cm a menos de 45 m, cuántas se pueden atravesar: ninguna rígida debe salir; sí las algas, las gorgonias y las ramitas |
 | `--testbase [--inside]`, `--build`, `--wraith`, `--map`, `--menu=start\|pause\|settings`, `--outfit=a,b`, `--gallery`, `--hide=Nodo,...`, `--tour` | otras escenas de prueba |
 
@@ -979,7 +1013,7 @@ Posiciones útiles: `-10,-6,0` arrecife bajo el agua; `-10,0,0` superficie;
 ## 7. Ideas pendientes (ya habladas con el usuario)
 - Trepar a las rocas al salir del agua: los clips `swim_to_edge`, `climb`,
   `climb_up` ya están reconvertidos en `anims.glb` pero no se usan.
-- Más especies del catálogo `docs/galapagos_species.md`: quedan 47 marinas
-  (mobulas, tiburón ballena, piqueros, cormorán, delfines...).
+- Más especies del catálogo `docs/galapagos_species.md`: quedan 37 marinas
+  (piqueros, cormorán, delfines, invertebrados...).
 - Menú de vestuario (el sistema de ropa ya existe), pelo.
 - Confirmar la licencia del cuerpo base antes de subir a GitHub.

@@ -61,10 +61,18 @@ documentación**. Estado a 2026-12-24. Si algo no cuadra con el código o con
   la marmórea a 14 m (−5, −13), el cornudo a 33 m (14, −30), la látigo a 39 m (1, 39), los
   bancos de doradas (40, 57) y de mobulas (−57, −42) a 70 m y las chilenas a 246 m (−246, 3).
   De paso se quitaron los tirones de los animales entre rocas (hasta 137 ms de una vez).
-- **Especies marinas: 79 en el juego, 41 pendientes** en `galapagos_species.md`
+- **Los cuatro tiburones que faltaban** (2026-12-24): punta negra y sus crías
+  (`blacktip.gd`), sedoso (`silky.gd`), tigre (`tiger_shark.gd`) y ballena
+  (`whale_shark.gd`, con rémoras). Comparten código con el de Galápagos (`requiem.gd`) y con
+  los que saltan (`leaper.gd`). Los sitúa `WorldDecor._sharks`. Desde la salida: los punta
+  negra a 46 m (−45, −10), sus crías a 73 m (36, 64), el tigre a 142 m (−128, −60), los
+  sedosos a 186 m (−183, −33) y una ballena de ronda entre (−212, −5) y (−420, 34); las otras
+  cuatro, en Darwin y Wolf. Con ellos la tabla de tiburones y rayas está completa.
+- **Especies marinas: 83 en el juego, 37 pendientes** en `galapagos_species.md`
   (al final, por dónde seguir). Añadir más está hablado, no pedido.
-- Desde eb165d1 todo está solo en local. El usuario pidió un push una vez; no
-  es permiso para los siguientes.
+- Subido a GitHub hasta 98ad629 (2026-12-24, a petición del usuario: quiere ver los
+  commits de cada día en su perfil). No es permiso para los siguientes: al cerrar una
+  tanda, pregúntale si se sube.
 - Otras ideas habladas: `DEVELOPMENT.md`, sección 7.
 - Objetivo del usuario: fondo vivo y denso, con algas y vida sobre las rocas,
   cuevas y arcos. Le gusta la sensación de Subnautica, pero todo debe ser
@@ -79,14 +87,16 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 |---|---|---|
 | `tools/blender/make_plants.py` | 85 | plantas, corales, esponjas, estrellas y conchas que se miran de cerca (`build_<id>`) |
 | `tools/blender/make_reef.py` | 100 | el resto del fondo (Porites, coral sol, erizos, algas finas) y las herramientas de los generadores |
-| `scripts/world_decor.gd` | 109 | flora por chunk: `_populate_reef_flora`, `_rock_skirt`, `_colonize_rock`; dónde va cada animal: `_fish` |
+| `scripts/world_decor.gd` | 114 | flora por chunk: `_populate_reef_flora`, `_rock_skirt`, `_colonize_rock`; dónde va cada animal: `_fish` |
 | `scripts/main.gd` | 72 | arranque y banderas de prueba |
 | `scripts/diver_arms.gd` | 69 | gestos de brazos y manos: `_apply`, `_hold`, `_update_mask`, `_update_eating`, `_update_wipe` |
 | `scripts/camano.gd`, `marine_iguana.gd` | 24, 43 | el islote: `level`, `clear`, `stones`, `animals`; las iguanas |
 | `tools/blender/fauna_common.py`, `fauna_*.py` | 22, 19–91 | el taller de los animales y cada especie |
 | `scripts/sea_food.gd` | 15 | la comida: `sow`, `Bed`, `tend`, `KINDS` |
-| `scripts/sea_creature.gd`, `fish_school.gd` | 51, 48 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`; `_whirls`, `_prowls`, `_grazes`, `_ranges`: jureles, barracudas, lisas y atunes) |
-| `scripts/wahoo.gd`, `galapagos_shark.gd`, `sailfish.gd`, `manta.gd`, `sicklefin_ray.gd`, `bullhead.gd`, `dog_snapper.gd`, `sunfish.gd` | 4–13 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
+| `scripts/sea_creature.gd`, `fish_school.gd` | 54, 47 | qué hacen los animales grandes (`MOODS`) y los cardúmenes (`HABITS`; `_whirls`, `_prowls`, `_grazes`, `_ranges`: jureles, barracudas, lisas y atunes) |
+| `scripts/requiem.gd`, `leaper.gd`, `blacktip.gd`, `silky.gd`, `tiger_shark.gd` | 4–7 | los tiburones grises y lo que comparten; los que saltan fuera del agua |
+| `scripts/whale_shark.gd` | 18 | la ballena: su ronda, su cuerpo sólido por piezas, las rémoras |
+| `scripts/wahoo.gd`, `sailfish.gd`, `manta.gd`, `sicklefin_ray.gd`, `bullhead.gd`, `dog_snapper.gd`, `sunfish.gd` | 4–13 | ejemplos cortos de subclase de `SeaCreature`: empieza por aquí para otro animal grande |
 | `scripts/ray_school.gd`, `stingray.gd` | 30, 23 | las rayas en fila (mobula de Munk, dorada) y las del fondo (látigo, marmórea) |
 | `scripts/penguin.gd`, `rookery.gd` | 38, 21 | el pingüino en el agua y en tierra; sus colonias (`COLONIES`, `chart`) |
 | `scripts/reef_life.gd`, `reef_fish.gd` | 18, 62 | quién vive en cada chunk; damisela, vieja, pez globo, pez trompeta, pez erizo, pez cofre; los que viven posados (`SITS`, `_perched`): pez halcón, blenio, pez escorpión, pez lagarto |
@@ -116,7 +126,7 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
   `MORAYS`, `HAWKFISH`, `BOXFISH`, `PORCUPINEFISH`…), `Rookery.COLONIES`,
   `WorldDecor._fish` (tiburones y mantas), `_wrasses_and_barbers`, `SCHOOLS` (cuántos
   por cardumen; el remolino de jureles son 180–230 y la torre de barracudas, 190–235),
-  `_slopes_and_beaches`, `_open_sea`, `_bays_and_banks`, `TOWERS` y `SUNFISH`.
+  `_slopes_and_beaches`, `_open_sea`, `_bays_and_banks`, `_sharks`, `TOWERS` y `SUNFISH`.
 
 ## Valores de referencia (2026-12-24)
 - `check_caves --every`: 25 cuevas, 0 fallos. `scout_caves --check`: todas caben.
@@ -128,9 +138,9 @@ y banderas. Nunca leas enteros estos archivos; busca la función y lee su rango:
 - `check_food`: mediana de 12–17 m a la comida más cercana, 0 mal puestas.
 - `--gputime` a 1080p, GPU / scripts en ms: salida 10,6 / 6,6; salas de las
   cuevas 12–13 / 4–7; cámaras profundas 6,4 / 7,1.
-- En Ultra (lo que usa el usuario): salida 24–25,5 ms de GPU y 12 de scripts; jardín de Camaño
+- En Ultra (lo que usa el usuario): salida 24–26 ms de GPU y 13 de scripts; jardín de Camaño
   21–29; colonias de pingüinos 14–15; ladera de las iguanas 20–21; fumarolas con el
-  Wraith 17,5. Scripts en los demás sitios, de 6 a 14 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
+  Wraith 17,5. Scripts en los demás sitios, de 8 a 15 ms. Abrir el juego, 12–13 s (6,5 levantar el mundo).
 - Presupuesto en triángulos: matas 400, corales y plantas de cerca 1.500–2.900, formaciones 14.000,
   peces 2.500, animales grandes 4.500–11.500, langostas espinosas 14.300, el
   Wraith 18.000, el pulpo 27.500 (42.000 con ventosas, solo de cerca).
@@ -215,6 +225,8 @@ powershell -NoProfile -File tools/run.ps1 --nomenu --nohelp --nomouse --site=cav
   están a menos de 180 m del buzo), no por `all`, que son un millar.
 - `Caves.near` prueba la caja entera de una cueva, que está **debajo** del fondo: para un
   sitio sobre el suelo usa `Caves.rim_distance` (lo que falta hasta una boca).
+- Los `PackedArray` que se sacan de un diccionario con `as` son copias: lo que se les
+  añade se pierde (así se quedó la ballena sin aletas sólidas).
 - Un pez que salta (`ReefFish._hop_clear`) ensaya antes todo el salto con el cuerpo
   como lo llevará en cada momento. Comprobar solo el camino del centro no basta.
 - En los registros busca también `WARNING` y `ERROR`, no solo `SCRIPT ERROR`: un
