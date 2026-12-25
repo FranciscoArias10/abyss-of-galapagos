@@ -30,6 +30,7 @@ import fauna_reef  # noqa: E402
 import fauna_reef2  # noqa: E402
 import fauna_reef3  # noqa: E402
 import fauna_reef4  # noqa: E402
+import fauna_sharks  # noqa: E402
 import fauna_shell  # noqa: E402
 import fauna_wraith  # noqa: E402
 
@@ -49,6 +50,7 @@ SPECIES.update(fauna_ocean.SPECIES)
 SPECIES.update(fauna_octopus.SPECIES)
 SPECIES.update(fauna_penguin.SPECIES)
 SPECIES.update(fauna_rays.SPECIES)
+SPECIES.update(fauna_sharks.SPECIES)
 SPECIES.update(fauna_shell.SPECIES)
 SPECIES.update(fauna_wraith.SPECIES)
 

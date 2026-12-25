@@ -84,7 +84,8 @@ class Fish:
     def body(self, painter, edge=True, carve=None, shift=None, motion=None):
         """edge: the root of the tail thins out to an upright edge inside its fin; three numbers
         make its last rings lower too. carve(s, f, x, h) -> (x, h) works on the round shape (f:
-        the angle round it, -pi/2 the belly .. pi/2 the back), shift: see Model.body, motion(s, h) ->
+        the angle round it, -pi/2 the belly .. pi/2 the back; a third number is where along it the
+        point goes instead of s), shift: see Model.body, motion(s, h) ->
         its UV2 (sway, phase)."""
         s = np.concatenate([self.rings, [1.016, 1.032, ROOT]]) if edge else self.rings
         m, n = len(s), self.half
@@ -102,8 +103,8 @@ class Fish:
         X = w[:, None] * cs ** e
         F = np.repeat(f[None], m, axis=0)
         if carve is not None:
-            X, H = carve(S, F, X, H)
-        P = self.place(X, S + self.bow(X, S), H)
+            X, H, *along = carve(S, F, X, H)
+        P = self.place(X, (along[0] if carve is not None and along else S) + self.bow(X, S), H)
         tip = self.place(0.0, self.bow(0.0, 0.0), self.top(0.0))
         # normals of the whole ring, so that both halves meet smoothly, and of the round tip
         ring = np.concatenate([P, (P * [-1.0, 1.0, 1.0])[:, 1:-1][:, ::-1]], axis=1)
