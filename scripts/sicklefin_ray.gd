@@ -7,16 +7,8 @@ extends Manta
 ## once more. When the light is low they feed as the mantas do. A rare thing to see is one that
 ## shoots up from below, right out of the water, and falls back on it with all its width.
 
-enum {OUT, SINK, SHOOT, FLY, FALL}
-const HASTE := 9.0            # m/s2, on its way up to leap
-
-var _leg := OUT               # what part of a leap it is at
-var _leg_t := 0.0
-var _go_up := Vector3.ZERO
 var _over := 0.0              # how far it turns over in the air (radians)
 var _deep := Vector3.ZERO     # of the first one: where they go down
-var _leap_in := 40.0
-var _drops: Array[GPUParticles3D] = []
 
 
 func _init() -> void:
@@ -145,79 +137,16 @@ func _go_down(_delta: float, lead: SicklefinRay, speed: float) -> Vector3:
 
 func _try_leap(pl: Player) -> void:
 	_leap_in = 6.0
-	var p := global_position
 	var on := -global_transform.basis.z
 	on = Vector3(on.x, 0.0, on.z).normalized()
-	if p.distance_to(pl.global_position) > 90.0 or _night() > 0.3 or pack.any(func(c: SeaCreature) -> bool: return c._mood == LEAP):
-		return
-	for d: float in [0.0, 6.0, 14.0]:
-		if Terrain.height_fast(p.x + on.x * d, p.z + on.z * d) > -10.0 or WorldDecor.is_blocked(p.x + on.x * d, p.z + on.z * d, 3.0, -8.0):
-			return
-	if Geometry3D.get_closest_point_to_segment(pl.global_position, p + Vector3.DOWN * 5.0, p + on * 14.0).distance_to(pl.global_position) < 6.0:
+	if _night() > 0.3 or not _leap_room(pl, on, 10.0):
 		return
 	_leap_in = _rng.randf_range(90.0, 220.0)
-	_go(LEAP, 30.0)
-	_leg = SINK
-	_leg_t = 0.0
-	_go_up = on * _rng.randf_range(1.6, 2.6) + Vector3.UP * _rng.randf_range(5.6, 7.0)
+	_leap(on * _rng.randf_range(1.6, 2.6) + Vector3.UP * _rng.randf_range(5.6, 7.0))
 	_over = _rng.randf_range(-0.10, 0.12) if _rng.randf() < 0.6 else _rng.randf_range(2.8, 3.2)
 
 
-## First down, to have room to get up speed.
-func _shoot(delta: float) -> Vector3:
-	_leg_t += delta
-	var on := Vector3(_go_up.x, 0.0, _go_up.z).normalized()
-	if _leg == SINK and (global_position.y < -5.4 or _leg_t > 7.0):
-		_leg = SHOOT if global_position.y < -3.6 else OUT
-		_leg_t = 0.0
-		if _leg == OUT:
-			_go(ROAM, 10.0)
-	return on * float(_cfg[0]) * 0.9 + Vector3.DOWN * 1.2
-
-
-## Up, through the air and down again it goes its own way.
-func _swim(desired: Vector3, delta: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
-	if _mood != LEAP or _leg < SHOOT:
-		super(desired, delta, pl, space)
-		return
-	var p := global_position
-	var top := Water.wave_height(p.x, p.z)
-	match _leg:
-		SHOOT:
-			var on := _go_up.normalized()
-			var speed := minf(maxf(vel.dot(on), 0.0) + HASTE * delta, _go_up.length())
-			vel = vel.lerp(on * speed, 1.0 - exp(-5.0 * delta))
-			if vel.length() < speed:
-				vel = vel.normalized() * speed
-			p += vel * delta
-			if p.y > top:
-				_leg = FLY
-				_leg_t = 0.0
-				vel.y = maxf(vel.y, 0.8 * _go_up.y)
-				_go_up = vel
-				AssetFactory.throw_drops(self, _drops, Vector3(p.x, top, p.z), 0.7, 3.0, 110.0, 2)
-		FLY:
-			vel.y -= 9.8 * delta
-			p += vel * delta
-			if vel.y < 0.0 and p.y < top + 0.05:
-				_leg = FALL
-				_leg_t = 0.0
-				AssetFactory.throw_drops(self, _drops, Vector3(p.x, top, p.z), 1.0, 3.6, 110.0, 2, "slap")
-				vel = Vector3(vel.x * 0.4, -1.0, vel.z * 0.4)
-		_:
-			vel = vel.lerp(Vector3(_go_up.x, 0.0, _go_up.z).normalized() * 0.9 + Vector3.DOWN * 0.7, 1.0 - exp(-2.0 * delta))
-			p += vel * delta
-			p.y = minf(p.y, top - 0.08)
-			if _leg_t > 2.2:
-				_leg = OUT
-				_go(ROAM, 14.0)
-	global_position = p
-
-
-func _turn_to(delta: float) -> void:
-	if _mood != LEAP or _leg < SHOOT:
-		super(delta)
-		return
+func _aloft(delta: float) -> void:
 	var on := Vector3(_go_up.x, 0.0, _go_up.z).normalized()
 	var a := atan2(vel.y, maxf(Vector2(vel.x, vel.z).length(), 0.01))
 	var haste := 4.0
@@ -231,7 +160,6 @@ func _turn_to(delta: float) -> void:
 	# beyond a right angle it lies on its back
 	var f := on * cos(a) + Vector3.UP * sin(a)
 	var up := Vector3.UP * cos(a) - on * sin(a)
-	_bank = 0.0
 	global_transform.basis = global_transform.basis.orthonormalized().slerp(Basis(f.cross(up), up, -f), 1.0 - exp(-haste * delta))
 
 

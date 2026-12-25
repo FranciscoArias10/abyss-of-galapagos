@@ -77,7 +77,7 @@ func watch(game: Game, delta: float) -> void:
 					c[what] += 1
 					_say(game, kind, what, "%s, %s at %s" % [st, (hit["collider"] as Node).name, hit["position"]], n)
 		for j in all.size():
-			if j != i and all[j].global_position.distance_to(n.global_position) < 5.0:
+			if j != i and all[j].global_position.distance_to(n.global_position) < 2.5 + 0.5 * (sp[0].distance_to(sp[-1]) + spines[j][0].distance_to(spines[j][-1])):
 				var near := 9.0
 				for a in sp.size() - 1:
 					for b in spines[j].size() - 1:
@@ -86,6 +86,15 @@ func watch(game: Game, delta: float) -> void:
 				if near < (thick + float(all[j].call("girth"))) * 0.7 and not _cleans(n, sp, all[j]) and not _cleans(all[j], spines[j], n):
 					c["other"] += 1
 					_say(game, kind, "other", "%s with %s (%s), %.2f m" % [st, all[j].call("kind_name"), all[j].call("doing"), near], n)
+				elif all[j].has_method("fins"):          # (a whale shark: its pectorals are as long as a diver)
+					var fins: PackedVector3Array = all[j].call("fins")
+					for f in range(0, fins.size(), 2):
+						for a in sp.size() - 1:
+							var g := Geometry3D.get_closest_points_between_segments(sp[a], sp[a + 1], fins[f], fins[f + 1])
+							if g[0].distance_to(g[1]) < 0.7 * thick:
+								c["other"] += 1
+								_say(game, kind, "other", "%s with fin %d of %s, %.2f m" % [st, f / 2, all[j].call("kind_name"), g[0].distance_to(g[1])], n)
+								break
 		var body := 9.0
 		for a in sp.size() - 1:
 			var g := Geometry3D.get_closest_points_between_segments(sp[a], sp[a + 1], diver + Vector3.DOWN * 0.45, diver + Vector3.UP * 0.45)

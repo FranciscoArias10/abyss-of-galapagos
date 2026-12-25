@@ -2027,6 +2027,7 @@ static func _fish(root: Node3D, rng: RandomNumberGenerator) -> void:
 	_slopes_and_beaches(root)
 	_open_sea(root)
 	_bays_and_banks(root)
+	_sharks(root)
 	Rookery.people(root)
 
 
@@ -2217,6 +2218,65 @@ static func _sicklefins(root: Node3D, rng: RandomNumberGenerator, c: Vector2, r:
 		s.pack = them
 
 
+## Where young blacktips grow up: bays of these islands, as those of Santa Cruz and San Cristóbal where
+## they have been counted
+const NURSERIES := ["Santa Cruz", "San Cristóbal", "Isabela", "Santiago", "Floreana", "Santa Fe"]
+## The beaches that green turtles nest on, and tiger sharks come to at night
+const TURTLE_BEACHES := {"Isabela": 1, "Santa Cruz": 2, "Santiago": 0, "Floreana": 3, "San Cristóbal": 4, "Fernandina": 2, "Española": 1, "Darwin": 3, "Wolf": 1}
+## The round of the first whale shark: where it goes down to the west of the start, south of the wraiths
+const WHALE_ROUND := [Vector2(-212, -4), Vector2(-232, -16), Vector2(-262, -12), Vector2(-296, -2), Vector2(-330, -4), Vector2(-362, -6), Vector2(-392, -2), Vector2(-414, 12), Vector2(-420, 34), Vector2(-406, 52),
+	Vector2(-384, 47), Vector2(-356, 34), Vector2(-326, 30), Vector2(-294, 27), Vector2(-262, 27), Vector2(-234, 17)]
+
+
+## The sharks of fauna_sharks.py. Blacktips along the coasts, and their young in the shallowest bays;
+## silkies off the drop-offs; a tiger shark for each stretch of coast with a turtle beach; and whale
+## sharks round Darwin and Wolf, each with silkies about it. One more whale shark passes to the west of
+## the start, where there are also the first of all the others.
+static func _sharks(root: Node3D) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1828
+	_band(root, rng, "blacktip", lie_point(rng, Vector2(-34.0, -14.0), 34.0, -9.0, -20.0), 4, 60.0)
+	_band(root, rng, "blacktip_pup", lie_point(rng, Vector2(34.0, 52.0), 20.0, -3.2, -6.5, -2.0), 5, 17.0)
+	_band(root, rng, "silky", lie_point(rng, Vector2(-188.0, -30.0), 26.0, -20.0, -60.0, 0.0), 4, 90.0)
+	_creature(root, rng, "tiger_shark", lie_point(rng, Vector2(-128.0, -34.0), 30.0, -14.0, -30.0), 115.0)
+	_whale(root, rng, WhaleShark.smooth_way(PackedVector2Array(WHALE_ROUND)), 0.0, 4)
+	var n := 0
+	for isl: Dictionary in Terrain.meta.get("islands", []):
+		var spots: Array = isl.get("spots", [])
+		var name_: String = isl.get("name", "")
+		var island: bool = isl.get("kind", "") == "island"
+		n += 1
+		for si in spots.size():
+			var c := Vector2(spots[si][0], spots[si][1])
+			if c.length() < 220.0:
+				continue
+			if (island and si == 3) or (not island and si == 0 and n % 3 == 1):
+				_band(root, rng, "blacktip", lie_point(rng, c, 45.0, -9.0, -24.0), rng.randi_range(3, 6), 60.0)
+			if name_ in NURSERIES and si % 3 == 0:
+				_band(root, rng, "blacktip_pup", lie_point(rng, c, 95.0, -2.8, -6.0, -2.0), rng.randi_range(4, 7), 17.0)
+			if island and si == 5 and n % 2 == 0:
+				_band(root, rng, "silky", lie_point(rng, c, 170.0, -24.0, -160.0, 0.0), rng.randi_range(3, 5), 90.0)
+			if si == TURTLE_BEACHES.get(name_, -1):
+				_creature(root, rng, "tiger_shark", lie_point(rng, c, 60.0, -14.0, -34.0), 110.0)
+		if name_ in ["Darwin", "Wolf"]:
+			var way := WhaleShark.round_about(Vector2(isl["center"][0], isl["center"][1]), 19.0, 9.0)
+			for i in 2:
+				_whale(root, rng, way, 0.5 * i + 0.1, rng.randi_range(3, 4))
+
+
+## A whale shark on that round, so far along it (0..1), with so many silkies about it.
+static func _whale(root: Node3D, rng: RandomNumberGenerator, way: PackedVector2Array, from: float, silkies: int) -> void:
+	var w := WhaleShark.new()
+	w.way = way
+	w.from = from
+	var p := way[int(from * way.size())]
+	w.setup("whale_shark", Vector3(p.x, -12.0, p.y), rng.randi(), 100.0)
+	root.add_child(w)
+	for i in silkies:
+		var s := _creature(root, rng, "silky", p + Vector2.from_angle(rng.randf() * TAU) * 7.0, 60.0) as Silky
+		s.host = w
+
+
 ## Open water off a coast: a shoal of salemas close under the surface, so many sailfish, and tunas.
 static func _hunting_ground(root: Node3D, rng: RandomNumberGenerator, c: Vector2, r: float, sailfish: int, tunas: bool, top := -25.0) -> void:
 	var p := lie_point(rng, c, r, top, -95.0, 0.0)
@@ -2342,6 +2402,10 @@ static func _creature(root: Node3D, rng: RandomNumberGenerator, kind: String, p:
 		"sicklefin_ray": s = SicklefinRay.new()
 		"stingray", "marbled_ray": s = Stingray.new()
 		"bullhead": s = Bullhead.new()
+		"blacktip", "blacktip_pup": s = Blacktip.new()
+		"silky": s = Silky.new()
+		"tiger_shark": s = TigerShark.new()
+		"whale_shark": s = WhaleShark.new()
 		_: s = SeaCreature.new()
 	var y := minf(Terrain.height_at(p.x, p.y) + (3.0 if kind != "manta" else 7.0), -3.0)
 	if SeaCreature.DEPTHS.has(kind):

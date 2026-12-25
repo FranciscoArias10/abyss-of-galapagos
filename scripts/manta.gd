@@ -1,5 +1,5 @@
 class_name Manta
-extends SeaCreature
+extends Leaper
 ## The oceanic manta: it goes along with slow beats and long glides, its lobes rolled up and
 ## its mouth shut. In the morning, in the late afternoon and at night it feeds near the surface:
 ## its lobes come down, its mouth opens and it swims through the plankton in straight passes,

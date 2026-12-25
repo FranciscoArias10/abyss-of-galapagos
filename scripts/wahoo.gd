@@ -105,4 +105,4 @@ func _choose_prey() -> bool:
 		return false
 	_ray.from = p
 	_ray.to = target
-	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty() and _free_way(target)

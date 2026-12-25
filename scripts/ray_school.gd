@@ -538,7 +538,7 @@ func _whom(dt: float, pl: Player, a: PackedVector3Array, b: PackedVector3Array, 
 		_big_t = 0.5
 		_big.clear()
 		for c in SeaCreature.about():
-			if c._mood != SeaCreature.ASHORE and c.global_position.distance_to(_center) < reach + 6.0 and not c.unheeded():
+			if c._mood != SeaCreature.ASHORE and c.nearest_to(_center).distance_to(_center) < reach + 6.0 and not c.unheeded():
 				_big.append(c)
 	for c in _big:
 		var line := c._lines(c.global_position)

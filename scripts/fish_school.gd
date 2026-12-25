@@ -65,7 +65,7 @@ const CLEANERS := ["angelfish", "barberfish"]
 const MALES := 13                # rainbow wrasses to each blue male
 ## How far they keep from the large animals (m), and from the diver when he keeps still
 const GIVE_WAY := {"sea_lion": 1.7, "shark": 1.7, "grouper": 0.7, "dog_snapper": 0.9, "turtle": 0.9, "ray": 1.1, "galapagos_shark": 1.7, "manta": 1.2, "penguin": 0.8, "wahoo": 1.2, "sailfish": 0.22, "sunfish": 0.9,
-	"sicklefin_ray": 1.1, "stingray": 0.55, "marbled_ray": 0.7, "bullhead": 0.45}
+	"sicklefin_ray": 1.1, "stingray": 0.55, "marbled_ray": 0.7, "bullhead": 0.45, "blacktip": 1.4, "blacktip_pup": 0.9, "silky": 1.5, "tiger_shark": 2.4, "whale_shark": 1.9}
 const FROM_DIVER := 1.15
 const SHY := {"mullet": 1.6, "trevally": 1.35, "black_jack": 1.3, "barracuda": 1.3, "tuna": 2.1}      # times as far as the others
 const SHALLOWEST := {"mullet": -2.0, "trevally": -12.0, "black_jack": -17.0, "barracuda": -14.5, "tuna": -17.0, "devil_ray": -7.5, "cownose_ray": -2.7}   # where they go there is at least so much water (m); the others 3
@@ -691,7 +691,7 @@ func _swim(dt: float, pl: Player, space: PhysicsDirectSpaceState3D) -> void:
 			_big_t = 0.5
 			_big.clear()
 			for c in SeaCreature.about():
-				if c._mood != SeaCreature.ASHORE and c.global_position.distance_to(_center) < reach + 6.0 and not c.unheeded():
+				if c._mood != SeaCreature.ASHORE and c.nearest_to(_center).distance_to(_center) < reach + 6.0 and not c.unheeded():
 					_big.append(c)
 		for c in _big:
 			if _cleans and c._mood == SeaCreature.CLEAN and c.vel.length() < 0.9 and c.global_position.distance_to(_center) < 8.0:
